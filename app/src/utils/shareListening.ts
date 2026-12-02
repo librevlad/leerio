@@ -20,9 +20,14 @@ export function listeningMarkdown(value: ListeningNote): string {
     .join('\n')
 }
 
+/** JARVIS gateway treats the leading + as a literal Inbox capture, without a model call. */
+export function jarvisCapture(value: ListeningNote): string {
+  return '+ ' + listeningMarkdown(value)
+}
+
 /** Export a user-authored bookmark, not a guessed transcript or an audio file. */
-export async function shareListening(value: ListeningNote): Promise<void> {
-  const text = listeningMarkdown(value)
+export async function shareListening(value: ListeningNote, destination: 'share' | 'jarvis' = 'share'): Promise<void> {
+  const text = destination === 'jarvis' ? jarvisCapture(value) : listeningMarkdown(value)
   if (Capacitor.isNativePlatform()) {
     await native.share({ text })
   } else if (navigator.share) {

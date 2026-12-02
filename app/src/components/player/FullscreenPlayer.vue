@@ -227,20 +227,23 @@ const bookmarkPop = ref(false)
 const local = useLocalData()
 const { isLoggedIn } = useAuth()
 
-async function shareBookmark(bm?: Bookmark) {
+async function shareBookmark(bm?: Bookmark, destination: 'share' | 'jarvis' = 'share') {
   const book = currentBook.value
   if (!book) return
   try {
-    await shareListening({
-      title: book.title,
-      author: book.author,
-      chapter: trackDisplayName(
-        tracks.value[bm?.track ?? currentTrackIndex.value]?.filename ?? '',
-        bm?.track ?? currentTrackIndex.value,
-      ),
-      seconds: bm?.time ?? currentTime.value,
-      note: bm?.note,
-    })
+    await shareListening(
+      {
+        title: book.title,
+        author: book.author,
+        chapter: trackDisplayName(
+          tracks.value[bm?.track ?? currentTrackIndex.value]?.filename ?? '',
+          bm?.track ?? currentTrackIndex.value,
+        ),
+        seconds: bm?.time ?? currentTime.value,
+        note: bm?.note,
+      },
+      destination,
+    )
   } catch {
     toast.error(t('player.bookmarkError'))
   }
@@ -580,6 +583,16 @@ function closeOverlays() {
               @click="shareBookmark()"
             >
               ↗
+            </button>
+
+            <button
+              class="flex h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border-0 px-2 text-[12px] text-(--t3)"
+              style="background: rgba(255, 255, 255, 0.04)"
+              :aria-label="t('player.jarvisCapture')"
+              :title="t('player.jarvisCapture')"
+              @click="shareBookmark(undefined, 'jarvis')"
+            >
+              JARVIS
             </button>
 
             <!-- Go to book page (visible on all viewports) -->
