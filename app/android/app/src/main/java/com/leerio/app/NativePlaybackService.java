@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.LibraryResult;
 import androidx.media3.session.MediaLibraryService;
 import androidx.media3.session.MediaSession;
+import androidx.media3.session.SessionError;
 import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -129,7 +130,7 @@ public final class NativePlaybackService extends MediaLibraryService {
                 session.notifySearchResultChanged(browser, query, catalog.search(query).size(), params);
                 return Futures.immediateFuture(LibraryResult.ofVoid(params));
             } catch (Exception error) {
-                return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE));
             }
         }
 
@@ -143,7 +144,7 @@ public final class NativePlaybackService extends MediaLibraryService {
                 int to = (int) Math.min(matches.size(), (long) from + Math.max(0, pageSize));
                 return Futures.immediateFuture(LibraryResult.ofItemList(matches.subList(from, to), params));
             } catch (Exception error) {
-                return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE));
             }
         }
 
@@ -164,7 +165,7 @@ public final class NativePlaybackService extends MediaLibraryService {
                 int to = (int) Math.min(children.size(), (long) from + Math.max(0, pageSize));
                 return Futures.immediateFuture(LibraryResult.ofItemList(children.subList(from, to), params));
             } catch (Exception error) {
-                return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE));
             }
         }
 
@@ -179,7 +180,7 @@ public final class NativePlaybackService extends MediaLibraryService {
                     : catalog.chapter(book, NativeBookCatalog.trackIndex(mediaId), false);
                 return Futures.immediateFuture(LibraryResult.ofItem(item, null));
             } catch (Exception error) {
-                return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE));
             }
         }
 
