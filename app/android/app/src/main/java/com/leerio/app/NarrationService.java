@@ -153,8 +153,9 @@ public class NarrationService extends Service {
      */
     static void writeText(File f, String text) throws IOException {
         File tmp = new File(f.getPath() + ".tmp");
-        try (OutputStream out = new FileOutputStream(tmp)) {
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
         }
         // rename(2) on the same disk replaces the old file in one step
         if (!tmp.renameTo(f)) throw new IOException("Cannot replace " + f.getName());
@@ -238,10 +239,22 @@ public class NarrationService extends Service {
             String dir = job.getString("dir");
             JSONArray chapters = job.getJSONArray("chapters");
             int total = chapters.length();
-            JSONArray files = new JSONArray();
+            JSONObject previous = readStatus(this);
+            JSONArray files = dir.equals(previous.optString("dir")) ? previous.optJSONArray("files") : null;
+            if (files == null) files = new JSONArray();
+            int start = files.length();
             status.put("state", "running").put("dir", dir).put("title", job.optString("title"))
-                .put("author", job.optString("author")).put("total", total).put("current", 0)
-                .put("progress", 0).put("files", files);
+                .put("author", job.optString("author")).put("total", total).put("current", start)
+                .put("progress", 0).put("files", files).put("resumeAvailable", true);
+            if (start > total) throw new NarrationException("storage");
+            // Resume only a verified contiguous prefix. Never replace a missing or changed chapter silently.
+            for (int i = 0; i < start; i++) {
+                JSONObject entry = files.getJSONObject(i);
+                File chapter = new File(Environment.getExternalStorageDirectory(), entry.getString("path"));
+                if (entry.getInt("index") != i || !chapter.isFile() || chapter.length() != entry.getLong("size")) {
+                    throw new NarrationException("storage");
+                }
+            }
             saveStatus(this, status);
 
             tts = initTts(job.optString("engine", ""));
@@ -251,13 +264,15 @@ public class NarrationService extends Service {
             long totalChars = 0;
             for (int i = 0; i < total; i++) totalChars += chapters.getJSONObject(i).getString("text").length();
             long doneChars = 0;
+            for (int i = 0; i < start; i++) doneChars += chapters.getJSONObject(i).getString("text").length();
+            status.put("progress", (double) doneChars / Math.max(1, totalChars));
             int limit = Math.min(CHUNK_LIMIT, TextToSpeech.getMaxSpeechInputLength() - 1);
             File workDir = new File(getCacheDir(), "narration");
             if (!workDir.exists() && !workDir.mkdirs()) throw new NarrationException("storage");
             File wav = new File(workDir, "chunk.wav");
             File m4a = new File(workDir, "chapter.m4a");
 
-            for (int i = 0; i < total; i++) {
+            for (int i = start; i < total; i++) {
                 JSONObject ch = chapters.getJSONObject(i);
                 String text = ch.getString("text");
                 status.put("current", i);
@@ -288,19 +303,21 @@ public class NarrationService extends Service {
 
                 files.put(new JSONObject().put("index", i).put("title", ch.optString("title"))
                     .put("path", path).put("durationMs", durationUs / 1000).put("size", size));
-                saveStatus(this, status);
+                // Flush the checkpoint before advertising a finished chapter.
+                writeText(statusFile(this), status.toString());
+                created.clear();
                 emit("chapterDone", status);
             }
-            status.put("state", "done").put("progress", 1);
+            status.put("state", "done").put("progress", 1).put("resumeAvailable", false);
             saveStatus(this, status);
             ok = true;
             emit("finished", status);
         } catch (CancelledException e) {
+            // Stop is a pause. Only the currently uncommitted output may be removed.
             for (Object item : created) deleteCreated(item);
-            // The now empty book folder
-            deleteQuietly(new File(Environment.getExternalStorageDirectory(), status.optString("dir", "-")));
-            putQuietly(status, "state", "cancelled");
-            putQuietly(status, "files", new JSONArray());
+            putQuietly(status, "state", "error");
+            putQuietly(status, "error", "interrupted");
+            putQuietly(status, "resumeAvailable", true);
             saveStatus(this, status);
             emit("error", status);
         } catch (Exception e) {
@@ -311,7 +328,7 @@ public class NarrationService extends Service {
             emit("error", status);
         } finally {
             if (tts != null) tts.shutdown();
-            deleteQuietly(jobFile(this));
+            if (ok) deleteQuietly(jobFile(this));
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
             active = false;
             worker = null;
@@ -453,10 +470,16 @@ public class NarrationService extends Service {
             File dir = new File(Environment.getExternalStorageDirectory(), relDir);
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
             File dst = new File(dir, fileName);
-            created.add(dst);
-            try (InputStream in = new FileInputStream(src); OutputStream out = new FileOutputStream(dst)) {
+            if (dst.exists()) throw new IOException("Chapter already exists");
+            File tmp = new File(dir, fileName + ".leerio-part");
+            created.add(tmp);
+            try (InputStream in = new FileInputStream(src); FileOutputStream out = new FileOutputStream(tmp)) {
                 copy(in, out);
+                out.getFD().sync();
             }
+            if (dst.exists() || !tmp.renameTo(dst)) throw new IOException("Cannot publish chapter");
+            created.remove(tmp);
+            created.add(dst);
             MediaScannerConnection.scanFile(this, new String[] { dst.getPath() }, null, null);
             return relDir + "/" + fileName;
         } catch (IOException | RuntimeException e) {

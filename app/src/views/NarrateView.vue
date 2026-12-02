@@ -179,6 +179,18 @@ async function start() {
 
 const percent = computed(() => Math.round((status.value.progress ?? 0) * 100))
 
+async function resume() {
+  if (starting.value) return
+  starting.value = true
+  try {
+    await narration.resume()
+  } catch {
+    toast.error(t('narrate.failed'))
+  } finally {
+    starting.value = false
+  }
+}
+
 async function cancel() {
   if (!confirm(t('narrate.cancelConfirm'))) return
   await narration.cancel()
@@ -330,6 +342,9 @@ function another() {
       </div>
       <ProgressBar :percent="percent" height="h-[6px]" />
       <p class="text-[12px] text-(--t3)">{{ t('narrate.background') }}</p>
+      <button v-if="resultBook" class="btn btn-primary w-full justify-center" @click="listen">
+        <IconPlay :size="16" /> {{ t('narrate.playReady') }}
+      </button>
       <button class="btn btn-ghost w-full justify-center" @click="cancel">{{ t('narrate.cancel') }}</button>
     </div>
 
@@ -359,7 +374,15 @@ function another() {
         <IconPlay :size="16" /> {{ t('narrate.play') }}
       </button>
       <button
-        v-if="status.state === 'error' && book"
+        v-if="status.state === 'error' && status.resumeAvailable"
+        class="btn btn-ghost w-full justify-center"
+        :disabled="starting"
+        @click="resume"
+      >
+        {{ t('narrate.resume') }}
+      </button>
+      <button
+        v-else-if="status.state === 'error' && book"
         class="btn btn-ghost w-full justify-center"
         @click="narration.reset()"
       >

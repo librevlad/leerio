@@ -273,6 +273,7 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
             job.put("voice", call.getString("voice", ""));
             job.put("lang", call.getString("lang", ""));
             job.put("chapters", call.getArray("chapters"));
+            job.put("labels", call.getObject("labels", new JSObject()));
             NarrationService.writeText(NarrationService.jobFile(ctx), job.toString());
 
             JSObject status = new JSObject();
@@ -284,6 +285,7 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
             status.put("current", 0);
             status.put("progress", 0);
             status.put("files", new JSArray());
+            status.put("resumeAvailable", true);
             NarrationService.saveStatus(ctx, status);
 
             Intent intent = new Intent(ctx, NarrationService.class);
@@ -295,6 +297,33 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
             JSObject ret = new JSObject();
             ret.put("dir", dir);
             call.resolve(ret);
+        } catch (Exception e) {
+            NarrationService.markActive(false);
+            call.reject("failed", "failed", e);
+        }
+    }
+
+    @PluginMethod
+    public void resume(PluginCall call) {
+        if (NarrationService.isActive()) {
+            call.reject("busy", "busy");
+            return;
+        }
+        Context ctx = getContext();
+        try {
+            JSONObject job = new JSONObject(NarrationService.readText(NarrationService.jobFile(ctx)));
+            JSONObject status = NarrationService.readStatus(ctx);
+            if (!"error".equals(status.optString("state")) || !job.getString("dir").equals(status.optString("dir"))) {
+                call.reject("failed", "failed");
+                return;
+            }
+            Intent intent = new Intent(ctx, NarrationService.class);
+            intent.putExtra(NarrationService.EXTRA_TITLE, job.optString("title"));
+            JSONObject labels = job.optJSONObject("labels");
+            intent.putExtra(NarrationService.EXTRA_LABELS, labels == null ? "{}" : labels.toString());
+            NarrationService.markActive(true);
+            ContextCompat.startForegroundService(ctx, intent);
+            call.resolve();
         } catch (Exception e) {
             NarrationService.markActive(false);
             call.reject("failed", "failed", e);
@@ -317,6 +346,8 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
                 status.put("error", "interrupted");
                 NarrationService.saveStatus(getContext(), status);
             }
+            status.put("resumeAvailable", !"done".equals(status.optString("state"))
+                && NarrationService.jobFile(getContext()).isFile());
             call.resolve(JSObject.fromJSONObject(status));
         } catch (JSONException e) {
             call.reject("failed", e);

@@ -805,6 +805,13 @@ function endSeek(sec: number) {
 }
 
 function nextTrack() {
+  // Narration can publish more chapters while the listener is playing an earlier one.
+  if (currentBook.value?.id.startsWith('fs:')) {
+    const book = useFileScanner().getFsBook(currentBook.value.id)
+    if (book && book.tracks.length > tracks.value.length) {
+      tracks.value = book.tracks.map((track) => ({ ...track }))
+    }
+  }
   if (currentTrackIndex.value < tracks.value.length - 1) {
     playTrack(currentTrackIndex.value + 1)
   } else {
