@@ -89,7 +89,14 @@ function put<T>(path: string, body: unknown): Promise<T> {
     queue.enqueue('PUT', apiUrl(path), body)
     return Promise.resolve({ ok: true } as T)
   }
-  return request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+  return request<T>(path, { method: 'PUT', body: JSON.stringify(body) }).catch((error: unknown) => {
+    // A link can fail while navigator.onLine is still true. Playback writes are timestamped and idempotent.
+    if (path.endsWith('/playback') && error instanceof TypeError) {
+      queue.enqueue('PUT', apiUrl(path), body)
+      return { ok: true } as T
+    }
+    throw error
+  })
 }
 
 function del<T>(path: string): Promise<T> {

@@ -27,6 +27,10 @@ export class PlaybackIntent {
     return token === this.generation && this.wanted
   }
 
+  canPlay(token: number): boolean {
+    return this.allows(token) && !this.interrupted
+  }
+
   event(token: number, event: AudioInterruption): 'pause' | 'resume' | 'stop' | 'ignore' {
     if (!this.allows(token)) return 'ignore'
     if (event === 'loss' || event === 'noisy') {

@@ -130,12 +130,13 @@ function playWithFocus(a: HTMLAudioElement, token: number): Promise<void> {
   if (startPending?.token === token) return startPending.promise
   watchInterruptions()
   const promise = (async () => {
-    await focusListener
+    const handle = await focusListener
     if (!playbackIntent.allows(token)) return
+    if (!handle) throw new Error('Audio focus listener unavailable')
     const result = await focus.request({ token })
     if (!playbackIntent.allows(token)) return
     if (!result.granted) throw new Error('Audio focus unavailable')
-    await a.play()
+    if (playbackIntent.canPlay(token)) await a.play()
   })().finally(() => {
     if (startPending?.token === token) startPending = undefined
   })
@@ -259,6 +260,7 @@ function ensureAudio(): HTMLAudioElement {
       if (!audio?.src || !currentBook.value) return
       isLoading.value = false
       audioError.value = true
+      stopPlaybackIntent()
       trackEvent('player_error')
       toast.error(t('player.loadError'))
     })

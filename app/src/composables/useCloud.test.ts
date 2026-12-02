@@ -141,6 +141,8 @@ describe('useCloud — the list', () => {
       { folder: 'A', files: [file('01.mp3', -1, 'A')] },
       { folder: 'B', files: [file('01.mp3', 1, 'B'), file('01.mp3', 2, 'B')] },
       { folder: 'C', files: [file('..\\\\bad.mp3', 1, 'C')] },
+      { folder: 'D', files: [file('01.mp3.leerio-part', 1, 'D')] },
+      { folder: 'E', files: [file('cover.jpg', 1, 'E')] },
     ]
     expect(parseLibrary({ books })).toEqual([])
   })

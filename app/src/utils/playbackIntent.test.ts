@@ -7,7 +7,9 @@ describe('playback interruption', () => {
     const token = intent.start()
     expect(intent.event(token, 'gain')).toBe('ignore')
     expect(intent.event(token, 'transient')).toBe('pause')
+    expect(intent.canPlay(token)).toBe(false)
     expect(intent.event(token, 'gain')).toBe('resume')
+    expect(intent.canPlay(token)).toBe(true)
     expect(intent.event(token, 'gain')).toBe('ignore')
   })
 

@@ -108,6 +108,7 @@ export function parseLibrary(data: unknown): CloudBook[] {
           (f: CloudFile) =>
             typeof f?.key === 'string' &&
             isSafePath(f.name) &&
+            /(\.(m4a|m4b|ogg|opus|flac|wav)|mp3)$/i.test(f.name) &&
             Number.isSafeInteger(f.size) &&
             f.size > 0 &&
             (f.sha256 === undefined || (typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(f.sha256))),
