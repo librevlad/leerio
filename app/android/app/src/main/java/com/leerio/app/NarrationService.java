@@ -321,6 +321,8 @@ public class NarrationService extends Service {
             saveStatus(this, status);
             emit("error", status);
         } catch (Exception e) {
+            // Do not retain a partial, uncommitted chapter.
+            for (Object item : created) deleteCreated(item);
             Log.e(TAG, "Narration failed", e);
             putQuietly(status, "state", "error");
             putQuietly(status, "error", e instanceof NarrationException ? e.getMessage() : "failed");

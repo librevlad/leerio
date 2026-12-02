@@ -290,7 +290,13 @@ export interface FsTrack {
   duration: number
 }
 
+export interface AudioEdition {
+  id: string
+  files: { path: string; size: number; modified: number }[]
+}
+
 export interface FsBookMeta {
+  edition?: AudioEdition
   id: string // "fs:{folderName}"
   title: string
   author: string

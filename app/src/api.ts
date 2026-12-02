@@ -160,7 +160,8 @@ export const api = {
 
   // Audio / Playback
   getBookTracks: (bookId: string) => get<TrackList>(`/books/${bookId}/tracks`),
-  getPlaybackPosition: (bookId: string) => get<PlaybackPosition>(`/books/${bookId}/playback`),
+  getPlaybackPosition: (bookId: string, signal?: AbortSignal) =>
+    request<PlaybackPosition>(`/books/${bookId}/playback`, { signal }),
   setPlaybackPosition: (bookId: string, trackIndex: number, position: number, filename = '', updated?: string) =>
     put<{ ok: boolean }>(`/books/${bookId}/playback`, { track_index: trackIndex, position, filename, updated }),
 

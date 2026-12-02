@@ -2,6 +2,7 @@ import { ref, computed } from 'vue'
 import { api, audioUrl, coverUrl, userBookCoverUrl } from '../api'
 import { useDownloads } from './useDownloads'
 import { useAuth } from './useAuth'
+import { validatedEdition } from '../utils/audioEdition'
 import { useLocalBooks } from './useLocalBooks'
 import { useLocalData } from './useLocalData'
 import { useNetwork } from './useNetwork'
@@ -57,6 +58,7 @@ const toast = useToast()
 const { track: trackEvent, trackFirstAudio } = useTracking()
 
 let audio: HTMLAudioElement | null = null
+let activeEdition: string | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 const pendingServerSaves = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>()
 let isSeeking = false
@@ -251,8 +253,9 @@ function savePosition() {
     // localStorage full
   }
 
-  // For local-only books (lb: or fs:), don't call API
-  if (currentBook.value.id.startsWith('lb:') || currentBook.value.id.startsWith('fs:')) return
+  // A local file path is never a cross-device identity. Only opted-in, verified editions sync.
+  const remoteId = bookId.startsWith('fs:') ? activeEdition : bookId.startsWith('lb:') ? null : bookId
+  if (!remoteId) return
   // Mid-switch the track list may still be the previous book's: the server gets the next save
   if (pending) return
 
@@ -263,12 +266,12 @@ function savePosition() {
 
   // Keep independent, bounded-latency saves per book and account.
   const account = auth.user?.value?.user_id
-  const key = JSON.stringify([account, bookId])
+  const key = JSON.stringify([account, remoteId])
   const filename = currentTrack.value.filename
   const send = () => {
     if (!auth.isLoggedIn.value || auth.user?.value?.user_id !== account) return
-    api.setPlaybackPosition(bookId, trackIdx, pos, filename, snapshot.updated).catch(() => {})
-    if (pct > 0 && !bookId.startsWith('ub:')) api.setProgress(bookId, pct).catch(() => {})
+    api.setPlaybackPosition(remoteId, trackIdx, pos, filename, snapshot.updated).catch(() => {})
+    if (pct > 0 && !bookId.startsWith('ub:') && !bookId.startsWith('fs:')) api.setProgress(bookId, pct).catch(() => {})
   }
   const queued = pendingServerSaves.get(key)
   if (queued) {
@@ -540,6 +543,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
     api.stopSession(activeSessionBook).catch(() => {})
     activeSessionBook = null
   }
+  activeEdition = null
   isLoading.value = true
   audioError.value = false
   currentBook.value = book
@@ -574,7 +578,36 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
       playingOffline.value = true
       currentTrackIndex.value = 0
 
-      const { trackIndex: rawIdx, seekPos } = restorePosition(book.id, startTrackIndex)
+      let { trackIndex: rawIdx, seekPos } = restorePosition(book.id, startTrackIndex)
+      if (fsMeta.edition) {
+        const verified = await validatedEdition(fsMeta)
+        if (loadOpId !== opId) return
+        activeEdition = verified
+        if (verified && startTrackIndex === undefined && useAuth().isLoggedIn.value && isOnline.value) {
+          const controller = new AbortController()
+          const timeout = setTimeout(() => controller.abort(), 1500)
+          try {
+            const [remote, cached] = await Promise.all([
+              api.getPlaybackPosition(verified, controller.signal).catch(() => undefined),
+              localData.getPosition(book.id).catch(() => undefined),
+            ])
+            let immediate: PlaybackPosition | undefined
+            try {
+              immediate = JSON.parse(localStorage.getItem(`${STORAGE.POSITION_PREFIX}${book.id}`) || 'null')
+            } catch {
+              /* Ignore damaged cache. */
+            }
+            const selected = newestPosition(newestPosition(immediate, cached), remote)
+            if (selected && selected.track_index < tracks.value.length) {
+              rawIdx = selected.track_index
+              seekPos = selected.position
+            }
+          } finally {
+            clearTimeout(timeout)
+          }
+          if (loadOpId !== opId) return
+        }
+      }
       const boundedIdx = rawIdx >= 0 && rawIdx < tracks.value.length ? rawIdx : 0
       currentTrackIndex.value = boundedIdx
       pendingPosition = { bookId: book.id, trackIndex: boundedIdx, position: seekPos }
@@ -931,6 +964,7 @@ function closePlayer() {
     job.send()
   }
   pendingServerSaves.clear()
+  activeEdition = null
   setSleepTimer(null)
   nextTrackUrl = null
   nextTrackIndex = null

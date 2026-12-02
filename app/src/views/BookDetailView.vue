@@ -31,6 +31,7 @@ import { useToast } from '../composables/useToast'
 import { useFileScanner } from '../composables/useFileScanner'
 import { useLocalBooks } from '../composables/useLocalBooks'
 import { Filesystem, Directory } from '@capacitor/filesystem'
+import { identifyEdition } from '../utils/audioEdition'
 
 const route = useRoute()
 const router = useRouter()
@@ -45,7 +46,7 @@ const { isLoggedIn, user } = useAuth()
 const { gradient: catGradient } = useCategories()
 const local = useLocalData()
 const toast = useToast()
-const { getFsBook, markSynced } = useFileScanner()
+const { getFsBook, markSynced, setEdition } = useFileScanner()
 const { getLocalBook } = useLocalBooks()
 
 const isFsBook = computed(() => !!book.value?.id?.startsWith('fs:'))
@@ -62,6 +63,7 @@ const isPremium = computed(() => user.value?.plan === 'premium')
 const showPaywall = ref(false)
 const cloudUploading = ref(false)
 const cloudProgress = ref(0)
+const identifying = ref(false)
 
 const isCurrentBook = computed(() => player.currentBook.value?.id === book.value?.id)
 const isPlaying = computed(() => player.isPlaying.value)
@@ -233,7 +235,7 @@ async function startListening() {
     return router.push('/login')
   }
   player.loadBook(book.value)
-  if (isLoggedIn.value && (!book.value.book_status || book.value.book_status === 'want_to_read')) {
+  if (isLoggedIn.value && !isFsBook.value && !isLbBook.value && (!book.value.book_status || book.value.book_status === 'want_to_read')) {
     try {
       local.setBookStatus(book.value.id, 'reading').catch(() => {})
       await api.setBookStatus(book.value.id, 'reading')
@@ -253,6 +255,27 @@ function formatDuration(hours: number | undefined): string {
 
 function formatRemaining(totalHours: number, progress: number): string {
   return _formatRemaining(totalHours, progress, t)
+}
+
+async function enableEditionSync() {
+  const id = book.value?.id
+  if (!id || identifying.value) return
+  const meta = getFsBook(id)
+  if (!meta) return
+  if (player.currentBook.value?.id === id) {
+    toast.info(t('book.editionClosePlayer'))
+    return
+  }
+  identifying.value = true
+  try {
+    const edition = await identifyEdition(meta)
+    setEdition(id, edition)
+    toast.success(t('book.editionReady'))
+  } catch {
+    toast.error(t('book.editionFailed'))
+  } finally {
+    identifying.value = false
+  }
 }
 
 async function cloudUpload() {
@@ -401,6 +424,15 @@ watch(() => route.params.id, loadBook)
           >
             <component :is="isCurrentBook && isPlaying ? IconPause : IconPlay" :size="16" />
             {{ playLabel }}
+          </button>
+
+          <button
+            v-if="isFsBook && isLoggedIn"
+            class="btn btn-ghost mt-2 w-full justify-center"
+            :disabled="identifying"
+            @click="enableEditionSync"
+          >
+            {{ identifying ? t('book.editionWorking') : t('book.editionSync') }}
           </button>
 
           <!-- Actions (desktop only, below play) -->

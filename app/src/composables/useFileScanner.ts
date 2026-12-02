@@ -14,7 +14,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { STORAGE } from '../constants/storage'
 import { fetchCoversForBooks } from './useBookCovers'
-import type { FsBookMeta, FsTrack } from '../types'
+import type { AudioEdition, FsBookMeta, FsTrack } from '../types'
 
 const SCAN_DIRS = ['Audiobooks', 'Download', 'Music']
 // "mp3" without the dot: long names truncated by some downloaders ("…где мы гmp3")
@@ -222,13 +222,23 @@ export function useFileScanner() {
       const existing = Object.values(fsBooks.value).find((b) => b.folderPath === book.folderPath)
       const conflict = fsBooks.value[book.id]
       const id = existing?.id ?? (conflict ? filesystemPathId(book.folderPath) : book.id)
-      fsBooks.value[id] = { ...existing, ...book, id }
+      const sameTracks = existing?.tracks.length === book.tracks.length &&
+        existing.tracks.every((track, i) => track.path === book.tracks[i]?.path)
+      fsBooks.value[id] = { ...existing, ...book, id, edition: sameTracks ? existing?.edition : undefined }
     }
     persist()
   }
 
   function removeFsBook(id: string) {
     delete fsBooks.value[id]
+    persist()
+  }
+
+  function setEdition(id: string, edition: AudioEdition) {
+    const book = fsBooks.value[id]
+    if (!book || edition.files.length !== book.tracks.length) throw new Error('Book changed')
+    if (!book.tracks.every((track, i) => track.path === edition.files[i]?.path)) throw new Error('Book changed')
+    book.edition = edition
     persist()
   }
 
@@ -273,6 +283,7 @@ export function useFileScanner() {
     addFsBooks,
     removeFsBook,
     markSynced,
+    setEdition,
     getFsBook,
     fetchMissingCovers,
     cleanTitle,

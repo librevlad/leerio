@@ -370,6 +370,11 @@ export default {
     language: 'Language',
   },
   book: {
+    editionSync: 'Link listening position across devices',
+    editionWorking: 'Checking audio files…',
+    editionReady: 'Edition linked. Open this book to synchronize its position.',
+    editionClosePlayer: 'Close the current player before linking this book.',
+    editionFailed: 'Could not verify the audio edition.',
     back: 'Back',
     share: 'Share',
     linkCopied: 'Link copied',

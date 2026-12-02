@@ -243,7 +243,7 @@ export function useNarration() {
   async function resume(): Promise<void> {
     if (status.value.state !== 'error' || !status.value.resumeAvailable) return
     await Narration.resume()
-    status.value = { ...status.value, state: 'running', error: undefined }
+    if (status.value.state === 'error') status.value = { ...status.value, state: 'running', error: undefined }
   }
 
   /** Back to the form after a finished job (not while one is running) */

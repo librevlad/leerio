@@ -1371,6 +1371,8 @@ def stream_audio(book_id: str, track_index: int, request: Request, user: dict | 
 
 
 def _playback_book_id(book_id: str, user: dict) -> int | str:
+    if re.fullmatch(r"edition:[a-f0-9]{64}", book_id):
+        return book_id  # Positions are isolated by authenticated user_id, not shared across accounts.
     if book_id.startswith("ub:"):
         if not _resolve_user_book_path(book_id, user):
             raise HTTPException(404, "Book not found")
@@ -1384,6 +1386,8 @@ def _playback_book_id(book_id: str, user: dict) -> int | str:
 @app.get("/api/books/{book_id}/playback")
 def get_playback(book_id: str, user: dict | None = Depends(get_optional_user)):
     if not user:
+        if book_id.startswith("edition:"):
+            raise HTTPException(401, "Not authenticated")
         return {"track_index": 0, "position": 0, "filename": "", "updated": None}
     bid = _playback_book_id(book_id, user)
     pos = db.get_user_playback(user["user_id"], bid)
