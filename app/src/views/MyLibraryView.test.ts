@@ -109,7 +109,11 @@ describe('My Library: removing a book from the device folders', () => {
       global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true } },
     })
     await flushPromises()
-    await w.find('button[aria-label="Удалить книгу"]').trigger('click')
+    const remove = w.get('button[aria-label="Удалить книгу"]')
+    expect(remove.classes()).toContain('h-11')
+    expect(remove.element.closest('a')).toBeNull()
+    expect(remove.element.closest('.hidden')).toBeNull()
+    await remove.trigger('click')
     await flushPromises()
     const question = (ask.mock.calls[0] as unknown[] | undefined)?.[0]
     vi.unstubAllGlobals()

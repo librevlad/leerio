@@ -10,6 +10,7 @@ public class NativeBookCatalogTest {
     @Test public void acceptsOnlyKnownAudioRootsAndExtensions() {
         assertTrue(NativeBookCatalog.safeRelative("Audiobooks/Book/01.m4b"));
         assertTrue(NativeBookCatalog.safeRelative("Music/Book/01.MP3"));
+        assertTrue(NativeBookCatalog.safeRelative("Audiobooks/Book/Chaptermp3"));
         assertFalse(NativeBookCatalog.safeRelative("Audiobooks/../private.mp3"));
         assertFalse(NativeBookCatalog.safeRelative("Audiobooks/Book/.leerio-part"));
         assertFalse(NativeBookCatalog.safeRelative("/data/private.mp3"));

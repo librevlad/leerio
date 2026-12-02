@@ -71,7 +71,7 @@ final class NativeBookCatalog {
         for (String part : path.split("/", -1)) {
             if (part.isEmpty() || part.equals(".") || part.equals("..")) return false;
         }
-        return path.toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a|m4b|aac|ogg|opus|flac|wav)$");
+        return path.toLowerCase(Locale.ROOT).matches(".*(mp3|\\.(m4a|m4b|aac|ogg|opus|flac|wav))$");
     }
 
     static File resolve(File storage, String path) throws IOException {
