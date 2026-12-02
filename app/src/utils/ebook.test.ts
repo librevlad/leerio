@@ -51,7 +51,8 @@ describe('document narration', () => {
         <w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Introduction</w:t></w:r></w:p>
         <w:p><w:r><w:t>First </w:t></w:r><w:r><w:t>paragraph</w:t></w:r><w:del><w:r><w:t>deleted</w:t></w:r></w:del></w:p>
         <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Table value</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`,
-      'docProps/core.xml': '<core xmlns:dc="urn:dc"><dc:title>My document</dc:title><dc:creator>Writer</dc:creator></core>',
+      'docProps/core.xml':
+        '<core xmlns:dc="urn:dc"><dc:title>My document</dc:title><dc:creator>Writer</dc:creator></core>',
     })
     const book = await parseBookBytes(bytes, 'file.docx')
     expect(book.title).toBe('My document')

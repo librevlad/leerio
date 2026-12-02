@@ -246,8 +246,10 @@ async function parseDocx(zip: ZipArchive, fallback: string): Promise<ParsedBook>
     const line = squash(parts.join(''))
     if (!line) continue
     const style = byTag(paragraph, 'pStyle')[0]
-    const styleName = style?.getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'val') ??
-      style?.getAttribute('w:val') ?? ''
+    const styleName =
+      style?.getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'val') ??
+      style?.getAttribute('w:val') ??
+      ''
     if (/^(heading[1-9]|title)$/i.test(styleName)) {
       if (chapter.text) raw.push(chapter)
       chapter = { title: line, text: '' }
@@ -299,7 +301,11 @@ function parseMarkdown(bytes: Uint8Array, fallback: string): ParsedBook {
     }
   }
   if (chapter.text.trim()) raw.push(chapter)
-  return finish(title, '', raw.map((ch) => ({ ...ch, text: cleanPlain(ch.text) })))
+  return finish(
+    title,
+    '',
+    raw.map((ch) => ({ ...ch, text: cleanPlain(ch.text) })),
+  )
 }
 
 // ── TXT ─────────────────────────────────────────────────────────────────
