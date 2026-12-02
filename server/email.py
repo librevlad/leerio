@@ -53,3 +53,14 @@ async def send_reset_code(to: str, code: str) -> bool:
         "Сброс пароля Leerio",
         f"Код для сброса пароля: {code}\n\nДействителен 15 минут.\n\nЕсли вы не запрашивали сброс пароля, проигнорируйте это письмо.",
     )
+
+
+async def send_account_deletion_code(to: str, code: str) -> bool:
+    """A deletion code must reach the account owner, not an unconfigured server log."""
+    if not RESEND_API_KEY:
+        return False
+    return await send_email(
+        to,
+        "Leerio account deletion confirmation",
+        f"Code: {code}\nExpires in 15 minutes. Do not share it. Ignore this email if you did not request deletion.",
+    )

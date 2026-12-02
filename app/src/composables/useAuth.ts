@@ -253,7 +253,21 @@ export function useAuth() {
     }
   }
 
+  async function deletionRequest(action: 'status' | 'code' | 'confirm', code?: string): Promise<boolean> {
+    if (!user.value) throw new Error('Sign in required')
+    const suffix = action === 'status' ? '' : `/${action}`
+    const res = await fetch(apiUrl(`/auth/deletion${suffix}`), {
+      method: action === 'status' ? 'GET' : 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-Leerio-Account': user.value.user_id },
+      body: action === 'confirm' ? JSON.stringify({ code }) : undefined,
+    })
+    if (!res.ok) throw new Error('Deletion request failed')
+    return (await res.json()).pending === true
+  }
+
   return {
+    deletionRequest,
     user,
     loading,
     serverReachable,

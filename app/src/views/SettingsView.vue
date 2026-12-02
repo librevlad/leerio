@@ -29,7 +29,30 @@ const dl = useDownloads()
 const { localBooks } = useLocalBooks()
 const { userBooks, loadUserBooks } = useUserBooks()
 const cache = useOfflineCache()
-const { user, isAdmin, logout } = useAuth()
+const { user, isAdmin, logout, deletionRequest } = useAuth()
+const deletionStep = ref<'idle' | 'code' | 'pending'>('idle')
+const deletionCode = ref('')
+const deletionBusy = ref(false)
+const deletionError = ref(false)
+async function requestDeletion(confirmCode = false) {
+  if (deletionBusy.value) return
+  deletionBusy.value = true
+  deletionError.value = false
+  try {
+    const pending = await deletionRequest(confirmCode ? 'confirm' : 'code', deletionCode.value)
+    deletionStep.value = pending ? 'pending' : 'code'
+    deletionCode.value = ''
+  } catch {
+    deletionError.value = true
+  } finally {
+    deletionBusy.value = false
+  }
+}
+onMounted(() => {
+  if (user.value) void deletionRequest('status').then((pending) => {
+    if (pending) deletionStep.value = 'pending'
+  }).catch(() => {})
+})
 const cacheBytes = ref(cache.cacheSize())
 const sessionStats = ref<SessionStats | null>(null)
 const statsLoading = ref(true)
@@ -327,6 +350,28 @@ async function handleLogout() {
               <span>{{ onlineCovers ? t('settings.audioFocusOn') : t('player.off') }}</span>
             </button>
             <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.onlineCoversHint') }}</p>
+          </div>
+          <div v-if="user" class="settings-group">
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.deleteHint') }}</p>
+            <button
+              v-if="deletionStep === 'idle'"
+              class="settings-row w-full text-red-400"
+              :disabled="deletionBusy"
+              @click="requestDeletion()"
+            >
+              {{ t('settings.deleteRequest') }}
+            </button>
+            <div v-else-if="deletionStep === 'code'" class="px-3 py-2">
+              <label for="delete-code">{{ t('settings.deleteCode') }}</label>
+              <input id="delete-code" v-model="deletionCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
+              <button :disabled="deletionBusy || !/^[0-9]{6}$/.test(deletionCode)" @click="requestDeletion(true)">
+                {{ t('settings.deleteConfirm') }}
+              </button>
+            </div>
+            <p v-else class="px-3 py-2 text-[12px]" role="status">{{ t('settings.deletePending') }}</p>
+            <p v-if="deletionError" class="px-3 py-2 text-[12px] text-red-400" role="alert">
+              {{ t('settings.deleteError') }}
+            </p>
           </div>
           <p class="settings-group-label">{{ t('settings.smartRewind') }}</p>
           <div class="settings-group">

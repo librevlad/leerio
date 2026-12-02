@@ -1,0 +1,5 @@
+# Account deletion operations
+
+Settings → Privacy submits an email-confirmed deletion request. The UI deliberately says pending, not erased. Resend must be configured; missing email credentials fail closed.
+
+Before public launch, assign an operator to check requests and process them within the published retention policy. Run `python -m server.account_deletion --list` in the API environment. For each confirmed request, resolve any owned catalogue/S3 objects, paid billing relationship and administrative responsibility. Stop API and all ingestion/TTS writers before running `python -m server.account_deletion --purge ID --workers-stopped` against the correct data volume. Restart services after verification. The command refuses unconfirmed, administrator, billed and catalogue-owning accounts. It does not remove on-device audio, externally shared exports, payment-provider records or backups. Account deletion does not cancel a Google Play subscription. Follow the retention policy for backups and logs separately. No production data has been deleted by this change.

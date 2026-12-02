@@ -320,6 +320,13 @@ export default {
     nativeEngine: 'Native Android player (preview)',
     nativeEngineHint:
       'Media3 background playback for device-folder books, including car media controls. Changing the engine stops current playback.',
+    deleteRequest: 'Request account deletion',
+    deleteHint: 
+      'Send confirmation code to your account email. Local audio files are not deleted. Server data is erased after the request is processed; cancel paid subscriptions separately.',
+    deleteCode: 'Email confirmation code',
+    deleteConfirm: 'Confirm deletion request',
+    deletePending: 'Deletion request recorded. It is awaiting processing.',
+    deleteError: 'Request failed. Check the code or try again.',
     privacy: 'Privacy',
     usageAnalytics: 'Usage analytics',
     usageAnalyticsHint: 'Send usage counters only when signed in. Book titles and identifiers are excluded.',

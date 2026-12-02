@@ -56,7 +56,7 @@ from .core import (
     normalize,
     reading_velocity,
 )
-from .email import send_reset_code, send_verification_code
+from .email import send_account_deletion_code, send_reset_code, send_verification_code
 from .ingest_api import router as ingest_router
 from .jarvis_api import router as jarvis_router
 from .payments import router as payments_router
@@ -552,6 +552,33 @@ async def telemetry(request: Request):
     except Exception:
         pass
     return {"ok": True}
+
+
+@app.get("/api/auth/deletion")
+def auth_deletion_status(user: dict = Depends(get_current_user)):
+    return {"pending": db.account_deletion_pending(user["user_id"])}
+
+
+@app.post("/api/auth/deletion/code")
+@limiter.limit("3/minute")
+async def auth_deletion_code(request: Request, user: dict = Depends(get_current_user)):
+    if db.account_deletion_pending(user["user_id"]):
+        return {"pending": True}
+    code = db.create_verification_code(user["email"], "account_deletion")
+    if not await send_account_deletion_code(user["email"], code):
+        raise HTTPException(503, "Email delivery unavailable")
+    return {"pending": False}
+
+
+@app.post("/api/auth/deletion/confirm")
+@limiter.limit("5/minute")
+def auth_deletion_confirm(request: Request, code: str = Body(embed=True), user: dict = Depends(get_current_user)):
+    if db.account_deletion_pending(user["user_id"]):
+        return {"pending": True}
+    if not re.fullmatch(r"[0-9]{6}", code) or not db.verify_code(user["email"], code, "account_deletion"):
+        raise HTTPException(400, "Invalid or expired code")
+    db.request_account_deletion(user["user_id"])
+    return {"pending": True}
 
 
 @app.post("/api/auth/logout")
