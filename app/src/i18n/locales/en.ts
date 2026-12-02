@@ -465,10 +465,6 @@ export default {
   player: {
     sharePosition: 'Share listening position or note',
     shareError: 'Could not share the note',
-    jarvisUnavailable: 'JARVIS unavailable. Use Share to export manually.',
-    jarvisCapture: 'Send to JARVIS Inbox',
-    jarvisQueued: 'Queued for JARVIS',
-    jarvisDelivered: 'Already delivered to JARVIS',
     title: 'Player',
     trackN: 'Track {n} of {total}',
     endOfTrack: 'End of track',
@@ -592,6 +588,8 @@ export default {
     collection: 'collection | collections',
   },
   welcome: {
+    narrateNow: 'Narrate an ebook',
+    localFirst: 'No account needed. Your local library stays on this device.',
     title: 'Your audiobook library, finally organized',
     subtitle: 'Upload your books and start listening instantly',
     continue: 'Continue',

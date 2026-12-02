@@ -10,6 +10,7 @@ import { useLocalBooks } from '../composables/useLocalBooks'
 import { useAuth } from '../composables/useAuth'
 import { formatSize } from '../utils/format'
 import { STORAGE } from '../constants/storage'
+import { IconFolder, IconMicrophone, IconUpload } from '../components/shared/icons'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -72,6 +73,12 @@ function scanDevice() {
   track('onboarding_completed', { files: 0, scan: true })
   localStorage.setItem(STORAGE.ONBOARDED, '1')
   router.push('/scan-results')
+}
+
+function openFirstAction(path: '/upload' | '/narrate' | '/my-library') {
+  track('onboarding_completed', { files: 0, action: path })
+  localStorage.setItem(STORAGE.ONBOARDED, '1')
+  router.push(path === '/upload' ? { path, query: { tab: 'local' } } : path)
 }
 
 function fmtSize(bytes: number): string {
@@ -151,7 +158,33 @@ async function finish() {
           </div>
           <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.title') }}</h1>
           <p class="mt-3 text-[14px] leading-relaxed text-(--t2)">{{ t('welcome.subtitle') }}</p>
-          <button v-ripple class="btn btn-primary mt-8 w-full justify-center py-3 text-[15px]" @click="next">
+          <div class="mt-8 space-y-2 text-left">
+            <button
+              v-if="isNative"
+              class="btn btn-primary w-full justify-start gap-3 py-3"
+              @click="scanDevice"
+            >
+              <IconFolder :size="20" />
+              {{ t('welcome.scanDevice') }}
+            </button>
+            <button class="btn btn-ghost w-full justify-start gap-3 py-3" @click="openFirstAction('/upload')">
+              <IconUpload :size="20" />
+              {{ t('welcome.chooseFiles') }}
+            </button>
+            <button
+              v-if="isNative"
+              class="btn btn-ghost w-full justify-start gap-3 py-3"
+              @click="openFirstAction('/narrate')"
+            >
+              <IconMicrophone :size="20" />
+              {{ t('welcome.narrateNow') }}
+            </button>
+          </div>
+          <p class="mt-4 text-[12px] text-(--t3)">{{ t('welcome.localFirst') }}</p>
+          <button class="mt-3 py-2 text-[13px] text-(--t2)" @click="openFirstAction('/my-library')">
+            {{ t('welcome.skip') }}
+          </button>
+          <button class="mt-2 block w-full py-2 text-[12px] text-(--t3)" @click="next">
             {{ t('welcome.continue') }}
           </button>
         </div>

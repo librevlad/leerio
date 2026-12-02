@@ -465,10 +465,6 @@ export default {
   player: {
     sharePosition: 'Поділитися місцем прослуховування або нотаткою',
     shareError: 'Не вдалося поділитися нотаткою',
-    jarvisUnavailable: 'JARVIS недоступний. Скористайтеся звичайним експортом.',
-    jarvisCapture: 'До Inbox JARVIS',
-    jarvisQueued: 'У черзі доставки JARVIS',
-    jarvisDelivered: 'Уже доставлено в JARVIS',
     title: 'Плеєр',
     trackN: 'Трек {n} з {total}',
     endOfTrack: 'Кінець треку',
@@ -592,6 +588,8 @@ export default {
     collection: 'колекція | колекції | колекцій',
   },
   welcome: {
+    narrateNow: 'Озвучити електронну книгу',
+    localFirst: 'Реєстрація не потрібна. Локальна бібліотека залишається на пристрої.',
     title: 'Твоя аудіобібліотека, нарешті організована',
     subtitle: 'Завантаж книги та починай слухати миттєво',
     continue: 'Продовжити',

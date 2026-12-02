@@ -10,7 +10,7 @@ import { trackDisplayName as _trackDisplayName } from '../../utils/format'
 import { useLocalData } from '../../composables/useLocalData'
 import { useAuth } from '../../composables/useAuth'
 import type { Bookmark } from '../../types'
-import { directJarvisAvailable, shareListening } from '../../utils/shareListening'
+import { shareListening } from '../../utils/shareListening'
 import {
   IconChevronDown,
   IconChevronUp,
@@ -225,30 +225,13 @@ function isTrackDownloaded(index: number) {
 const bookmarkPop = ref(false)
 
 const local = useLocalData()
-const { isLoggedIn, user } = useAuth()
-const jarvisAvailable = ref(false)
+const { isLoggedIn } = useAuth()
 
-// Public Leerio is independent of JARVIS. Only a verified, configured account sees this shortcut.
-watch(
-  [isFullscreen, () => user.value?.user_id],
-  async ([open, account], _, onCleanup) => {
-    jarvisAvailable.value = false
-    let current = true
-    onCleanup(() => {
-      current = false
-    })
-    if (!open || !account) return
-    const enabled = await directJarvisAvailable()
-    if (current && user.value?.user_id === account) jarvisAvailable.value = enabled
-  },
-  { immediate: true },
-)
-
-async function shareBookmark(bm?: Bookmark, destination: 'share' | 'jarvis' = 'share') {
+async function shareBookmark(bm?: Bookmark) {
   const book = currentBook.value
   if (!book) return
   try {
-    const result = await shareListening(
+    await shareListening(
       {
         title: book.title,
         author: book.author,
@@ -259,12 +242,9 @@ async function shareBookmark(bm?: Bookmark, destination: 'share' | 'jarvis' = 's
         seconds: bm?.time ?? currentTime.value,
         note: bm?.note,
       },
-      destination,
     )
-    if (result === 'queued') toast.success(t('player.jarvisQueued'))
-    if (result === 'delivered') toast.success(t('player.jarvisDelivered'))
   } catch {
-    toast.error(t(destination === 'jarvis' ? 'player.jarvisUnavailable' : 'player.shareError'))
+    toast.error(t('player.shareError'))
   }
 }
 
@@ -602,17 +582,6 @@ function closeOverlays() {
               @click="shareBookmark()"
             >
               ↗
-            </button>
-
-            <button
-              v-if="jarvisAvailable"
-              class="flex h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border-0 px-2 text-[12px] text-(--t3)"
-              style="background: rgba(255, 255, 255, 0.04)"
-              :aria-label="t('player.jarvisCapture')"
-              :title="t('player.jarvisCapture')"
-              @click="shareBookmark(undefined, 'jarvis')"
-            >
-              JARVIS
             </button>
 
             <!-- Go to book page (visible on all viewports) -->

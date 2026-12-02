@@ -200,7 +200,11 @@ jobs:
           sdkmanager "emulator" "$image"
           emulator_bin="$ANDROID_HOME/emulator/emulator"
           test -x "$emulator_bin"
-          echo no | avdmanager create avd -n leerio-ci -k "$image" --force
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd -n leerio-ci -k "$image" --path "$ANDROID_AVD_HOME/leerio-ci.avd" --force <<< "no"
+          "$emulator_bin" -list-avds | grep -Fx leerio-ci
+          test -f "$ANDROID_AVD_HOME/leerio-ci.ini"
           acceleration=()
           if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ] || ! "$emulator_bin" -accel-check; then
             acceleration=(-accel off)

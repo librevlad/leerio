@@ -4,7 +4,7 @@ Disabled unless both server environment variables are set:
 - `LEERIO_JARVIS_OWNER_ID`: the authenticated Leerio account ID that may share notes.
 - `LEERIO_JARVIS_TOKEN`: independently generated high-entropy receiver credential, at least 32 characters.
 
-Do not reuse the Telegram token or any JARVIS admin credential. Keep this value out of Git, Android and the browser. Public Leerio does not depend on JARVIS. The ordinary Share action exports Markdown to any installed destination (or the clipboard on supported browsers), without contacting the integration. Only the configured authenticated owner sees the JARVIS shortcut after a successful capability check; guests, other accounts, disabled servers and offline devices do not. The shortcut enqueues only the explicitly selected listening note and reports queued/delivered, not assumed delivery. To use the existing Telegram Inbox protocol manually, prepend `+` to the ordinary shared text.
+Do not reuse the Telegram token or any JARVIS admin credential. Keep this value out of Git, Android and the browser. Public Leerio has no JARVIS-specific frontend shortcut or request. The ordinary Share action exports Markdown locally to any supported destination. The disabled-by-default server receiver remains an optional private API for an explicitly configured external client. To use the Telegram Inbox protocol manually, prepend `+` to the ordinary shared text.
 
 On the JARVIS host, place the same receiver credential in the service environment and run:
 

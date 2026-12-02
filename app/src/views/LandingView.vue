@@ -28,14 +28,14 @@ function scrollToFeatures() {
       <div class="hero-inner">
         <img src="/logo.png" alt="Leerio" class="hero-logo" />
         <h1 class="hero-title font-display">
-          Your audiobooks.<br />
-          Every device. No server.
+          Your library.<br />
+          Your words. Your time.
         </h1>
         <p class="hero-subtitle">
-          Upload your audiobook files and listen anywhere — phone, tablet, laptop. Your position syncs automatically.
+          Listen to your own audiobooks, turn ebooks into audio on Android, and keep your place. Start locally without an account.
         </p>
         <div class="hero-actions">
-          <router-link to="/library" class="btn btn-primary hero-cta">Try Free</router-link>
+          <router-link to="/welcome" class="btn btn-primary hero-cta">Try Free</router-link>
           <button class="btn btn-ghost hero-cta-secondary" @click="scrollToFeatures">Learn More</button>
         </div>
       </div>
@@ -50,21 +50,21 @@ function scrollToFeatures() {
             <span class="step-num font-display">01</span>
             <div class="step-content">
               <h3 class="step-title">Upload your files</h3>
-              <p class="step-desc">Drag & drop MP3, M4A, M4B, or ZIP. No metadata forms, no setup.</p>
+              <p class="step-desc">Add MP3, M4A, or M4B locally. On Android, scan existing audiobook folders or narrate an ebook.</p>
             </div>
           </div>
           <div class="step">
             <span class="step-num font-display">02</span>
             <div class="step-content">
               <h3 class="step-title">Listen anywhere</h3>
-              <p class="step-desc">Phone, tablet, laptop. Open Leerio and your book is right where you left off.</p>
+              <p class="step-desc">Keep listening offline. Sign in only if you want supported cloud and sync features.</p>
             </div>
           </div>
           <div class="step">
             <span class="step-num font-display">03</span>
             <div class="step-content">
               <h3 class="step-title">No server needed</h3>
-              <p class="step-desc">No Docker, no NAS, no self-hosting. We handle the infrastructure.</p>
+              <p class="step-desc">Local books do not need a server. Cloud features are optional.</p>
             </div>
           </div>
         </div>
