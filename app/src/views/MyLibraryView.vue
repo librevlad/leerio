@@ -271,7 +271,10 @@ async function uploadToCloud(item: UnifiedItem) {
   <div>
     <!-- Header (adding books lives in the "+" button) -->
     <div class="mb-5">
-      <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
+      <div class="flex items-center justify-between gap-3">
+        <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
+        <router-link to="/memory" class="btn btn-ghost shrink-0 text-[12px]">{{ t('memory.title') }}</router-link>
+      </div>
       <p class="mt-1 text-[13px] text-(--t3)">
         {{ totalCount > 0 ? `${totalCount} ${t('plural.book', totalCount)}` : t('myLibrary.noBooks') }}
       </p>

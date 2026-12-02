@@ -37,6 +37,12 @@ const router = createRouter({
       meta: { public: true },
     },
     {
+      path: '/memory',
+      name: 'memory',
+      component: () => import('./views/MemoryView.vue'),
+      meta: { title: 'Memory', public: true },
+    },
+    {
       path: '/history',
       name: 'history',
       component: () => import('./views/HistoryView.vue'),
@@ -143,6 +149,7 @@ const routeNavKeyMap: Record<string, string> = {
   dashboard: 'nav.home',
   library: 'nav.catalog',
   history: 'nav.history',
+  memory: 'memory.title',
   'my-library': 'nav.myLibrary',
   settings: 'nav.settings',
 }

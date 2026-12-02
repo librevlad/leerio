@@ -598,9 +598,13 @@ function newestPosition(a?: PlaybackPosition, b?: PlaybackPosition): PlaybackPos
   return time(b!) > time(a!) ? b : a
 }
 
-function restorePosition(bookId: string, startTrackIndex?: number): { trackIndex: number; seekPos: number } {
+function restorePosition(
+  bookId: string,
+  startTrackIndex?: number,
+  startSeconds = 0,
+): { trackIndex: number; seekPos: number } {
   if (startTrackIndex !== undefined) {
-    return { trackIndex: startTrackIndex, seekPos: 0 }
+    return { trackIndex: startTrackIndex, seekPos: Number.isFinite(startSeconds) && startSeconds >= 0 ? startSeconds : 0 }
   }
   return savedPosition(bookId) ?? { trackIndex: 0, seekPos: 0 }
 }
@@ -625,7 +629,8 @@ function startAt(a: HTMLAudioElement, seekPos: number, autoplay: boolean, opId: 
   }
 }
 
-async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
+async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, startSeconds = 0) {
+  if (startTrackIndex !== undefined && (!Number.isInteger(startTrackIndex) || startTrackIndex < 0)) return
   trackEvent('player_load_book', { bookId: book.id })
   const opId = ++loadOpId
   stopPlaybackIntent()
@@ -652,7 +657,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
   playbackRate.value = bookRate(book.id)
   if (audio) audio.playbackRate = playbackRate.value
   // Until the audio gets there, a save writes where this book resumes — never the previous book's time
-  const resume = restorePosition(book.id, startTrackIndex)
+  const resume = restorePosition(book.id, startTrackIndex, startSeconds)
   pendingPosition = { bookId: book.id, trackIndex: resume.trackIndex, position: resume.seekPos }
   isPlayerVisible.value = true
   try {
@@ -682,7 +687,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
       playingOffline.value = true
       currentTrackIndex.value = 0
 
-      let { trackIndex: rawIdx, seekPos } = restorePosition(book.id, startTrackIndex)
+      let { trackIndex: rawIdx, seekPos } = restorePosition(book.id, startTrackIndex, startSeconds)
       if (fsMeta.edition) {
         const verified = await validatedEdition(fsMeta)
         if (loadOpId !== opId) return
@@ -743,7 +748,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
       playingOffline.value = true
       currentTrackIndex.value = 0
 
-      const { trackIndex: rawIdx, seekPos } = restorePosition(book.id, startTrackIndex)
+      const { trackIndex: rawIdx, seekPos } = restorePosition(book.id, startTrackIndex, startSeconds)
       const boundedIdx = rawIdx >= 0 && rawIdx < tracks.value.length ? rawIdx : 0
       currentTrackIndex.value = boundedIdx
       pendingPosition = { bookId: book.id, trackIndex: boundedIdx, position: seekPos }
@@ -801,7 +806,10 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
     }
 
     // Restore saved position (skip if explicit startTrackIndex given)
-    let pos: PlaybackPosition = { track_index: startTrackIndex ?? 0, position: 0 }
+    let pos: PlaybackPosition = {
+      track_index: startTrackIndex ?? 0,
+      position: startTrackIndex !== undefined && Number.isFinite(startSeconds) && startSeconds >= 0 ? startSeconds : 0,
+    }
     if (startTrackIndex === undefined) {
       const [local, remote] = await Promise.all([
         localData.getPosition(book.id).catch(() => undefined),

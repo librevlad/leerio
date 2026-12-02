@@ -41,6 +41,12 @@ const backupStores = {
 
 export type BackupData = Record<string, [string, unknown][]>
 
+/** Read only saved user content for the private, offline Memory screen. */
+export async function readMemoryData() {
+  const [notes, bookmarks, quotes] = await Promise.all([entries(noteStore), entries(bookmarkStore), entries(quoteStore)])
+  return { notes, bookmarks, quotes }
+}
+
 export async function exportLocalData(): Promise<BackupData> {
   return Object.fromEntries(
     await Promise.all(

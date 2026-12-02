@@ -32,7 +32,11 @@ const sidebarBook = computed(() => {
   return null
 })
 
-const publicLinks = computed(() => [{ path: '/library', label: t('nav.catalog'), icon: IconLibrary }])
+const publicLinks = computed(() => [
+  { path: '/library', label: t('nav.catalog'), icon: IconLibrary },
+  { path: '/my-library', label: t('nav.myLibrary'), icon: IconMusic },
+  { path: '/settings', label: t('nav.settings'), icon: IconSettings },
+])
 
 const mainLinks = computed(() => [
   { path: '/library', label: t('nav.catalog'), icon: IconLibrary },

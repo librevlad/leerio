@@ -89,6 +89,8 @@ function validBooks(value: unknown): boolean {
 }
 
 function allowedPreference(key: string, value: string): boolean {
+  if (key.startsWith(STORAGE.BOOK_RATE_PREFIX)) return Number(value) >= 0.25 && Number(value) <= 4
+  if (key === STORAGE.SMART_REWIND) return value === 'true' || value === 'false'
   if (key === STORAGE.FS_BOOKS) return validBooks(JSON.parse(value))
   if (key.startsWith(STORAGE.POSITION_PREFIX)) return validPosition(JSON.parse(value))
   if (!SETTINGS.has(key)) return false
