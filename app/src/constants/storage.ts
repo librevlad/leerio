@@ -3,6 +3,8 @@ export const STORAGE = {
   USER: 'leerio_user',
   ONBOARDED: 'leerio_onboarded',
   PLAYBACK_RATE: 'leerio_playback_rate',
+  BOOK_RATE_PREFIX: 'leerio_book_rate_',
+  SMART_REWIND: 'leerio_smart_rewind',
   AUDIO_FOCUS: 'leerio_audio_focus',
   VOLUME: 'leerio_volume',
   LOCALE: 'leerio_locale',

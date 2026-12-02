@@ -339,6 +339,9 @@ export default {
     streakBest: 'best streak',
     playback: 'Playback',
     defaultSpeed: 'Default Speed',
+    smartRewind: 'Smart rewind',
+    smartRewindHint:
+      'Rewind 3–15 seconds after a long manual pause. Never changes the saved position on its own.',
     audioFocus: 'Audio focus (experimental)',
     audioFocusHint:
       'Pause during navigation prompts and resume only the same listening session. Applies on the next play; test on your device.',

@@ -32,7 +32,8 @@ function scrollToFeatures() {
           Your words. Your time.
         </h1>
         <p class="hero-subtitle">
-          Listen to your own audiobooks, turn ebooks into audio on Android, and keep your place. Start locally without an account.
+          Listen to your own audiobooks, turn ebooks into audio on Android, and keep your place. Start locally without
+          an account.
         </p>
         <div class="hero-actions">
           <router-link to="/welcome" class="btn btn-primary hero-cta">Try Free</router-link>
@@ -50,14 +51,18 @@ function scrollToFeatures() {
             <span class="step-num font-display">01</span>
             <div class="step-content">
               <h3 class="step-title">Upload your files</h3>
-              <p class="step-desc">Add MP3, M4A, or M4B locally. On Android, scan existing audiobook folders or narrate an ebook.</p>
+              <p class="step-desc">
+                Add MP3, M4A, or M4B locally. On Android, scan existing audiobook folders or narrate an ebook.
+              </p>
             </div>
           </div>
           <div class="step">
             <span class="step-num font-display">02</span>
             <div class="step-content">
               <h3 class="step-title">Listen anywhere</h3>
-              <p class="step-desc">Keep listening offline. Sign in only if you want supported cloud and sync features.</p>
+              <p class="step-desc">
+                Keep listening offline. Sign in only if you want supported cloud and sync features.
+              </p>
             </div>
           </div>
           <div class="step">

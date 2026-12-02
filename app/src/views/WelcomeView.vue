@@ -3,11 +3,9 @@ import { ref, onMounted } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { api } from '../api'
 import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
 import { useLocalBooks } from '../composables/useLocalBooks'
-import { useAuth } from '../composables/useAuth'
 import { formatSize } from '../utils/format'
 import { STORAGE } from '../constants/storage'
 import { IconFolder, IconMicrophone, IconUpload } from '../components/shared/icons'
@@ -17,7 +15,6 @@ const { t } = useI18n()
 const toast = useToast()
 const { track } = useTracking()
 const { addLocalBook } = useLocalBooks()
-const { isLoggedIn } = useAuth()
 
 onMounted(() => track('onboarding_started'))
 
@@ -42,7 +39,7 @@ function handleFileInput(e: Event) {
 }
 
 function addFiles(fileList: FileList) {
-  const validExts = /\.(mp3|m4a|m4b|ogg|opus|flac|wav|zip)$/i
+  const validExts = /\.(mp3|m4a|m4b|ogg|opus|flac|wav)$//i
   for (const f of fileList) {
     if (validExts.test(f.name) && !files.value.some((x) => x.name === f.name)) {
       files.value.push(f)
@@ -93,32 +90,12 @@ async function finish() {
   if (files.value.length > 0) {
     uploading.value = true
     try {
-      if (isLoggedIn.value) {
-        // Upload to server for logged-in users
-        let uploaded = 0
-        for (const file of files.value) {
-          try {
-            const formData = new FormData()
-            formData.append('files', file)
-            formData.append('title', file.name.replace(/\.[^.]+$/, ''))
-            formData.append('author', '')
-            await api.uploadBook(formData)
-            uploaded++
-          } catch {
-            break
-          }
-        }
-        if (uploaded > 0) {
-          toast.success(t('welcome.uploadSuccess', { n: uploaded }))
-        } else {
-          toast.error(t('welcome.uploadFailed'))
-        }
-      } else {
-        // Save locally for guests
-        const title = files.value[0]?.name.replace(/\.[^.]+$/, '') ?? 'Audiobook'
-        await addLocalBook(files.value, { title, author: '' })
-        toast.success(t('upload.successLocal'))
-      }
+      const title = files.value[0]?.name.replace(/\.[^.]+$/, '') ?? 'Audiobook'
+      await addLocalBook(files.value, { title, author: '' })
+      toast.success(t('upload.successLocal'))
+    } catch {
+      toast.error(t('welcome.uploadFailed'))
+      return
     } finally {
       uploading.value = false
     }
@@ -159,11 +136,7 @@ async function finish() {
           <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.title') }}</h1>
           <p class="mt-3 text-[14px] leading-relaxed text-(--t2)">{{ t('welcome.subtitle') }}</p>
           <div class="mt-8 space-y-2 text-left">
-            <button
-              v-if="isNative"
-              class="btn btn-primary w-full justify-start gap-3 py-3"
-              @click="scanDevice"
-            >
+            <button v-if="isNative" class="btn btn-primary w-full justify-start gap-3 py-3" @click="scanDevice">
               <IconFolder :size="20" />
               {{ t('welcome.scanDevice') }}
             </button>
@@ -222,7 +195,7 @@ async function finish() {
             <input
               ref="fileInput"
               type="file"
-              accept=".mp3,.m4a,.m4b,.ogg,.opus,.flac,.wav,.zip"
+              accept=".mp3,.m4a,.m4b,.ogg,.opus,.flac,.wav"
               multiple
               hidden
               @change="handleFileInput"
@@ -233,7 +206,7 @@ async function finish() {
                 {{ t('welcome.chooseFiles') }}
               </div>
               <div class="mt-0.5 text-[11px]" :class="isNative ? 'text-(--t3)' : 'opacity-80'">
-                MP3, M4A, M4B, OGG, FLAC, ZIP
+                MP3, M4A, M4B, OGG, FLAC, WAV
               </div>
             </div>
           </button>

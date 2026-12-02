@@ -231,18 +231,16 @@ async function shareBookmark(bm?: Bookmark) {
   const book = currentBook.value
   if (!book) return
   try {
-    await shareListening(
-      {
-        title: book.title,
-        author: book.author,
-        chapter: trackDisplayName(
-          tracks.value[bm?.track ?? currentTrackIndex.value]?.filename ?? '',
-          bm?.track ?? currentTrackIndex.value,
-        ),
-        seconds: bm?.time ?? currentTime.value,
-        note: bm?.note,
-      },
-    )
+    await shareListening({
+      title: book.title,
+      author: book.author,
+      chapter: trackDisplayName(
+        tracks.value[bm?.track ?? currentTrackIndex.value]?.filename ?? '',
+        bm?.track ?? currentTrackIndex.value,
+      ),
+      seconds: bm?.time ?? currentTime.value,
+      note: bm?.note,
+    })
   } catch {
     toast.error(t('player.shareError'))
   }

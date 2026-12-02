@@ -16,6 +16,7 @@ import { formatSize } from '../utils/format'
 import { useCountUp } from '../composables/useCountUp'
 import PaywallModal from '../components/shared/PaywallModal.vue'
 import { PLAYBACK_SPEEDS } from '../composables/usePlayer'
+import { bookRate, saveBookRate } from '../utils/listeningPreferences'
 import { usePro } from '../composables/usePro'
 import { saveBackup, restoreBackup } from '../utils/backup'
 import { version } from '../../package.json'
@@ -32,7 +33,7 @@ const cacheBytes = ref(cache.cacheSize())
 const sessionStats = ref<SessionStats | null>(null)
 const statsLoading = ref(true)
 const yearlyGoal = ref(24)
-const playbackSpeed = ref(1.0)
+const playbackSpeed = ref(bookRate())
 const streak = ref({ current: 0, best: 0 })
 const goalSaving = ref(false)
 const totalBooks = ref<number | null>(null)
@@ -42,6 +43,11 @@ const showPaywall = ref(false)
 const pro = usePro()
 
 const speeds = PLAYBACK_SPEEDS
+const smartRewind = ref(localStorage.getItem(STORAGE.SMART_REWIND) === 'true')
+function toggleSmartRewind() {
+  smartRewind.value = !smartRewind.value
+  localStorage.setItem(STORAGE.SMART_REWIND, String(smartRewind.value))
+}
 const audioFocus = ref(localStorage.getItem(STORAGE.AUDIO_FOCUS) === 'true')
 function setAudioFocus() {
   audioFocus.value = !audioFocus.value
@@ -124,7 +130,7 @@ async function saveGoal() {
 
 async function setSpeed(speed: number) {
   playbackSpeed.value = speed
-  localStorage.setItem(STORAGE.PLAYBACK_RATE, String(speed))
+  saveBookRate(undefined, speed)
   await api.updateUserSettings({ playback_speed: speed }).catch(() => {})
 }
 
@@ -275,6 +281,17 @@ async function handleLogout() {
                 <span class="text-[14px] font-bold text-(--accent)">{{ yearlyGoal }}</span>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div>
+          <p class="settings-group-label">{{ t('settings.smartRewind') }}</p>
+          <div class="settings-group">
+            <button class="settings-row w-full" role="switch" :aria-checked="smartRewind" @click="toggleSmartRewind">
+              <span class="settings-row-label">{{ t('settings.smartRewind') }}</span>
+              <span>{{ smartRewind ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.smartRewindHint') }}</p>
           </div>
         </div>
 

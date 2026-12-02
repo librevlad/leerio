@@ -14,6 +14,7 @@ import { STORAGE } from '../constants/storage'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { PlaybackIntent, type AudioInterruption } from '../utils/playbackIntent'
+import { bookRate, saveBookRate, rewindAfterPause } from '../utils/listeningPreferences'
 import { MediaSession as NativeMediaSession } from '@jofr/capacitor-media-session'
 
 // Cached i18n instance (dynamic import avoids a circular dependency in tests).
@@ -84,6 +85,7 @@ const focus = registerPlugin<{
 const playbackIntent = new PlaybackIntent()
 let focusListener: Promise<PluginListenerHandle | undefined> | undefined
 let startPending: { token: number; promise: Promise<void> } | undefined
+let manualPause: { bookId: string; track: number; at: number; position: number } | null = null
 
 function focusEnabled(): boolean {
   return (
@@ -646,6 +648,9 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
   isLoading.value = true
   audioError.value = false
   currentBook.value = book
+  manualPause = null
+  playbackRate.value = bookRate(book.id)
+  if (audio) audio.playbackRate = playbackRate.value
   // Until the audio gets there, a save writes where this book resumes — never the previous book's time
   const resume = restorePosition(book.id, startTrackIndex)
   pendingPosition = { bookId: book.id, trackIndex: resume.trackIndex, position: resume.seekPos }
@@ -840,6 +845,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
 }
 
 async function playTrack(index: number, seekTo?: number) {
+  manualPause = null
   if (!currentBook.value || index < 0 || index >= tracks.value.length) return
 
   const opId = ++playOpId
@@ -901,6 +907,18 @@ function play() {
   }
   const a = ensureAudio()
   if (!a.src || !a.paused || startPending?.token === playbackIntent.token) return
+  const paused = manualPause
+  manualPause = null
+  if (
+    paused &&
+    currentBook.value?.id === paused.bookId &&
+    currentTrackIndex.value === paused.track &&
+    Math.abs(a.currentTime - paused.position) < 0.5 &&
+    localStorage.getItem(STORAGE.SMART_REWIND) === 'true'
+  ) {
+    const seconds = rewindAfterPause(Date.now() - paused.at)
+    if (seconds > 0) seek(Math.max(0, a.currentTime - seconds))
+  }
   const token = playbackIntent.start()
   trackEvent('player_play')
   trackFirstAudio()
@@ -914,6 +932,14 @@ function pause() {
   stopPlaybackIntent()
   if (!audio || audio.paused) return
   trackEvent('player_pause')
+  if (currentBook.value && !isLoading.value) {
+    manualPause = {
+      bookId: currentBook.value.id,
+      track: currentTrackIndex.value,
+      at: Date.now(),
+      position: audio.currentTime,
+    }
+  }
   audio.pause()
 }
 
@@ -925,6 +951,7 @@ function togglePlay() {
 
 function seek(sec: number) {
   if (!isFinite(sec)) return
+  manualPause = null
   const a = ensureAudio()
   a.currentTime = Math.max(0, Math.min(sec, a.duration || 0))
   currentTime.value = a.currentTime
@@ -978,10 +1005,10 @@ function setVolume(v: number) {
 }
 
 function setPlaybackRate(rate: number) {
-  if (!isFinite(rate) || rate <= 0) return
+  if (!isFinite(rate) || rate < 0.25 || rate > 4) return
   playbackRate.value = rate
   if (audio) audio.playbackRate = rate
-  localStorage.setItem(STORAGE.PLAYBACK_RATE, String(rate))
+  saveBookRate(currentBook.value?.id, rate)
   updatePositionState()
 }
 
@@ -1048,6 +1075,7 @@ function closeFullscreen() {
 }
 
 function closePlayer() {
+  manualPause = null
   // Cancel all in-flight async operations
   stopPlaybackIntent()
   loadOpId++
