@@ -328,7 +328,6 @@ describe('del() — offline', () => {
   })
 })
 
-
 describe('playback writes on unstable links', () => {
   it('keeps a timestamped position when fetch fails despite online status', async () => {
     globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
