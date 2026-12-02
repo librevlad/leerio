@@ -44,6 +44,40 @@ describe('zip', () => {
   })
 })
 
+describe('document narration', () => {
+  it('reads DOCX metadata, headings, paragraphs and table cells in order', async () => {
+    const bytes = await makeZip({
+      'word/document.xml': `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Introduction</w:t></w:r></w:p>
+        <w:p><w:r><w:t>First </w:t></w:r><w:r><w:t>paragraph</w:t></w:r><w:del><w:r><w:t>deleted</w:t></w:r></w:del></w:p>
+        <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Table value</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`,
+      'docProps/core.xml': '<core xmlns:dc="urn:dc"><dc:title>My document</dc:title><dc:creator>Writer</dc:creator></core>',
+    })
+    const book = await parseBookBytes(bytes, 'file.docx')
+    expect(book.title).toBe('My document')
+    expect(book.author).toBe('Writer')
+    expect(book.chapters[0]?.title).toBe('Introduction')
+    expect(book.chapters[0]?.text).toBe('Introduction.\nFirst paragraph.\nTable value.')
+  })
+
+  it('preserves Markdown prose without reading formatting, link URLs or fenced code', async () => {
+    const book = await parseBookBytes(
+      enc.encode('# My notes\nThis is **important**. [Read more](https://example.com)\n~~~js\nsecret()\n~~~'),
+      'notes.md',
+    )
+    expect(book.title).toBe('My notes')
+    expect(book.chapters[0]?.text).toBe('My notes.\nThis is important. Read more')
+  })
+
+  it('rejects a ZIP whose expanded size lies about the actual output', async () => {
+    const bytes = await makeZip({ 'a.txt': 'hello world' })
+    const view = new DataView(bytes.buffer)
+    const directory = view.getUint32(bytes.length - 22 + 16, true)
+    view.setUint32(directory + 24, 1, true)
+    await expect(openZip(bytes).read('a.txt')).rejects.toThrow()
+  })
+})
+
 // ── EPUB ────────────────────────────────────────────────────────────────
 
 const CONTAINER = `<?xml version="1.0"?>
