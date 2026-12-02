@@ -317,6 +317,9 @@ export default {
     monthlyEmpty: 'Отмечайте прослушанные книги',
   },
   settings: {
+    nativeEngine: 'Нативный плеер Android (тестовый)',
+    nativeEngineHint:
+      'Фоновое воспроизведение Media3 для книг из папок устройства, включая управление в автомобиле. Смена движка останавливает плеер.',
     privacy: 'Конфиденциальность',
     usageAnalytics: 'Статистика использования',
     usageAnalyticsHint:

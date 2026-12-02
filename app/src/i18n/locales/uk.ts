@@ -317,6 +317,9 @@ export default {
     monthlyEmpty: 'Відзначайте прослухані книги',
   },
   settings: {
+    nativeEngine: 'Нативний програвач Android (тестовий)',
+    nativeEngineHint:
+      'Фонове відтворення Media3 для книг із папок пристрою, включно з керуванням в авто. Зміна рушія зупиняє програвач.',
     privacy: 'Конфіденційність',
     usageAnalytics: 'Статистика використання',
     usageAnalyticsHint:

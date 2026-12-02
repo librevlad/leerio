@@ -317,6 +317,9 @@ export default {
     monthlyEmpty: 'Mark books as listened',
   },
   settings: {
+    nativeEngine: 'Native Android player (preview)',
+    nativeEngineHint:
+      'Media3 background playback for device-folder books, including car media controls. Changing the engine stops current playback.',
     privacy: 'Privacy',
     usageAnalytics: 'Usage analytics',
     usageAnalyticsHint: 'Send usage counters only when signed in. Book titles and identifiers are excluded.',

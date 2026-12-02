@@ -55,6 +55,14 @@ final class NativeBookCatalog {
             }
         }
         prefs.edit().putString("books", json).apply();
+        java.util.Iterator<String> published = books.keys();
+        while (published.hasNext()) {
+            String id = published.next();
+            JSONObject position = books.getJSONObject(id).optJSONObject("position");
+            if (position != null && position.optLong("updated") > 0) {
+                savePosition(id, position.optInt("track", -1), position.optLong("ms", -1), position.optLong("updated"));
+            }
+        }
     }
 
     static boolean safeRelative(String path) {

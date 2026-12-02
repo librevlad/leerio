@@ -8,6 +8,7 @@ export const STORAGE = {
   USAGE_ANALYTICS: 'leerio_usage_analytics',
   ONLINE_COVERS: 'leerio_online_covers',
   AUDIO_FOCUS: 'leerio_audio_focus',
+  NATIVE_PLAYBACK: 'leerio_native_playback',
   VOLUME: 'leerio_volume',
   LOCALE: 'leerio_locale',
   OFFLINE_QUEUE: 'leerio_offline_queue',

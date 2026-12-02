@@ -70,6 +70,7 @@ public final class NativePlaybackPlugin extends Plugin {
         MediaItem item = controller == null ? null : controller.getCurrentMediaItem();
         result.put("bookId", item == null ? "" : NativeBookCatalog.sourceId(item.mediaId));
         result.put("trackIndex", item == null ? 0 : NativeBookCatalog.trackIndex(item.mediaId));
+        result.put("trackCount", controller == null ? 0 : controller.getMediaItemCount());
         result.put("seconds", controller == null ? 0 : Math.max(0, controller.getCurrentPosition()) / 1000d);
         long duration = controller == null ? 0 : controller.getDuration();
         result.put("duration", duration == C.TIME_UNSET ? 0 : Math.max(0, duration) / 1000d);
@@ -133,6 +134,8 @@ public final class NativePlaybackPlugin extends Plugin {
             call.reject("Invalid playback request");
             return;
         }
+        try { catalog.playlist(catalog.book(id)); }
+        catch (Exception error) { call.reject("Book unavailable"); return; }
         catalog.saveRate(id, (float) rate);
         withController(call, p -> {
             catalog.allowExternal(true);
@@ -155,7 +158,10 @@ public final class NativePlaybackPlugin extends Plugin {
             switch (action) {
                 case "play": p.play(); break;
                 case "pause": p.pause(); break;
-                case "clear": catalog.allowExternal(false); p.stop(); p.clearMediaItems(); break;
+                case "clear":
+                    catalog.allowExternal(false);
+                    if (NativePlaybackService.instance != null) NativePlaybackService.instance.setSleep(null);
+                    p.stop(); p.clearMediaItems(); break;
                 case "seek":
                     if (value < 0 || value > 1e8 || track >= p.getMediaItemCount()) throw new IllegalArgumentException();
                     if (track >= 0) p.seekTo(track, Math.round(value * 1000));
@@ -163,7 +169,10 @@ public final class NativePlaybackPlugin extends Plugin {
                     break;
                 case "speed":
                     if (value < .25 || value > 4) throw new IllegalArgumentException();
-                    p.setPlaybackSpeed((float) value); break;
+                    p.setPlaybackSpeed((float) value);
+                    MediaItem item = p.getCurrentMediaItem();
+                    if (item != null) catalog.saveRate(NativeBookCatalog.sourceId(item.mediaId), (float) value);
+                    break;
                 case "volume": p.setVolume((float) Math.max(0, Math.min(1, value))); break;
                 case "retry": p.prepare(); p.play(); break;
                 case "sleep":

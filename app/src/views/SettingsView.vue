@@ -15,7 +15,8 @@ import { useLocale } from '../composables/useLocale'
 import { formatSize } from '../utils/format'
 import { useCountUp } from '../composables/useCountUp'
 import PaywallModal from '../components/shared/PaywallModal.vue'
-import { PLAYBACK_SPEEDS } from '../composables/usePlayer'
+import { PLAYBACK_SPEEDS, usePlayer } from '../composables/usePlayer'
+import { nativeAvailable, nativeEnabled } from '../utils/nativePlayback'
 import { bookRate, saveBookRate } from '../utils/listeningPreferences'
 import { usePro } from '../composables/usePro'
 import { saveBackup, restoreBackup } from '../utils/backup'
@@ -57,6 +58,22 @@ const smartRewind = ref(localStorage.getItem(STORAGE.SMART_REWIND) === 'true')
 function toggleSmartRewind() {
   smartRewind.value = !smartRewind.value
   localStorage.setItem(STORAGE.SMART_REWIND, String(smartRewind.value))
+}
+const nativeEngine = ref(nativeEnabled())
+const nativeEngineBusy = ref(false)
+const nativeEngineError = ref(false)
+async function toggleNativeEngine() {
+  nativeEngineBusy.value = true
+  nativeEngineError.value = false
+  try {
+    await usePlayer().configureNative(!nativeEngine.value)
+    nativeEngine.value = nativeEnabled()
+  } catch {
+    nativeEngineError.value = true
+    nativeEngine.value = nativeEnabled()
+  } finally {
+    nativeEngineBusy.value = false
+  }
 }
 const audioFocus = ref(localStorage.getItem(STORAGE.AUDIO_FOCUS) === 'true')
 function setAudioFocus() {
@@ -374,7 +391,24 @@ async function handleLogout() {
 
       <!-- RIGHT column -->
       <div class="space-y-4">
-        <div v-if="dl.isNative.value">
+        <div v-if="nativeAvailable()">
+          <p class="settings-group-label">{{ t('settings.nativeEngine') }}</p>
+          <div class="settings-group">
+            <button
+              class="settings-row w-full"
+              role="switch"
+              :aria-checked="nativeEngine"
+              :disabled="nativeEngineBusy"
+              @click="toggleNativeEngine"
+            >
+              <span class="settings-row-label">{{ t('settings.nativeEngine') }}</span>
+              <span>{{ nativeEngine ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.nativeEngineHint') }}</p>
+            <p v-if="nativeEngineError" class="px-3 py-2 text-[12px] text-red-400">{{ t('common.error') }}</p>
+          </div>
+        </div>
+        <div v-if="dl.isNative.value && !nativeEngine">
           <p class="settings-group-label">{{ t('settings.audioFocus') }}</p>
           <div class="settings-group">
             <button class="settings-row w-full" role="switch" :aria-checked="audioFocus" @click="setAudioFocus">

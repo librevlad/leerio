@@ -54,10 +54,6 @@ public final class NativePlaybackService extends MediaLibraryService {
                 if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
                     events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
                     events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) save();
-                if (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
-                    MediaItem item = player.getCurrentMediaItem();
-                    if (item != null) catalog.saveRate(NativeBookCatalog.sourceId(item.mediaId), player.getPlaybackParameters().speed);
-                }
             }
             @Override public void onPlayWhenReadyChanged(boolean ready, int reason) {
                 if (!ready && sleepAtEnd && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
