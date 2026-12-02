@@ -26,6 +26,54 @@ const settingsStore = createStore('leerio-settings', 'settings')
 const trackMetaStore = createStore('leerio-track-meta', 'track-meta')
 const booksStore = createStore('leerio-books-meta', 'books-meta')
 
+const backupStores = {
+  statuses: statusStore,
+  progress: progressStore,
+  positions: positionStore,
+  bookmarks: bookmarkStore,
+  notes: noteStore,
+  tags: tagStore,
+  ratings: ratingStore,
+  quotes: quoteStore,
+  collections: collectionStore,
+  settings: settingsStore,
+}
+
+export type BackupData = Record<string, [string, unknown][]>
+
+/** Read only saved user content for the private, offline Memory screen. */
+export async function readMemoryData() {
+  const [notes, bookmarks, quotes] = await Promise.all([
+    entries(noteStore),
+    entries(bookmarkStore),
+    entries(quoteStore),
+  ])
+  return { notes, bookmarks, quotes }
+}
+
+export async function exportLocalData(): Promise<BackupData> {
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(backupStores).map(async ([name, store]) => [
+        name,
+        (await entries(store)).map(([key, value]) => [String(key), value]),
+      ]),
+    ),
+  )
+}
+
+/** Restore only missing entries, never overwrite live data with an old backup. */
+export async function importLocalData(data: BackupData): Promise<void> {
+  for (const [name, store] of Object.entries(backupStores)) {
+    const values = data[name] ?? []
+    const existing = new Set((await keys(store)).map(String))
+    await setMany(
+      values.filter(([key]) => !existing.has(key)),
+      store,
+    )
+  }
+}
+
 export interface LocalBookStatus {
   status: string
   updated: string
@@ -84,7 +132,7 @@ export function useLocalData() {
 
   async function addBookmark(bookId: string, bm: Omit<Bookmark, 'id'>): Promise<Bookmark> {
     const list = await getBookmarks(bookId)
-    const entry: Bookmark = { ...bm, id: Date.now() } as Bookmark
+    const entry: Bookmark = { ...bm, id: Math.max(Date.now(), ...list.map((b) => b.id + 1)) } as Bookmark
     list.push(entry)
     await set(bookId, list, bookmarkStore)
     return entry

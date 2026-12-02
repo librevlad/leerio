@@ -37,6 +37,12 @@ const router = createRouter({
       meta: { public: true },
     },
     {
+      path: '/memory',
+      name: 'memory',
+      component: () => import('./views/MemoryView.vue'),
+      meta: { title: 'Memory', public: true },
+    },
+    {
       path: '/history',
       name: 'history',
       component: () => import('./views/HistoryView.vue'),
@@ -111,6 +117,8 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const { checkAuth, isLoggedIn } = useAuth()
 
+  if (to.name === 'youtube-import' && Capacitor.isNativePlatform()) return { name: 'upload', query: { tab: 'local' } }
+
   // Check auth in background for all routes — never block navigation
   checkAuth()
 
@@ -143,6 +151,7 @@ const routeNavKeyMap: Record<string, string> = {
   dashboard: 'nav.home',
   library: 'nav.catalog',
   history: 'nav.history',
+  memory: 'memory.title',
   'my-library': 'nav.myLibrary',
   settings: 'nav.settings',
 }

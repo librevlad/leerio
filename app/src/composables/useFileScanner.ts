@@ -14,7 +14,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { STORAGE } from '../constants/storage'
 import { fetchCoversForBooks } from './useBookCovers'
-import type { FsBookMeta, FsTrack } from '../types'
+import type { AudioEdition, FsBookMeta, FsTrack } from '../types'
 
 const SCAN_DIRS = ['Audiobooks', 'Download', 'Music']
 // "mp3" without the dot: long names truncated by some downloaders ("…где мы гmp3")
@@ -80,6 +80,15 @@ export function useFileScanner() {
     scanProgress.value = ''
 
     const found: FsBookMeta[] = []
+    const knownPaths = new Map(Object.values(fsBooks.value).map((book) => [book.folderPath, book]))
+    let updated = false
+    const incompleteCloud = new Set<string>()
+    try {
+      const pending: { folder: string }[] = JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]')
+      for (const book of pending) incompleteCloud.add(`Audiobooks/${book.folder}`)
+    } catch {
+      /* A malformed queue is not a reason to erase the local library. */
+    }
 
     try {
       for (const dir of SCAN_DIRS) {
@@ -94,20 +103,41 @@ export function useFileScanner() {
           let processed = 0
           for (const entry of result.files) {
             if (scanAborted) break
-            if (entry.type !== 'directory') continue
-
             const bookPath = `${dir}/${entry.name}`
-            const { tracks, sizeBytes } = await scanFolder(bookPath)
+            if (incompleteCloud.has(bookPath)) continue
+            const standalone = entry.type !== 'directory'
+            if (standalone && (dir !== 'Audiobooks' || !/\.m4b$/i.test(entry.name))) continue
+            const existing = knownPaths.get(bookPath)
+
+            const { tracks, sizeBytes } = standalone
+              ? {
+                  tracks: [{ index: 0, filename: entry.name, path: bookPath, duration: 0 }],
+                  sizeBytes: entry.size || 0,
+                }
+              : await scanFolder(bookPath)
+
+            if (existing) {
+              // Never silently shift chapter indices: only a verified append can change an existing list.
+              const prefix = existing.tracks.every((track, i) => track.path === tracks[i]?.path)
+              if (prefix && tracks.length > existing.tracks.length) {
+                existing.tracks = [...existing.tracks, ...tracks.slice(existing.tracks.length)]
+                existing.sizeBytes = sizeBytes
+                existing.edition = undefined
+                updated = true
+              }
+              continue
+            }
 
             if (tracks.length > 0) {
-              const id = `fs:${entry.name}`
-              // Skip duplicates already in persistent store
-              if (fsBooks.value[id]) continue
+              const legacy = `fs:${entry.name}`
+              const taken = fsBooks.value[legacy] || found.some((b) => b.id === legacy)
+              const id = standalone || taken ? filesystemPathId(bookPath) : legacy
+              const displayName = standalone ? entry.name.replace(/\.m4b$/i, '') : entry.name
 
               found.push({
                 id,
-                title: cleanTitle(entry.name),
-                author: extractAuthor(entry.name),
+                title: cleanTitle(displayName),
+                author: extractAuthor(displayName),
                 folderPath: bookPath,
                 tracks,
                 sizeBytes,
@@ -127,6 +157,7 @@ export function useFileScanner() {
         }
       }
 
+      if (updated) persist()
       return found
     } finally {
       scanning.value = false
@@ -142,21 +173,20 @@ export function useFileScanner() {
     if (!isNative) return
     const toRemove: string[] = []
     for (const [id, book] of Object.entries(fsBooks.value)) {
-      if (!(await folderExists(book.folderPath))) toRemove.push(id)
+      if ((await folderState(book.folderPath)) === 'missing') toRemove.push(id)
     }
-    for (const id of toRemove) {
-      delete fsBooks.value[id]
-    }
+    for (const id of toRemove) delete fsBooks.value[id]
     if (toRemove.length > 0) persist()
   }
 
-  /** One book's folder is still on the device; a vanished book leaves the library. Startup resume checks this. */
+  /** An inaccessible folder is not evidence that the user's book was deleted. */
   async function checkFsBook(id: string): Promise<boolean> {
     const book = fsBooks.value[id]
     if (!book) return false
-    if (!isNative || (await folderExists(book.folderPath))) return true
-    removeFsBook(id)
-    return false
+    if (!isNative) return true
+    const state = await folderState(book.folderPath)
+    if (state === 'missing') removeFsBook(id)
+    return state === 'present'
   }
 
   async function scanFolder(path: string): Promise<{ tracks: FsTrack[]; sizeBytes: number }> {
@@ -203,7 +233,13 @@ export function useFileScanner() {
 
   function addFsBooks(books: FsBookMeta[]) {
     for (const book of books) {
-      fsBooks.value[book.id] = book
+      const existing = Object.values(fsBooks.value).find((b) => b.folderPath === book.folderPath)
+      const conflict = fsBooks.value[book.id]
+      const id = existing?.id ?? (conflict ? filesystemPathId(book.folderPath) : book.id)
+      const sameTracks =
+        existing?.tracks.length === book.tracks.length &&
+        existing.tracks.every((track, i) => track.path === book.tracks[i]?.path)
+      fsBooks.value[id] = { ...existing, ...book, id, edition: sameTracks ? existing?.edition : undefined }
     }
     persist()
   }
@@ -211,6 +247,25 @@ export function useFileScanner() {
   function removeFsBook(id: string) {
     delete fsBooks.value[id]
     persist()
+  }
+
+  function setEdition(id: string, edition: AudioEdition) {
+    const book = fsBooks.value[id]
+    if (!book || edition.files.length !== book.tracks.length) throw new Error('Book changed')
+    if (!book.tracks.every((track, i) => track.path === edition.files[i]?.path)) throw new Error('Book changed')
+    book.edition = edition
+    persist()
+  }
+
+  function recordDuration(id: string, index: number, path: string, seconds: number) {
+    const track = fsBooks.value[id]?.tracks[index]
+    if (!track || track.path !== path || !Number.isFinite(seconds) || seconds <= 0 || track.duration === seconds) return
+    track.duration = seconds
+    try {
+      persist()
+    } catch {
+      /* The measured duration still holds for this session. */
+    }
   }
 
   function markSynced(id: string) {
@@ -226,6 +281,7 @@ export function useFileScanner() {
 
   /** Fetch covers from Open Library for fs books that don't have one yet. Background, non-blocking. */
   async function fetchMissingCovers(): Promise<void> {
+    if (localStorage.getItem(STORAGE.ONLINE_COVERS) !== 'true') return
     const booksWithoutCover = Object.values(fsBooks.value).filter((b) => !b.coverUrl)
     if (!booksWithoutCover.length) return
 
@@ -254,6 +310,8 @@ export function useFileScanner() {
     addFsBooks,
     removeFsBook,
     markSynced,
+    setEdition,
+    recordDuration,
     getFsBook,
     fetchMissingCovers,
     cleanTitle,
@@ -264,12 +322,28 @@ export function useFileScanner() {
 
 // ── Helpers (exported for testing) ──────────────────────────────────────
 
-async function folderExists(path: string): Promise<boolean> {
+/** An injective, route-safe path identifier. Existing IDs are retained when there is no collision. */
+export function filesystemPathId(path: string): string {
+  const hex = Array.from(new TextEncoder().encode(path), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `fs:path:${hex}`
+}
+
+async function folderState(path: string): Promise<'present' | 'missing' | 'unknown'> {
   try {
     await Filesystem.stat({ path, directory: Directory.ExternalStorage })
-    return true
-  } catch {
-    return false
+    return 'present'
+  } catch (error) {
+    const code = (error as { code?: string })?.code
+    if (code === 'ENOENT' || (error instanceof Error && error.message === 'ENOENT')) return 'missing'
+    // Do not guess from plugin error text: confirm absence via a successful parent listing.
+    const slash = path.lastIndexOf('/')
+    if (slash <= 0) return 'unknown'
+    try {
+      const parent = await Filesystem.readdir({ path: path.slice(0, slash), directory: Directory.ExternalStorage })
+      return parent.files.some((entry) => entry.name === path.slice(slash + 1)) ? 'unknown' : 'missing'
+    } catch {
+      return 'unknown'
+    }
   }
 }
 

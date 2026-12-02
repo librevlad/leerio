@@ -10,6 +10,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AudioPermissionPlugin.class);
         registerPlugin(NarrationPlugin.class);
         registerPlugin(PlayBillingPlugin.class);
+        registerPlugin(BackupPlugin.class);
+        registerPlugin(AudioIdentityPlugin.class);
+        registerPlugin(ListeningSharePlugin.class);
+        registerPlugin(CloudTransferPlugin.class);
+        registerPlugin(AudioFocusPlugin.class);
+        registerPlugin(DocumentTextPlugin.class);
+        registerPlugin(NativePlaybackPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

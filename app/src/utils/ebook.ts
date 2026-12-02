@@ -1,5 +1,5 @@
 /**
- * Ebook → chapters of plain text for on-device narration (EPUB, FB2, FB2.ZIP, TXT).
+ * Ebook → chapters of plain text for on-device narration (EPUB, FB2, FB2.ZIP, TXT, Markdown, DOCX).
  *
  * Every chapter's text starts with its heading, so the narrator reads it out.
  * Tiny pieces (cover, title page, "Part One") merge into the next chapter;
@@ -44,15 +44,18 @@ const PART_WORD: Record<BookLang, string> = { uk: 'Частина', ru: 'Час�
 // ── Entry point ─────────────────────────────────────────────────────────
 
 export async function parseBookFile(file: File): Promise<ParsedBook> {
+  if (file.size > 64 * 1024 * 1024) throw new BookParseError('broken')
   return parseBookBytes(new Uint8Array(await file.arrayBuffer()), file.name)
 }
 
 export async function parseBookBytes(bytes: Uint8Array, fileName: string): Promise<ParsedBook> {
-  const base = fileName.replace(/\.(fb2\.zip|epub|fb2|txt|zip)$/i, '')
+  if (bytes.length > 64 * 1024 * 1024) throw new BookParseError('broken')
+  const base = fileName.replace(/\.(fb2\.zip|epub|fb2|txt|md|markdown|docx|zip)$/i, '')
   try {
     if (isZip(bytes)) {
       const zip = openZip(bytes)
       if (zip.names.includes('META-INF/container.xml')) return await parseEpub(zip, base)
+      if (/\.docx$/i.test(fileName) && zip.names.includes('word/document.xml')) return await parseDocx(zip, base)
       const fb2 = zip.names.find((n) => /\.fb2$/i.test(n))
       const data = fb2 ? await zip.read(fb2) : null
       if (data) return parseFb2(data, base)
@@ -60,11 +63,27 @@ export async function parseBookBytes(bytes: Uint8Array, fileName: string): Promi
     }
     if (/\.fb2$/i.test(fileName) || /<FictionBook/.test(latin1(bytes.subarray(0, 1024)))) return parseFb2(bytes, base)
     if (/\.txt$/i.test(fileName)) return parseTxt(bytes, base)
+    if (/\.(md|markdown)$/i.test(fileName)) return parseMarkdown(bytes, base)
   } catch (e) {
     if (e instanceof BookParseError) throw e
     throw new BookParseError('broken')
   }
   throw new BookParseError('unsupported')
+}
+
+/** Text supplied by the OS PDF reader or an explicit paste. No network or synthetic text. */
+export function parseDocumentText(title: string, pages: string[]): ParsedBook {
+  if (pages.length > 2000) throw new BookParseError('broken')
+  let chars = 0
+  const text: string[] = []
+  for (const page of pages) {
+    if (typeof page !== 'string') throw new BookParseError('broken')
+    chars += page.length
+    if (chars > 2_000_000) throw new BookParseError('broken')
+    if (page.trim()) text.push(page.trim())
+  }
+  if (!text.length) throw new BookParseError('empty')
+  return finish(title.replace(/\.pdf$/i, '').trim(), '', splitTxtChapters(text.join('\n\n')))
 }
 
 // ── EPUB ────────────────────────────────────────────────────────────────
@@ -208,6 +227,100 @@ function childrenText(el: Element): string {
     .map((c) => squash(c.textContent))
     .filter(Boolean)
   return (parts.length ? parts : [squash(el.textContent)]).join('. ').replace(/([.!?…])\./g, '$1')
+}
+
+// ── DOCX and Markdown ───────────────────────────────────────────────────
+
+/** Read the main document only. No macros, relationship fetching, or embedded executable content. */
+async function parseDocx(zip: ZipArchive, fallback: string): Promise<ParsedBook> {
+  const doc = parseXml(await readText(zip, 'word/document.xml'))
+  if (byTag(doc, 'parsererror').length) throw new BookParseError('broken')
+  const body = byTag(doc, 'body')[0]
+  if (!body) throw new BookParseError('broken')
+  let title = fallback
+  let author = ''
+  if (zip.names.includes('docProps/core.xml')) {
+    const core = parseXml(await readText(zip, 'docProps/core.xml'))
+    title = textOf(byTag(core, 'title')[0]) || fallback
+    author = textOf(byTag(core, 'creator')[0])
+  }
+  const raw: BookChapter[] = []
+  let chapter: BookChapter = { title: '', text: '' }
+  for (const paragraph of byTag(body, 'p')) {
+    // Deleted revisions and hidden drawing/text-box paragraphs are not part of the main narration.
+    if (paragraph.closest('del, drawing, txbxContent') || hasWordAncestor(paragraph, ['del', 'drawing', 'txbxContent']))
+      continue
+    const parts: string[] = []
+    const walk = (el: Element) => {
+      if (['del', 'drawing', 'txbxContent', 'instrText'].includes(el.localName)) return
+      if (el.localName === 't') parts.push(el.textContent ?? '')
+      else if (el.localName === 'tab' || el.localName === 'br') parts.push(' ')
+      else for (const child of Array.from(el.children)) walk(child)
+    }
+    walk(paragraph)
+    const line = squash(parts.join(''))
+    if (!line) continue
+    const style = byTag(paragraph, 'pStyle')[0]
+    const styleName =
+      style?.getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'val') ??
+      style?.getAttribute('w:val') ??
+      ''
+    if (/^(heading[1-9]|title)$/i.test(styleName)) {
+      if (chapter.text) raw.push(chapter)
+      chapter = { title: line, text: '' }
+    }
+    chapter.text += (chapter.text ? '\n' : '') + endSentence(line)
+  }
+  if (chapter.text) raw.push(chapter)
+  return finish(title, author, raw)
+}
+
+function hasWordAncestor(el: Element, names: string[]): boolean {
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    if (names.includes(parent.localName)) return true
+  }
+  return false
+}
+
+/** Plain-text narration of Markdown, keeping headings and prose, never evaluating embedded markup. */
+function parseMarkdown(bytes: Uint8Array, fallback: string): ParsedBook {
+  const raw: BookChapter[] = []
+  let title = fallback
+  let chapter: BookChapter = { title: '', text: '' }
+  let fence = ''
+  const plain = (line: string) =>
+    line
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|__)(.*?)\1/g, '$2')
+      .replace(/(^|\s)([*_])([^*_]+)\2(?=\s|[.,!?]|$)/g, '$1$3')
+      .replace(/^\s*(?:>\s*|[-+*]\s+)/, '')
+  for (const line of decodeText(bytes).replace(/\r\n?/g, '\n').split('\n')) {
+    const mark = line.match(/^\s*(\x60{3,}|~{3,})/)
+    if (mark) {
+      const kind = mark[1]![0]!
+      if (!fence) fence = kind
+      else if (fence === kind) fence = ''
+      continue
+    }
+    if (fence) continue
+    const heading = line.match(/^#{1,6}\s+(.+?)\s*#*\s*$/)
+    if (heading) {
+      const name = plain(heading[1]!)
+      if (!raw.length && !chapter.text && /^#\s/.test(line)) title = name
+      if (chapter.text) raw.push(chapter)
+      chapter = { title: name, text: endSentence(name) }
+    } else {
+      const text = plain(line)
+      chapter.text += (chapter.text ? '\n' : '') + text
+    }
+  }
+  if (chapter.text.trim()) raw.push(chapter)
+  return finish(
+    title,
+    '',
+    raw.map((ch) => ({ ...ch, text: cleanPlain(ch.text) })),
+  )
 }
 
 // ── TXT ─────────────────────────────────────────────────────────────────

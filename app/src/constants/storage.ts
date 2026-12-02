@@ -3,6 +3,12 @@ export const STORAGE = {
   USER: 'leerio_user',
   ONBOARDED: 'leerio_onboarded',
   PLAYBACK_RATE: 'leerio_playback_rate',
+  BOOK_RATE_PREFIX: 'leerio_book_rate_',
+  SMART_REWIND: 'leerio_smart_rewind',
+  USAGE_ANALYTICS: 'leerio_usage_analytics',
+  ONLINE_COVERS: 'leerio_online_covers',
+  AUDIO_FOCUS: 'leerio_audio_focus',
+  NATIVE_PLAYBACK: 'leerio_native_playback',
   VOLUME: 'leerio_volume',
   LOCALE: 'leerio_locale',
   OFFLINE_QUEUE: 'leerio_offline_queue',
@@ -20,4 +26,5 @@ export const STORAGE = {
   PRO: 'leerio_pro',
   /** Books in the owner's cloud bucket: the last library.json, shown offline */
   CLOUD_BOOKS: 'leerio_cloud_books',
+  CLOUD_PENDING: 'leerio_cloud_pending',
 } as const

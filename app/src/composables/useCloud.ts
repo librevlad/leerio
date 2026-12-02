@@ -10,7 +10,7 @@
  * so a retry after a dropped connection picks up where it stopped.
  */
 import { ref, computed } from 'vue'
-import { Capacitor, CapacitorHttp } from '@capacitor/core'
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem'
 import { presignGet, type S3Config } from '../utils/s3'
 import { useFileScanner, cleanTitle, extractAuthor } from './useFileScanner'
@@ -23,6 +23,8 @@ export interface CloudFile {
   /** Path inside the book folder: "01.mp3", "CD1/01.mp3" */
   name: string
   size: number
+  /** Optional SHA-256 from the owner's manifest, independent of S3 multipart ETags. */
+  sha256?: string
 }
 
 export interface CloudBook {
@@ -40,6 +42,11 @@ export interface CloudJob {
 const CONFIG_FILE = 'cloud.json'
 const LIBRARY_KEY = 'library.json'
 const BOOKS_DIR = 'Audiobooks'
+const transfer = registerPlugin<{
+  download(options: { url: string; path: string; size: number; sha256?: string }): Promise<void>
+  verify(options: { path: string; size: number; sha256: string }): Promise<{ valid: boolean }>
+}>('CloudTransfer')
+const supportsTransfer = () => Capacitor.isPluginAvailable?.('CloudTransfer') === true
 
 // ── Singleton state ────────────────────────────────────────────────────
 
@@ -48,7 +55,10 @@ let configLoad: Promise<void> | null = null
 const books = ref<CloudBook[]>(parseLibrary(readCache()))
 const loading = ref(false)
 const listError = ref(false)
-const jobs = ref<Record<string, CloudJob>>({})
+const durable = new Map(readPending().map((book) => [book.folder, book]))
+const jobs = ref<Record<string, CloudJob>>(
+  Object.fromEntries([...durable.keys()].map((folder) => [folder, { state: 'failed', done: 0 }])),
+)
 const pending = new Map<string, CloudBook>()
 let running = false
 
@@ -60,9 +70,27 @@ function readCache(): unknown {
   }
 }
 
+function readPending(): CloudBook[] {
+  try {
+    return parseLibrary({ books: JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]') })
+  } catch {
+    return []
+  }
+}
+
+function persistPending() {
+  localStorage.setItem(STORAGE.CLOUD_PENDING, JSON.stringify([...durable.values()]))
+}
+
 /** A relative path that stays inside the book folder */
 function isSafePath(p: unknown): p is string {
-  return typeof p === 'string' && p !== '' && !p.split('/').some((s) => s === '' || s === '.' || s === '..')
+  return (
+    typeof p === 'string' &&
+    p !== '' &&
+    !p.includes('\\') &&
+    !p.includes('\u0000') &&
+    !p.split('/').some((s) => s === '' || s === '.' || s === '..')
+  )
 }
 
 /** library.json → books; anything malformed or pointing outside its folder is dropped */
@@ -76,11 +104,25 @@ export function parseLibrary(data: unknown): CloudBook[] {
         !b.folder.includes('/') &&
         Array.isArray(b.files) &&
         b.files.length > 0 &&
-        b.files.every((f: CloudFile) => typeof f?.key === 'string' && isSafePath(f.name) && Number.isFinite(f.size)),
+        b.files.every(
+          (f: CloudFile) =>
+            typeof f?.key === 'string' &&
+            isSafePath(f.name) &&
+            /\.(mp3|m4a|m4b|ogg|opus|flac|wav)$/i.test(f.name) &&
+            Number.isSafeInteger(f.size) &&
+            f.size > 0 &&
+            (f.sha256 === undefined || (typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(f.sha256))),
+        ) &&
+        new Set(b.files.map((f: CloudFile) => f.name)).size === b.files.length,
     )
     .map((b) => ({
       folder: b.folder as string,
-      files: (b.files as CloudFile[]).map(({ key, name, size }) => ({ key, name, size })),
+      files: (b.files as CloudFile[]).map(({ key, name, size, sha256 }) => ({
+        key,
+        name,
+        size,
+        ...(sha256 ? { sha256: sha256.toLowerCase() } : {}),
+      })),
       bytes: (b.files as CloudFile[]).reduce((sum, f) => sum + f.size, 0),
     }))
 }
@@ -117,6 +159,8 @@ async function readConfig(): Promise<S3Config | null> {
     // trim(): a BOM from a Windows editor is whitespace too
     const c = JSON.parse(typeof data === 'string' ? data.trim() : '') as Partial<S3Config>
     if (!c.endpoint || !c.bucket || !c.accessKey || !c.secretKey) return null
+    const endpoint = new URL(c.endpoint)
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) return null
     return { endpoint: c.endpoint, bucket: c.bucket, accessKey: c.accessKey, secretKey: c.secretKey, region: c.region }
   } catch {
     return null
@@ -166,9 +210,31 @@ async function fetchBook(cfg: S3Config, book: CloudBook, job: CloudJob): Promise
   job.done = 0
   for (const f of book.files) {
     const path = `${dir}/${f.name}`
-    if ((await sizeOf(path)) !== f.size) {
-      await Filesystem.downloadFile({ url: await presignGet(cfg, f.key), path, directory: Directory.ExternalStorage })
-      if ((await sizeOf(path)) !== f.size) throw new Error(`incomplete: ${f.name}`)
+    const existingSize = await sizeOf(path)
+    if (f.sha256 && !supportsTransfer()) throw new Error('Content verification unavailable')
+    if (existingSize === f.size && f.sha256) {
+      const { valid } = await transfer.verify({ path, size: f.size, sha256: f.sha256 })
+      if (!valid) throw new Error(`conflicting local content: ${f.name}`)
+    }
+    if (existingSize !== f.size) {
+      // Never replace a user-owned file. Incomplete cloud downloads stay at a separate path.
+      if (existingSize >= 0) throw new Error(`conflicting local file: ${f.name}`)
+      const temporary = path + '.leerio-part'
+      const url = await presignGet(cfg, f.key)
+      if (supportsTransfer()) {
+        // Native streaming uses a strong ETag for If-Match and verifies optional SHA-256.
+        await transfer.download({ url, path, size: f.size, sha256: f.sha256 })
+      } else {
+        await Filesystem.downloadFile({ url, path: temporary, directory: Directory.ExternalStorage })
+      }
+      if ((await sizeOf(temporary)) !== f.size) throw new Error(`incomplete: ${f.name}`)
+      if ((await sizeOf(path)) >= 0) throw new Error(`conflicting local file: ${f.name}`)
+      await Filesystem.rename({ from: temporary, to: path, directory: Directory.ExternalStorage })
+      if (supportsTransfer()) {
+        await Filesystem.deleteFile({ path: path + '.leerio-etag', directory: Directory.ExternalStorage }).catch(
+          () => {},
+        )
+      }
     }
     job.done += f.size
   }
@@ -187,6 +253,8 @@ async function runQueue(): Promise<void> {
       job.state = 'downloading'
       try {
         await fetchBook(cfg, book, job)
+        durable.delete(folder)
+        persistPending()
         delete jobs.value[folder]
       } catch {
         job.state = 'failed'
@@ -201,6 +269,13 @@ async function runQueue(): Promise<void> {
 function download(book: CloudBook): void {
   const job = jobs.value[book.folder]
   if (job && job.state !== 'failed') return
+  durable.set(book.folder, book)
+  try {
+    persistPending()
+  } catch {
+    jobs.value[book.folder] = { state: 'failed', done: 0 }
+    return
+  }
   jobs.value[book.folder] = { state: 'queued', done: job?.done ?? 0 }
   pending.set(book.folder, book)
   void runQueue()

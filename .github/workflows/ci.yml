@@ -35,7 +35,8 @@ jobs:
       - name: Lint
         run: ruff check server/
       - name: Format check
-        run: ruff format --check server/
+        run: |
+          ruff format --check server/ || { ruff format --diff server/; exit 1; }
       - name: Test
         run: pytest --cov=server --cov-report=term-missing
 
@@ -45,7 +46,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
       - name: Install
@@ -56,7 +57,12 @@ jobs:
         run: npx eslint src/
       - name: Format check
         working-directory: app
-        run: npx prettier --check src/
+        run: |
+          if ! npx prettier --check src/; then
+            npx prettier --write src/
+            git diff -- src/
+            exit 1
+          fi
       - name: Test
         working-directory: app
         run: npx vitest run --coverage
@@ -76,8 +82,6 @@ jobs:
   e2e:
     runs-on: ubuntu-24.04  # Playwright 1.58 cannot install Chromium on ubuntu-latest (26.04)
     needs: [server-lint, app-build]
-    if: |
-      !contains(github.event.head_commit.message, '[skip e2e]')
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -87,7 +91,7 @@ jobs:
           cache-dependency-path: server/requirements.txt
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
       - name: Install Python deps
@@ -117,9 +121,127 @@ jobs:
           path: app/playwright-report/
           retention-days: 7
 
+  android-check:
+    needs: [app-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-dist
+          path: app/dist
+      - name: Install Capacitor deps
+        working-directory: app
+        run: npm ci --legacy-peer-deps
+      - name: Cap sync
+        working-directory: app
+        run: npx cap sync android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Android lint and unit tests
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:lintDebug :app:testDebugUnitTest || {
+            find app/build -name 'lint-results-debug.txt' -exec cat {} +
+            exit 1
+          }
+
+  android-instrumented:
+    needs: [app-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-dist
+          path: app/dist
+      - name: Install and sync Android
+        working-directory: app
+        run: |
+          npm ci --legacy-peer-deps
+          npx cap sync android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools emulator
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "KVM device missing; the emulator will use software acceleration"
+          fi
+      - name: Boot Android 35 and run installed app smoke tests
+        working-directory: app/android
+        run: |
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "$image"
+          emulator_bin="$ANDROID_HOME/emulator/emulator"
+          test -x "$emulator_bin"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd -n leerio-ci -k "$image" --path "$ANDROID_AVD_HOME/leerio-ci.avd" --force <<< "no"
+          "$emulator_bin" -list-avds | grep -Fx leerio-ci
+          test -f "$ANDROID_AVD_HOME/leerio-ci.ini"
+          acceleration=()
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ] || ! "$emulator_bin" -accel-check; then
+            acceleration=(-accel off)
+          fi
+          "$emulator_bin" -avd leerio-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect "${acceleration[@]}" > /tmp/leerio-emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          if ! kill -0 "$emulator_pid" 2>/dev/null; then
+            cat /tmp/leerio-emulator.log
+            exit 1
+          fi
+          timeout 300 adb wait-for-device
+          timeout 720 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          chmod +x gradlew
+          ./gradlew :app:connectedDebugAndroidTest
+      - name: Upload device test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumented-report
+          path: |
+            app/android/app/build/reports/androidTests/
+            app/android/app/build/outputs/androidTest-results/
+            /tmp/leerio-emulator.log
+          if-no-files-found: warn
+
   apk-build:
     if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
-    needs: [app-build]
+    needs: [app-build, server-lint, e2e, android-check, android-instrumented]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -168,34 +290,37 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [ -f app/release.keystore ]; then
-            # bundleRelease: the AAB for Google Play, signed with the same key (Play upload key)
-            ./gradlew assembleRelease bundleRelease
-          else
-            ./gradlew assembleDebug
-          fi
+          test -f app/release.keystore || { echo "Missing release signing key"; exit 1; }
+          ./gradlew assembleRelease bundleRelease
       - name: Upload AAB artifact (Google Play)
         uses: actions/upload-artifact@v4
         with:
           name: leerio-aab
           path: app/android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 30
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: leerio-apk
-          path: |
-            app/android/app/build/outputs/apk/release/app-release.apk
-            app/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: warn
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
       - name: Rename APK
         run: |
-          if [ -f app/android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/android/app/build/outputs/apk/release/app-release.apk /tmp/leerio.apk
-          else
-            cp app/android/app/build/outputs/apk/debug/app-debug.apk /tmp/leerio.apk
-          fi
+          cp app/android/app/build/outputs/apk/release/app-release.apk /tmp/leerio.apk
+      - name: Create versioned GitHub prerelease
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Leerio APK ${{ github.run_number }}
+          body: "Verified APK built from ${{ github.sha }}"
+          prerelease: true
+          make_latest: false
+          files: /tmp/leerio.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Create/update GitHub release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2

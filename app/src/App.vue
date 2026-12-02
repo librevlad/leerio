@@ -20,6 +20,7 @@ import { useTracking } from './composables/useTelemetry'
 import { usePro } from './composables/usePro'
 import { IconX } from './components/shared/icons'
 import { STORAGE } from './constants/storage'
+import { nativeEnabled } from './utils/nativePlayback'
 import type { Book } from './types'
 
 const { t } = useI18n()
@@ -95,7 +96,17 @@ onErrorCaptured((err) => {
   return false
 })
 
-const { validateFsBooks, getFsBook, checkFsBook } = useFileScanner()
+const { validateFsBooks, getFsBook, checkFsBook, fsBooks } = useFileScanner()
+let nativePublishTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  fsBooks,
+  () => {
+    if (!nativeEnabled()) return
+    if (nativePublishTimer) clearTimeout(nativePublishTimer)
+    nativePublishTimer = setTimeout(() => void player.syncNativeLibrary().catch(() => {}), 1000)
+  },
+  { deep: true },
+)
 const { getLocalBook } = useLocalBooks()
 
 function resumeBook(book: Book) {
@@ -115,9 +126,11 @@ function forgetLastPlayed() {
 
 // Auto-resume last played book (instant resume — 0 clicks)
 let autoResumed = false
-function autoResume() {
+async function autoResume() {
   if (autoResumed || player.currentBook.value) return
   autoResumed = true
+  if (nativeEnabled() && (await player.restoreNative())) return
+  if (player.currentBook.value) return
   try {
     const raw = localStorage.getItem(STORAGE.LAST_PLAYED)
     if (!raw) return
@@ -211,6 +224,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (nativePublishTimer) clearTimeout(nativePublishTimer)
   window.removeEventListener('keydown', onKeydown)
 })
 </script>

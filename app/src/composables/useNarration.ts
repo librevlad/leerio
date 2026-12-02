@@ -41,6 +41,7 @@ export interface NarrationStatus {
   current?: number // 0-based chapter being narrated
   progress?: number // 0..1 for the whole job
   files?: NarrationFile[]
+  resumeAvailable?: boolean
   error?: string // no_engine | no_voice | synthesis | storage | timeout | interrupted | failed
 }
 
@@ -75,6 +76,7 @@ interface NarrationPlugin {
     chapters: { title: string; text: string; file: string }[]
     labels: NarrationLabels
   }): Promise<{ dir: string }>
+  resume(): Promise<void>
   cancel(): Promise<void>
   getStatus(): Promise<NarrationStatus>
   clearStatus(): Promise<void>
@@ -107,7 +109,10 @@ function attach() {
     claim(s)
   }
   void Narration.addListener('progress', update)
-  void Narration.addListener('chapterDone', update)
+  void Narration.addListener('chapterDone', (s) => {
+    update(s)
+    claim(s)
+  })
   void Narration.addListener('finished', end)
   void Narration.addListener('error', end)
 }
@@ -116,10 +121,11 @@ function attach() {
 function claim(s: NarrationStatus) {
   const book = narrationToFsBook(s)
   if (book) {
-    useFileScanner().addFsBooks([book])
-    lastBookId.value = book.id
+    const scanner = useFileScanner()
+    scanner.addFsBooks([book])
+    lastBookId.value = Object.values(scanner.fsBooks.value).find((b) => b.folderPath === book.folderPath)?.id ?? book.id
   }
-  void Narration.clearStatus().catch(() => {})
+  if (!s.resumeAvailable && s.state !== 'running') void Narration.clearStatus().catch(() => {})
 }
 
 export function narrationToFsBook(s: NarrationStatus, now = new Date()): FsBookMeta | null {
@@ -228,10 +234,16 @@ export function useNarration() {
       const s = await Narration.getStatus()
       if (s.state === 'idle') return
       status.value = s
-      if (s.state !== 'running') claim(s)
+      claim(s)
     } catch {
       // Plugin missing in an old build
     }
+  }
+
+  async function resume(): Promise<void> {
+    if (status.value.state !== 'error' || !status.value.resumeAvailable) return
+    await Narration.resume()
+    if (status.value.state === 'error') status.value = { ...status.value, state: 'running', error: undefined }
   }
 
   /** Back to the form after a finished job (not while one is running) */
@@ -247,6 +259,7 @@ export function useNarration() {
     loadVoices,
     allowedChapters,
     start,
+    resume,
     sync,
     reset,
     cancel: () => Narration.cancel(),

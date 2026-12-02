@@ -90,17 +90,26 @@ export function proPlans(offers: ProOffer[]): ProPlan[] {
 
 // ── State ──────────────────────────────────────────────────────────────
 
-function readCache(): { active: boolean; offers: ProOffer[] } {
+const OFFLINE_GRACE_MS = 30 * 24 * 60 * 60 * 1000
+
+function readCache(): { active: boolean; offers: ProOffer[]; confirmedAt: number } {
   try {
     const c = JSON.parse(localStorage.getItem(STORAGE.PRO) || '{}')
-    return { active: c.active === true, offers: Array.isArray(c.offers) ? c.offers : [] }
+    const confirmedAt = Number.isFinite(c.confirmedAt) ? c.confirmedAt : Date.now()
+    const age = Date.now() - confirmedAt
+    return {
+      active: c.active === true && age >= 0 && age <= OFFLINE_GRACE_MS,
+      offers: Array.isArray(c.offers) ? c.offers : [],
+      confirmedAt,
+    }
   } catch {
-    return { active: false, offers: [] }
+    return { active: false, offers: [], confirmedAt: 0 }
   }
 }
 
 const cached = readCache()
 const isPro = ref(cached.active)
+let confirmedAt = cached.confirmedAt
 const offers = ref<ProOffer[]>(cached.offers)
 const busy = ref(false)
 
@@ -112,10 +121,20 @@ const plans = computed(() => proPlans(offers.value))
 
 function save() {
   try {
-    localStorage.setItem(STORAGE.PRO, JSON.stringify({ active: isPro.value, offers: offers.value }))
+    localStorage.setItem(STORAGE.PRO, JSON.stringify({ active: isPro.value, offers: offers.value, confirmedAt }))
   } catch {
     // Storage full or blocked: the answer still holds for this session
   }
+}
+
+let refreshOp = 0
+
+/** Play confirmed a purchase: Pro is on, and an answer asked before the purchase must not undo it */
+function grant() {
+  refreshOp++
+  isPro.value = true
+  confirmedAt = Date.now()
+  save()
 }
 
 let listening = false
@@ -123,17 +142,16 @@ function listen() {
   if (listening) return
   listening = true
   void PlayBilling.addListener('entitlement', (e) => {
-    if (!e.active) return
-    isPro.value = true
-    save()
+    if (e.active) grant()
   })
 }
 
-let refreshOp = 0
-
-/** Asks Play whether Pro is active and what it costs. Offline or no Play: the cached answer stays */
-async function refresh(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return
+/**
+ * Asks Play whether Pro is active and what it costs. Offline or no Play: the cached answer stays.
+ * Resolves true when Play answered about the purchase, false when it could not be asked.
+ */
+async function refresh(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
   listen()
   const op = ++refreshOp
   const productId = PRO_PRODUCT_ID
@@ -141,10 +159,17 @@ async function refresh(): Promise<void> {
     PlayBilling.getEntitlement({ productId }).catch(() => null),
     PlayBilling.getOffers({ productId }).catch(() => null),
   ])
-  if (op !== refreshOp) return
-  if (ent?.available) isPro.value = ent.active === true
+  const answered = ent?.available === true
+  if (op !== refreshOp) return answered
+  if (answered) {
+    isPro.value = ent.active === true
+    confirmedAt = Date.now()
+  } else if (Date.now() - confirmedAt > OFFLINE_GRACE_MS || Date.now() < confirmedAt) {
+    isPro.value = false
+  }
   if (off?.available) offers.value = off.offers ?? []
   save()
+  return answered
 }
 
 async function purchase(plan: ProPlan): Promise<PurchaseStatus> {
@@ -156,10 +181,7 @@ async function purchase(plan: ProPlan): Promise<PurchaseStatus> {
       basePlanId: plan.offer.basePlanId,
       offerId: plan.offer.offerId,
     })
-    if (r.active) {
-      isPro.value = true
-      save()
-    }
+    if (r.active) grant()
     // Already bought on this Google account (e.g. after reinstall): restore it
     if (r.status === 'owned') {
       await refresh()
@@ -173,10 +195,10 @@ async function purchase(plan: ProPlan): Promise<PurchaseStatus> {
   }
 }
 
-/** "Restore purchases": true when Play says Pro is active */
-async function restore(): Promise<boolean> {
-  await refresh()
-  return isPro.value
+/** "Restore purchase": what Play says — or that Play could not be asked (offline, no Play Store) */
+async function restore(): Promise<'active' | 'none' | 'unavailable'> {
+  if (!(await refresh())) return 'unavailable'
+  return isPro.value ? 'active' : 'none'
 }
 
 async function manage(): Promise<void> {

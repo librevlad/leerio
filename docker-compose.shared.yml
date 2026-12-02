@@ -1,0 +1,39 @@
+# Standalone alternative for an existing reverse proxy. Does not start Caddy or a local TTS model.
+# docker compose -f docker-compose.shared.yml config
+# Use an existing authenticated TLS reverse proxy pointing at 127.0.0.1:${LEERIO_PORT:-18080}.
+services:
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      LEERIO_DATA: /data
+      LEERIO_BOOKS: /books
+      TTS_OPENAI_BASE_URL: ""
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data
+      - ./books:/books:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/api/config/constants"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  app:
+    build:
+      context: ./app
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LEERIO_PORT:-18080}:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

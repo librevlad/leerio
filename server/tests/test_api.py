@@ -201,3 +201,38 @@ class TestTags:
         api_client.put(f"/api/books/{book_id}/tags", json={"tags": ["alpha", "beta"]})
         r = api_client.get("/api/tags/all")
         assert set(r.json()) == {"alpha", "beta"}
+
+
+class TestPlaybackConflict:
+    def test_delayed_position_cannot_replace_newer_position(self, api_client, sample_books):
+        url = f"/api/books/{sample_books[0]}/playback"
+        newer = {"track_index": 2, "position": 15, "updated": "2026-11-28T12:00:00Z"}
+        older = {"track_index": 0, "position": 99, "updated": "2026-11-27T12:00:00Z"}
+        assert api_client.put(url, json=newer).status_code == 200
+        assert api_client.put(url, json=older).status_code == 200
+        assert api_client.get(url).json()["track_index"] == 2
+        assert api_client.get(url).json()["position"] == 15
+
+    def test_negative_position_rejected(self, api_client, sample_books):
+        url = f"/api/books/{sample_books[0]}/playback"
+        assert api_client.put(url, json={"track_index": 0, "position": -1}).status_code == 422
+
+    def test_unknown_book_rejected(self, api_client):
+        assert api_client.put("/api/books/999999/playback", json={"track_index": 0, "position": 1}).status_code == 404
+
+
+def test_edition_position_is_private(api_client):
+    # The same exact audio edition can be identified on two devices without uploading the audio.
+    url = "/api/books/edition:" + "a" * 64 + "/playback"
+    assert api_client.put(url, json={"track_index": 4, "position": 120}).status_code == 200
+    assert api_client.get(url).json()["track_index"] == 4
+    # Explicitly test the public endpoint without an authenticated user.
+    import pytest
+    from fastapi import HTTPException
+
+    from server.api import get_playback
+
+    with pytest.raises(HTTPException) as error:
+        get_playback("edition:" + "a" * 64, None)
+    assert error.value.status_code == 401
+    assert get_playback("edition:" + "a" * 64, {"user_id": "different-user"})["position"] == 0

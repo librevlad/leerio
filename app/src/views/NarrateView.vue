@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { useI18n } from 'vue-i18n'
 import { useNarration, voiceLang, voiceLanguages, voiceLabel, type TtsVoice } from '../composables/useNarration'
 import { useFileScanner } from '../composables/useFileScanner'
 import { usePlayer } from '../composables/usePlayer'
 import { useToast } from '../composables/useToast'
-import { BookParseError, estimateSeconds, parseBookFile, type ParsedBook } from '../utils/ebook'
+import { BookParseError, estimateSeconds, parseBookFile, parseDocumentText, type ParsedBook } from '../utils/ebook'
 import ProgressBar from '../components/shared/ProgressBar.vue'
 import PaywallModal from '../components/shared/PaywallModal.vue'
 import { IconArrowLeft, IconPlay, IconCheck } from '../components/shared/icons'
@@ -30,6 +31,52 @@ const lang = ref('')
 const voiceId = ref('')
 const starting = ref(false)
 let parseOp = 0
+const pdfAvailable = ref(false)
+const pdfEmptyPages = ref(0)
+const pasteOpen = ref(false)
+const pastedText = ref('')
+const documentText = registerPlugin<{
+  available(): Promise<{ pdf: boolean }>
+  pickPdf(): Promise<{ cancelled?: boolean; name: string; pages: string[]; emptyPages: number }>
+}>('DocumentText')
+
+function applyDocument(parsed: ParsedBook) {
+  book.value = parsed
+  title.value = parsed.title
+  author.value = parsed.author
+  lang.value = parsed.lang
+}
+
+async function pickPdf() {
+  if (parsing.value || !pdfAvailable.value) return
+  const op = ++parseOp
+  parsing.value = true
+  parseError.value = ''
+  pdfEmptyPages.value = 0
+  try {
+    const result = await documentText.pickPdf()
+    if (op !== parseOp || result.cancelled) return
+    const parsed = parseDocumentText(result.name, result.pages)
+    pdfEmptyPages.value = result.emptyPages
+    applyDocument(parsed)
+  } catch (e) {
+    if (op === parseOp) parseError.value = e instanceof BookParseError ? e.code : 'broken'
+  } finally {
+    if (op === parseOp) parsing.value = false
+  }
+}
+
+function usePastedText() {
+  try {
+    parseError.value = ''
+    pdfEmptyPages.value = 0
+    applyDocument(parseDocumentText(t('narrate.pastedTitle'), [pastedText.value]))
+    pastedText.value = ''
+    pasteOpen.value = false
+  } catch (e) {
+    parseError.value = e instanceof BookParseError ? e.code : 'broken'
+  }
+}
 
 type Phase = 'pick' | 'parsing' | 'form' | 'running' | 'result'
 const phase = computed<Phase>(() => {
@@ -58,6 +105,7 @@ watch(pickedFile, (file) => file && parse(file), { immediate: true })
 async function parse(file: File) {
   pickedFile.value = null
   narration.reset()
+  pdfEmptyPages.value = 0
   const op = ++parseOp
   parsing.value = true
   parseError.value = ''
@@ -126,9 +174,16 @@ function onVisible() {
 
 onMounted(() => {
   void narration.loadVoices()
+  if (Capacitor.isNativePlatform()) {
+    void documentText
+      .available()
+      .then((result) => (pdfAvailable.value = result.pdf))
+      .catch(() => {})
+  }
   document.addEventListener('visibilitychange', onVisible)
 })
 onUnmounted(() => {
+  parseOp++
   document.removeEventListener('visibilitychange', onVisible)
   void narration.stopPreview()
 })
@@ -178,6 +233,18 @@ async function start() {
 // ── Running / result ──────────────────────────────────────────────────
 
 const percent = computed(() => Math.round((status.value.progress ?? 0) * 100))
+
+async function resume() {
+  if (starting.value) return
+  starting.value = true
+  try {
+    await narration.resume()
+  } catch {
+    toast.error(t('narrate.failed'))
+  } finally {
+    starting.value = false
+  }
+}
 
 async function cancel() {
   if (!confirm(t('narrate.cancelConfirm'))) return
@@ -253,6 +320,24 @@ function another() {
         {{ t('narrate.pick') }}
       </button>
       <p class="mt-3 text-[12px] text-(--t3)">{{ t('narrate.formats') }}</p>
+      <button v-if="pdfAvailable" class="btn btn-ghost mt-3 w-full justify-center" @click="pickPdf">
+        {{ t('narrate.pdfPick') }}
+      </button>
+      <button class="btn btn-ghost mt-2 w-full justify-center" @click="pasteOpen = !pasteOpen">
+        {{ t('narrate.paste') }}
+      </button>
+      <div v-if="pasteOpen" class="mt-3 space-y-2">
+        <textarea
+          v-model="pastedText"
+          :aria-label="t('narrate.paste')"
+          maxlength="2000000"
+          rows="6"
+          class="input-field w-full p-3 text-left"
+        />
+        <button class="btn btn-primary w-full justify-center" :disabled="!pastedText.trim()" @click="usePastedText">
+          {{ t('narrate.useText') }}
+        </button>
+      </div>
     </div>
 
     <!-- Parsing -->
@@ -263,6 +348,9 @@ function another() {
 
     <!-- Book + voice -->
     <div v-else-if="phase === 'form' && book" class="space-y-4">
+      <p v-if="pdfEmptyPages" class="card p-3 text-[13px] text-(--t2)">
+        {{ t('narrate.pdfSkipped', { n: pdfEmptyPages }) }}
+      </p>
       <div class="card space-y-4 px-5 py-5">
         <div>
           <label class="mb-1.5 block text-[12px] font-semibold text-(--t2)">{{ t('narrate.labelTitle') }}</label>
@@ -330,6 +418,9 @@ function another() {
       </div>
       <ProgressBar :percent="percent" height="h-[6px]" />
       <p class="text-[12px] text-(--t3)">{{ t('narrate.background') }}</p>
+      <button v-if="resultBook" class="btn btn-primary w-full justify-center" @click="listen">
+        <IconPlay :size="16" /> {{ t('narrate.playReady') }}
+      </button>
       <button class="btn btn-ghost w-full justify-center" @click="cancel">{{ t('narrate.cancel') }}</button>
     </div>
 
@@ -359,7 +450,15 @@ function another() {
         <IconPlay :size="16" /> {{ t('narrate.play') }}
       </button>
       <button
-        v-if="status.state === 'error' && book"
+        v-if="status.state === 'error' && status.resumeAvailable"
+        class="btn btn-ghost w-full justify-center"
+        :disabled="starting"
+        @click="resume"
+      >
+        {{ t('narrate.resume') }}
+      </button>
+      <button
+        v-else-if="status.state === 'error' && book"
         class="btn btn-ghost w-full justify-center"
         @click="narration.reset()"
       >

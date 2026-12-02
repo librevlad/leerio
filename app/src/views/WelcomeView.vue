@@ -3,20 +3,18 @@ import { ref, onMounted } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { api } from '../api'
 import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
 import { useLocalBooks } from '../composables/useLocalBooks'
-import { useAuth } from '../composables/useAuth'
 import { formatSize } from '../utils/format'
 import { STORAGE } from '../constants/storage'
+import { IconFolder, IconMicrophone, IconUpload } from '../components/shared/icons'
 
 const router = useRouter()
 const { t } = useI18n()
 const toast = useToast()
 const { track } = useTracking()
 const { addLocalBook } = useLocalBooks()
-const { isLoggedIn } = useAuth()
 
 onMounted(() => track('onboarding_started'))
 
@@ -41,7 +39,7 @@ function handleFileInput(e: Event) {
 }
 
 function addFiles(fileList: FileList) {
-  const validExts = /\.(mp3|m4a|m4b|ogg|opus|flac|wav|zip)$/i
+  const validExts = /\.(mp3|m4a|m4b|ogg|opus|flac|wav)$/i
   for (const f of fileList) {
     if (validExts.test(f.name) && !files.value.some((x) => x.name === f.name)) {
       files.value.push(f)
@@ -74,6 +72,12 @@ function scanDevice() {
   router.push('/scan-results')
 }
 
+function openFirstAction(path: '/upload' | '/narrate' | '/my-library') {
+  track('onboarding_completed', { files: 0, action: path })
+  localStorage.setItem(STORAGE.ONBOARDED, '1')
+  router.push(path === '/upload' ? { path, query: { tab: 'local' } } : path)
+}
+
 function fmtSize(bytes: number): string {
   return formatSize(bytes, t)
 }
@@ -82,36 +86,16 @@ async function finish() {
   track('onboarding_completed', { files: files.value.length })
   localStorage.setItem(STORAGE.ONBOARDED, '1')
 
-  // If files were added, upload or save locally
+  // Keep all onboarding imports on this device. Cloud upload is a separate action.
   if (files.value.length > 0) {
     uploading.value = true
     try {
-      if (isLoggedIn.value) {
-        // Upload to server for logged-in users
-        let uploaded = 0
-        for (const file of files.value) {
-          try {
-            const formData = new FormData()
-            formData.append('files', file)
-            formData.append('title', file.name.replace(/\.[^.]+$/, ''))
-            formData.append('author', '')
-            await api.uploadBook(formData)
-            uploaded++
-          } catch {
-            break
-          }
-        }
-        if (uploaded > 0) {
-          toast.success(t('welcome.uploadSuccess', { n: uploaded }))
-        } else {
-          toast.error(t('welcome.uploadFailed'))
-        }
-      } else {
-        // Save locally for guests
-        const title = files.value[0]?.name.replace(/\.[^.]+$/, '') ?? 'Audiobook'
-        await addLocalBook(files.value, { title, author: '' })
-        toast.success(t('upload.successLocal'))
-      }
+      const title = files.value[0]?.name.replace(/\.[^.]+$/, '') ?? 'Audiobook'
+      await addLocalBook(files.value, { title, author: '' })
+      toast.success(t('upload.successLocal'))
+    } catch {
+      toast.error(t('welcome.uploadFailed'))
+      return
     } finally {
       uploading.value = false
     }
@@ -151,7 +135,29 @@ async function finish() {
           </div>
           <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.title') }}</h1>
           <p class="mt-3 text-[14px] leading-relaxed text-(--t2)">{{ t('welcome.subtitle') }}</p>
-          <button v-ripple class="btn btn-primary mt-8 w-full justify-center py-3 text-[15px]" @click="next">
+          <div class="mt-8 space-y-2 text-left">
+            <button v-if="isNative" class="btn btn-primary w-full justify-start gap-3 py-3" @click="scanDevice">
+              <IconFolder :size="20" />
+              {{ t('welcome.scanDevice') }}
+            </button>
+            <button class="btn btn-ghost w-full justify-start gap-3 py-3" @click="openFirstAction('/upload')">
+              <IconUpload :size="20" />
+              {{ t('welcome.chooseFiles') }}
+            </button>
+            <button
+              v-if="isNative"
+              class="btn btn-ghost w-full justify-start gap-3 py-3"
+              @click="openFirstAction('/narrate')"
+            >
+              <IconMicrophone :size="20" />
+              {{ t('welcome.narrateNow') }}
+            </button>
+          </div>
+          <p class="mt-4 text-[12px] text-(--t3)">{{ t('welcome.localFirst') }}</p>
+          <button class="mt-3 py-2 text-[13px] text-(--t2)" @click="openFirstAction('/my-library')">
+            {{ t('welcome.skip') }}
+          </button>
+          <button class="mt-2 block w-full py-2 text-[12px] text-(--t3)" @click="next">
             {{ t('welcome.continue') }}
           </button>
         </div>
@@ -189,7 +195,7 @@ async function finish() {
             <input
               ref="fileInput"
               type="file"
-              accept=".mp3,.m4a,.m4b,.ogg,.opus,.flac,.wav,.zip"
+              accept=".mp3,.m4a,.m4b,.ogg,.opus,.flac,.wav"
               multiple
               hidden
               @change="handleFileInput"
@@ -200,7 +206,7 @@ async function finish() {
                 {{ t('welcome.chooseFiles') }}
               </div>
               <div class="mt-0.5 text-[11px]" :class="isNative ? 'text-(--t3)' : 'opacity-80'">
-                MP3, M4A, M4B, OGG, FLAC, ZIP
+                MP3, M4A, M4B, OGG, FLAC, WAV
               </div>
             </div>
           </button>

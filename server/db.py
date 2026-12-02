@@ -90,6 +90,16 @@ def init_db():
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS account_deletion_requests (
+                user_id TEXT PRIMARY KEY,
+                requested_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            )
+            """
+        )
+
         # --- Book catalogue ---
         conn.execute(
             """
@@ -273,6 +283,19 @@ def init_db():
                 user_id TEXT PRIMARY KEY,
                 yearly_goal INTEGER DEFAULT 24,
                 playback_speed REAL DEFAULT 1.0
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_inbox (
+                user_id TEXT NOT NULL,
+                note_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created TEXT NOT NULL,
+                delivered INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(user_id, note_id)
             )
             """
         )
@@ -553,7 +576,7 @@ def create_verification_code(email: str, code_type: str) -> str:
     code = str(secrets.randbelow(900000) + 100000)
     expires = (datetime.utcnow() + timedelta(minutes=15)).isoformat()
     conn = _get_conn()
-    conn.execute("DELETE FROM verification_codes WHERE expires_at < datetime('now')")
+    conn.execute("DELETE FROM verification_codes WHERE julianday(expires_at) <= julianday('now')")
     conn.execute("DELETE FROM verification_codes WHERE email = ? AND type = ?", (email, code_type))
     conn.execute(
         "INSERT INTO verification_codes (email, code, type, expires_at) VALUES (?, ?, ?, ?)",
@@ -566,24 +589,37 @@ def create_verification_code(email: str, code_type: str) -> str:
 def verify_code(email: str, code: str, code_type: str) -> bool:
     """Check code validity. Increments attempts on failure. Returns True if valid."""
     conn = _get_conn()
-    row = conn.execute(
-        "SELECT code, attempts FROM verification_codes WHERE email = ? AND type = ? AND expires_at > datetime('now')",
-        (email, code_type),
-    ).fetchone()
-    if not row:
-        return False
-    if row[1] >= 5:
-        return False
-    if row[0] != code:
-        conn.execute(
-            "UPDATE verification_codes SET attempts = attempts + 1 WHERE email = ? AND type = ?",
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT code, attempts FROM verification_codes
+               WHERE email = ? AND type = ? AND julianday(expires_at) > julianday('now')""",
             (email, code_type),
-        )
-        conn.commit()
-        return False
-    conn.execute("DELETE FROM verification_codes WHERE email = ? AND type = ?", (email, code_type))
-    conn.commit()
-    return True
+        ).fetchone()
+        if not row or row[1] >= 5:
+            return False
+        if not secrets.compare_digest(str(row[0]), str(code)):
+            conn.execute(
+                "UPDATE verification_codes SET attempts = attempts + 1 WHERE email = ? AND type = ?",
+                (email, code_type),
+            )
+            return False
+        conn.execute("DELETE FROM verification_codes WHERE email = ? AND type = ?", (email, code_type))
+        return True
+
+
+def request_account_deletion(user_id: str) -> None:
+    """Persist a confirmed request; never claim that data has already been erased."""
+    conn = _get_conn()
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO account_deletion_requests (user_id) VALUES (?)", (user_id,))
+
+
+def account_deletion_pending(user_id: str) -> bool:
+    return (
+        _get_conn().execute("SELECT 1 FROM account_deletion_requests WHERE user_id = ?", (user_id,)).fetchone()
+        is not None
+    )
 
 
 def update_user_password(email: str, password: str):
@@ -606,11 +642,8 @@ def create_or_update_user(email: str, name: str, picture: str) -> dict:
         conn.commit()
         return dict(conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone())
     else:
-        user_id = hashlib.sha256(email.encode()).hexdigest()[:16]
-        # Check for hash collision — different email producing same user_id
-        existing = conn.execute("SELECT email FROM users WHERE user_id = ?", (user_id,)).fetchone()
-        if existing and existing["email"] != email:
-            raise RuntimeError(f"User ID collision: {email!r} collides with {existing['email']!r} (id={user_id})")
+        # Never resurrect an earlier account ID (and its still-valid old JWTs).
+        user_id = secrets.token_hex(8)
         conn.execute(
             "INSERT INTO users (user_id, email, name, picture, role, last_login) VALUES (?, ?, ?, ?, 'user', datetime('now'))",
             (user_id, email, name, picture),
@@ -1073,7 +1106,7 @@ def get_all_user_progress(user_id: str) -> dict:
 # ===========================================================================
 
 
-def get_user_playback(user_id: str, book_id: int) -> dict | None:
+def get_user_playback(user_id: str, book_id: int | str) -> dict | None:
     conn = _get_conn()
     row = conn.execute(
         "SELECT track_index, position, filename, updated FROM user_playback WHERE user_id = ? AND book_id = ?",
@@ -1082,15 +1115,19 @@ def get_user_playback(user_id: str, book_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def set_user_playback(user_id: str, book_id: int, track_index: int, position: float, filename: str = ""):
+def set_user_playback(
+    user_id: str, book_id: int | str, track_index: int, position: float, filename: str = "", updated: str | None = None
+):
     conn = _get_conn()
     conn.execute(
         """INSERT INTO user_playback (user_id, book_id, track_index, position, filename, updated)
-           VALUES (?, ?, ?, ?, ?, datetime('now'))
+           VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT(user_id, book_id) DO UPDATE
            SET track_index=excluded.track_index, position=excluded.position,
-               filename=excluded.filename, updated=excluded.updated""",
-        (user_id, book_id, track_index, position, filename),
+               filename=excluded.filename, updated=excluded.updated
+           WHERE julianday(excluded.updated) >= julianday(user_playback.updated)
+              OR user_playback.updated IS NULL""",
+        (user_id, book_id, track_index, position, filename, updated or datetime.now(timezone.utc).isoformat()),
     )
     conn.commit()
 

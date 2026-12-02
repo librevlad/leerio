@@ -14,14 +14,14 @@ import random
 import re
 from collections import Counter
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
@@ -56,8 +56,9 @@ from .core import (
     normalize,
     reading_velocity,
 )
-from .email import send_reset_code, send_verification_code
+from .email import send_account_deletion_code, send_reset_code, send_verification_code
 from .ingest_api import router as ingest_router
+from .jarvis_api import router as jarvis_router
 from .payments import router as payments_router
 from .storage import get_presigned_url, get_s3_object, s3_object_exists
 from .tts_api import router as tts_router
@@ -93,7 +94,7 @@ def _book_path(book: dict) -> Path:
 
 def _resolve_user_book_path(book_id: str, user: dict | None = None) -> Path | None:
     """If book_id starts with 'ub:', resolve to user book directory."""
-    if not book_id.startswith("ub:"):
+    if not book_id.startswith("ub:") or not user:
         return None
     parts = book_id.split(":", 2)
     if len(parts) != 3:
@@ -101,7 +102,7 @@ def _resolve_user_book_path(book_id: str, user: dict | None = None) -> Path | No
     _, uid, slug = parts
     if ".." in slug or "/" in slug or "\\" in slug:
         return None
-    if user and uid != user["user_id"]:
+    if uid != user["user_id"]:
         return None
     books_dir = (
         Path(os.environ.get("LEERIO_DATA", str(Path(__file__).resolve().parent.parent / "data")))
@@ -113,11 +114,11 @@ def _resolve_user_book_path(book_id: str, user: dict | None = None) -> Path | No
     # Ensure resolved path stays within books directory
     try:
         resolved = book_dir.resolve()
-        if not str(resolved).startswith(str(books_dir.resolve())):
+        if not resolved.is_relative_to(books_dir.resolve()) or resolved == books_dir.resolve():
             return None
     except (OSError, ValueError):
         return None
-    return book_dir if book_dir.exists() else None
+    return book_dir if book_dir.is_dir() else None
 
 
 _CATEGORY_MAP = {
@@ -206,23 +207,52 @@ def _db_books_to_legacy(db_books: list[dict]) -> list[dict]:
     ]
 
 
-def _stream_from_filesystem(book_path: Path, track_index: int, request: Request):
+_AUDIO_TYPES = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".m4b": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".flac": "audio/flac",
+    ".wav": "audio/wav",
+}
+
+
+def _audio_files(book_path: Path) -> list[Path]:
+    return sorted(
+        (f for f in book_path.rglob("*") if f.is_file() and f.suffix.lower() in _AUDIO_TYPES),
+        key=lambda f: str(f),
+    )
+
+
+def _stream_from_filesystem(book_path: Path, track_index: int, request: Request, personal: bool = False):
     """Stream an audio file from the local filesystem with Range support."""
-    mp3s = sorted(book_path.rglob("*.mp3"), key=lambda f: str(f))
-    if track_index < 0 or track_index >= len(mp3s):
+    audio_files = _audio_files(book_path) if personal else sorted(book_path.rglob("*.mp3"), key=lambda f: str(f))
+    if track_index < 0 or track_index >= len(audio_files):
         raise HTTPException(404, "Track not found")
 
-    file_path = mp3s[track_index]
+    file_path = audio_files[track_index]
+    media_type = _AUDIO_TYPES[file_path.suffix.lower()]
     file_size = file_path.stat().st_size
 
     range_header = request.headers.get("range")
     if range_header:
-        m = re.match(r"bytes=(\d+)-(\d*)", range_header)
-        if not m:
-            raise HTTPException(416, "Invalid Range header")
-        start = int(m.group(1))
-        end = int(m.group(2)) if m.group(2) else file_size - 1
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header)
+        invalid = HTTPException(416, "Invalid Range header", headers={"Content-Range": f"bytes */{file_size}"})
+        if not m or not (m.group(1) or m.group(2)) or not file_size:
+            raise invalid
+        if m.group(1):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else file_size - 1
+        else:
+            suffix = int(m.group(2))
+            if suffix <= 0:
+                raise invalid
+            start = max(0, file_size - suffix)
+            end = file_size - 1
         end = min(end, file_size - 1)
+        if start >= file_size or end < start:
+            raise invalid
         length = end - start + 1
 
         def iter_range():
@@ -239,7 +269,7 @@ def _stream_from_filesystem(book_path: Path, track_index: int, request: Request)
         return StreamingResponse(
             iter_range(),
             status_code=206,
-            media_type="audio/mpeg",
+            media_type=media_type,
             headers={
                 "Content-Range": f"bytes {start}-{end}/{file_size}",
                 "Accept-Ranges": "bytes",
@@ -254,7 +284,7 @@ def _stream_from_filesystem(book_path: Path, track_index: int, request: Request)
 
     return StreamingResponse(
         iter_file(),
-        media_type="audio/mpeg",
+        media_type=media_type,
         headers={"Accept-Ranges": "bytes", "Content-Length": str(file_size)},
     )
 
@@ -288,9 +318,10 @@ class CollectionRequest(BaseModel):
 
 
 class PlaybackPositionRequest(BaseModel):
-    track_index: int
-    position: float
+    track_index: int = Field(ge=0)
+    position: float = Field(ge=0, allow_inf_nan=False)
     filename: str = ""
+    updated: datetime | None = None
 
 
 class SessionStartRequest(BaseModel):
@@ -392,7 +423,7 @@ app.add_middleware(
     allow_origins=_all_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "X-Leerio-Account"],
 )
 
 # ── Rate limiting ─────────────────────────────────────────────────────────
@@ -428,6 +459,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 app.include_router(upload_router)
 app.include_router(tts_router)
 app.include_router(ingest_router)
+app.include_router(jarvis_router)
 app.include_router(payments_router)
 app.include_router(youtube_router)
 
@@ -491,10 +523,62 @@ async def telemetry(request: Request):
     """Fire-and-forget telemetry. Logs events for analytics."""
     try:
         data = await request.json()
-        logger.info("telemetry: %s %s", data.get("event", "?"), {k: v for k, v in data.items() if k != "event"})
+        events = {
+            "onboarding_started",
+            "onboarding_completed",
+            "resume_clicked",
+            "upload_started",
+            "upload_completed",
+            "upload_failed",
+            "paywall_shown",
+            "upgrade_clicked",
+            "book_played",
+            "scan_completed",
+            "scan_books_added",
+            "player_play",
+            "player_pause",
+            "player_error",
+            "player_load_book",
+            "time_to_first_audio",
+            "session_active",
+        }
+        fields = {"duration", "seconds", "files", "count", "books", "total", "added", "scan", "success"}
+        event = data.get("event")
+        if isinstance(event, str) and event in events:
+            counters = {
+                k: v for k, v in data.items() if k in fields and type(v) in (int, float, bool) and abs(v) <= 1e9
+            }
+            logger.info("telemetry: %s %s", event, counters)
     except Exception:
         pass
     return {"ok": True}
+
+
+@app.get("/api/auth/deletion")
+def auth_deletion_status(user: dict = Depends(get_current_user)):
+    return {"pending": db.account_deletion_pending(user["user_id"])}
+
+
+@app.post("/api/auth/deletion/code")
+@limiter.limit("3/minute")
+async def auth_deletion_code(request: Request, user: dict = Depends(get_current_user)):
+    if db.account_deletion_pending(user["user_id"]):
+        return {"pending": True}
+    code = db.create_verification_code(user["email"], "account_deletion")
+    if not await send_account_deletion_code(user["email"], code):
+        raise HTTPException(503, "Email delivery unavailable")
+    return {"pending": False}
+
+
+@app.post("/api/auth/deletion/confirm")
+@limiter.limit("5/minute")
+def auth_deletion_confirm(request: Request, code: str = Body(embed=True), user: dict = Depends(get_current_user)):
+    if db.account_deletion_pending(user["user_id"]):
+        return {"pending": True}
+    if not re.fullmatch(r"[0-9]{6}", code) or not db.verify_code(user["email"], code, "account_deletion"):
+        raise HTTPException(400, "Invalid or expired code")
+    db.request_account_deletion(user["user_id"])
+    return {"pending": True}
 
 
 @app.post("/api/auth/logout")
@@ -1172,15 +1256,15 @@ def get_book_tracks(book_id: str, user: dict | None = Depends(get_optional_user)
         raise HTTPException(401, "Not authenticated")
     ub_path = _resolve_user_book_path(book_id, user) if user else None
     if ub_path:
-        mp3s = sorted(ub_path.rglob("*.mp3"), key=lambda f: str(f))
         tracks = []
-        for i, f in enumerate(mp3s):
+        for i, f in enumerate(_audio_files(ub_path)):
             dur = 0.0
             try:
-                from mutagen.mp3 import MP3
+                from mutagen import File as MutagenFile
 
-                audio = MP3(str(f))
-                dur = audio.info.length
+                audio = MutagenFile(str(f))
+                if audio and audio.info:
+                    dur = audio.info.length
             except (OSError, Exception):
                 pass
             tracks.append(
@@ -1241,7 +1325,9 @@ def _cover_placeholder(title: str = "", category: str = "") -> Response:
 def get_book_cover(book_id: str, user: dict | None = Depends(get_optional_user)):
     uid = user["user_id"] if user else None
     # User books
-    ub_path = _resolve_user_book_path(book_id)
+    if book_id.startswith("ub:") and not user:
+        raise HTTPException(401, "Not authenticated")
+    ub_path = _resolve_user_book_path(book_id, user)
     if ub_path:
         cover = ub_path / "cover.jpg"
         if not cover.exists():
@@ -1249,7 +1335,7 @@ def get_book_cover(book_id: str, user: dict | None = Depends(get_optional_user))
         return FileResponse(
             str(cover),
             media_type="image/jpeg",
-            headers={"Cache-Control": "public, max-age=604800"},
+            headers={"Cache-Control": "private, no-store"},
         )
 
     # Catalog books
@@ -1297,7 +1383,7 @@ def stream_audio(book_id: str, track_index: int, request: Request, user: dict | 
         raise HTTPException(401, "Not authenticated")
     ub_path = _resolve_user_book_path(book_id, user) if user else None
     if ub_path:
-        return _stream_from_filesystem(ub_path, track_index, request)
+        return _stream_from_filesystem(ub_path, track_index, request, personal=True)
 
     # Catalog books — try S3, fallback to filesystem
     bid = _parse_book_id(book_id)
@@ -1338,11 +1424,26 @@ def stream_audio(book_id: str, track_index: int, request: Request, user: dict | 
     return _stream_from_filesystem(_book_path(b), track_index, request)
 
 
+def _playback_book_id(book_id: str, user: dict) -> int | str:
+    if re.fullmatch(r"edition:[a-f0-9]{64}", book_id):
+        return book_id  # Positions are isolated by authenticated user_id, not shared across accounts.
+    if book_id.startswith("ub:"):
+        if not _resolve_user_book_path(book_id, user):
+            raise HTTPException(404, "Book not found")
+        return book_id
+    bid = _parse_book_id(book_id)
+    if not db.get_book_by_id(bid, viewer_user_id=user["user_id"]):
+        raise HTTPException(404, "Book not found")
+    return bid
+
+
 @app.get("/api/books/{book_id}/playback")
 def get_playback(book_id: str, user: dict | None = Depends(get_optional_user)):
     if not user:
+        if book_id.startswith("edition:"):
+            raise HTTPException(401, "Not authenticated")
         return {"track_index": 0, "position": 0, "filename": "", "updated": None}
-    bid = _parse_book_id(book_id)
+    bid = _playback_book_id(book_id, user)
     pos = db.get_user_playback(user["user_id"], bid)
     if pos:
         return pos
@@ -1351,8 +1452,15 @@ def get_playback(book_id: str, user: dict | None = Depends(get_optional_user)):
 
 @app.put("/api/books/{book_id}/playback")
 def set_playback(book_id: str, req: PlaybackPositionRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
-    db.set_user_playback(user["user_id"], bid, req.track_index, req.position, req.filename)
+    bid = _playback_book_id(book_id, user)
+    now = datetime.now(timezone.utc)
+    updated = req.updated or now
+    if updated.tzinfo is None:
+        updated = updated.replace(tzinfo=timezone.utc)
+    # A misconfigured device clock must not lock the account's progress indefinitely.
+    if updated > now + timedelta(minutes=5):
+        updated = now
+    db.set_user_playback(user["user_id"], bid, req.track_index, req.position, req.filename, updated.isoformat())
     return {"ok": True}
 
 

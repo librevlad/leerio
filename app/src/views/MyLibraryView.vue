@@ -88,7 +88,7 @@ const items = computed<UnifiedItem[]>(() => {
         author: sb.author,
         source: 'local',
         hasCover: !!sb.coverUrl,
-        coverSrc: sb.coverUrl,
+        coverSrc: localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true' ? sb.coverUrl : undefined,
         trackCount: sb.tracks.length,
       })
     }
@@ -271,7 +271,10 @@ async function uploadToCloud(item: UnifiedItem) {
   <div>
     <!-- Header (adding books lives in the "+" button) -->
     <div class="mb-5">
-      <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
+      <div class="flex items-center justify-between gap-3">
+        <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
+        <router-link to="/memory" class="btn btn-ghost shrink-0 text-[12px]">{{ t('memory.title') }}</router-link>
+      </div>
       <p class="mt-1 text-[13px] text-(--t3)">
         {{ totalCount > 0 ? `${totalCount} ${t('plural.book', totalCount)}` : t('myLibrary.noBooks') }}
       </p>
@@ -356,66 +359,70 @@ async function uploadToCloud(item: UnifiedItem) {
 
     <!-- Book list: one compact row per book -->
     <div v-else class="space-y-0.5">
-      <router-link
+      <div
         v-for="item in listItems"
         :key="item.id"
-        :to="`/book/${item.id}`"
-        class="group flex items-center gap-3 rounded-xl px-2 py-2.5 no-underline transition-colors hover:bg-white/[0.04]"
+        class="group flex items-center rounded-xl pr-1 transition-colors hover:bg-white/[0.04]"
       >
-        <!-- Cover: image or the title's first letter -->
-        <div class="h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg bg-(--accent-soft)">
-          <img
-            v-if="item.coverSrc && !coverErrors.has(item.id)"
-            :src="item.coverSrc"
-            class="h-full w-full object-cover"
-            alt=""
-            loading="lazy"
-            @error="coverErrors.add(item.id)"
-          />
-          <div v-else class="flex h-full w-full items-center justify-center text-[20px] font-bold text-(--accent)">
-            {{ titleInitial(item.title) }}
+        <router-link
+          :to="{ name: 'book', params: { id: item.id } }"
+          class="flex min-w-0 flex-1 items-center gap-3 px-2 py-2.5 no-underline"
+        >
+          <!-- Cover: image or the title's first letter -->
+          <div class="h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg bg-(--accent-soft)">
+            <img
+              v-if="item.coverSrc && !coverErrors.has(item.id)"
+              :src="item.coverSrc"
+              class="h-full w-full object-cover"
+              alt=""
+              loading="lazy"
+              @error="coverErrors.add(item.id)"
+            />
+            <div v-else class="flex h-full w-full items-center justify-center text-[20px] font-bold text-(--accent)">
+              {{ titleInitial(item.title) }}
+            </div>
           </div>
-        </div>
 
-        <!-- Title, author, where I am -->
-        <div class="min-w-0 flex-1">
-          <p
-            class="line-clamp-2 text-[14px] leading-snug font-semibold"
-            :class="item.id === currentId ? 'text-(--accent)' : 'text-(--t1)'"
-          >
-            {{ item.title }}
-          </p>
-          <p v-if="item.author" class="mt-0.5 truncate text-[12px] text-(--t2)">{{ item.author }}</p>
-          <p v-if="item.trackCount" class="mt-0.5 text-[11px] text-(--t3)">
-            <template v-if="item.pos">
-              {{ t('player.trackN', { n: item.pos.trackIndex + 1, total: item.trackCount }) }}
-            </template>
-            <template v-else>{{ item.trackCount }} {{ t('plural.track', item.trackCount) }}</template>
-          </p>
-        </div>
+          <!-- Title, author, where I am -->
+          <div class="min-w-0 flex-1">
+            <p
+              class="line-clamp-2 text-[14px] leading-snug font-semibold"
+              :class="item.id === currentId ? 'text-(--accent)' : 'text-(--t1)'"
+            >
+              {{ item.title }}
+            </p>
+            <p v-if="item.author" class="mt-0.5 truncate text-[12px] text-(--t2)">{{ item.author }}</p>
+            <p v-if="item.trackCount" class="mt-0.5 text-[11px] text-(--t3)">
+              <template v-if="item.pos">
+                {{ t('player.trackN', { n: item.pos.trackIndex + 1, total: item.trackCount }) }}
+              </template>
+              <template v-else>{{ item.trackCount }} {{ t('plural.track', item.trackCount) }}</template>
+            </p>
+          </div>
+        </router-link>
 
-        <!-- Actions: desktop hover only (touch has no hover — avoid invisible tap targets) -->
-        <div class="hidden flex-shrink-0 items-center gap-1 md:flex">
+        <!-- Separate visible actions: touch, keyboard and mouse, without nested links. -->
+        <div class="flex flex-shrink-0 items-center gap-1">
           <div v-if="uploadingToCloud === item.id" class="text-[11px] text-(--accent)">
             {{ t('myLibrary.uploading') }}
           </div>
           <button
-            v-else-if="item.id.startsWith('lb:')"
-            class="rounded-full p-1.5 text-(--t3) opacity-0 transition-all group-hover:opacity-100 hover:bg-white/10 hover:text-(--accent)"
+            v-else-if="serverActions && item.id.startsWith('lb:')"
+            class="flex h-11 w-11 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-white/10 hover:text-(--accent)"
             :title="t('myLibrary.cloudHint')"
             @click.prevent="uploadToCloud(item)"
           >
             <IconUpload :size="14" />
           </button>
           <button
-            class="rounded-full p-1.5 text-(--t3) opacity-0 transition-all group-hover:opacity-100 hover:bg-red-500/15 hover:text-red-400"
+            class="flex h-11 w-11 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-red-500/15 hover:text-red-400"
             :aria-label="t('myLibrary.deleteAriaLabel')"
             @click.prevent.stop="handleDelete(item)"
           >
             <IconTrash :size="14" />
           </button>
         </div>
-      </router-link>
+      </div>
     </div>
 
     <AddBookFab />

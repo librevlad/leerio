@@ -6,6 +6,9 @@ let sendBeaconMock: ReturnType<typeof vi.fn>
 let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('leerio_user', JSON.stringify({ user_id: 'test' }))
+  localStorage.setItem('leerio_usage_analytics', 'true')
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-03-20T12:00:00.000Z'))
 
@@ -19,6 +22,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 describe('useTelemetry', () => {
@@ -73,8 +77,15 @@ describe('useTelemetry', () => {
 
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body)
     expect(body.event).toBe('book_played')
-    expect(body.bookId).toBe('abc-123')
+    expect(body.bookId).toBeUndefined()
     expect(body.duration).toBe(42)
+  })
+
+  it('sends nothing by default, even for signed-in web users', () => {
+    localStorage.removeItem('leerio_usage_analytics')
+    useTracking().track('book_played')
+    expect(sendBeaconMock).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('track() never throws even if sendBeacon/fetch fails', () => {
@@ -103,13 +114,14 @@ describe('useTelemetry in the APK', () => {
 
   it('sends nothing for a device-only user (no account) — matches the privacy policy', () => {
     vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
+    localStorage.removeItem('leerio_user')
     useTracking().track('book_played')
 
     expect(sendBeaconMock).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('sends events once the user has an account', () => {
+  it('sends events only for an account with explicit consent', () => {
     vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
     localStorage.setItem('leerio_user', JSON.stringify({ user_id: 'u1' }))
     useTracking().track('book_played')

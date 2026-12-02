@@ -1,16 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { CloudFile } from './useCloud'
 
-const { fs, http, device } = vi.hoisted(() => ({
-  fs: { readFile: vi.fn(), stat: vi.fn(), mkdir: vi.fn(), downloadFile: vi.fn() },
+const { fs, http, device, transfer } = vi.hoisted(() => ({
+  fs: { readFile: vi.fn(), stat: vi.fn(), mkdir: vi.fn(), downloadFile: vi.fn(), rename: vi.fn(), deleteFile: vi.fn() },
   http: { get: vi.fn() },
-  device: { native: true },
+  device: { native: true, transfer: false },
+  transfer: { download: vi.fn(), verify: vi.fn() },
 }))
 
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { isNativePlatform: () => device.native },
+  Capacitor: { isNativePlatform: () => device.native, isPluginAvailable: () => device.transfer },
   CapacitorHttp: http,
-  registerPlugin: () => ({ request: vi.fn() }),
+  registerPlugin: (name: string) => (name === 'CloudTransfer' ? transfer : { request: vi.fn() }),
 }))
 vi.mock('@capacitor/filesystem', () => ({
   Filesystem: fs,
@@ -47,12 +48,19 @@ async function load() {
   return { ...cloud.useCloud(), parseLibrary: cloud.parseLibrary, fsBooks: scanner.useFileScanner().fsBooks }
 }
 
-const downloaded = () => fs.downloadFile.mock.calls.map(([o]) => (o as { path: string }).path.split('/').pop())
+const downloaded = () =>
+  fs.downloadFile.mock.calls.map(([o]) =>
+    (o as { path: string }).path
+      .split('/')
+      .pop()
+      ?.replace(/\.leerio-part$/, ''),
+  )
 
 beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
   device.native = true
+  device.transfer = false
   disk = new Map()
   cut = new Set()
   offline = new Set()
@@ -62,9 +70,14 @@ beforeEach(() => {
     disk.has(path) ? Promise.resolve({ size: disk.get(path) }) : Promise.reject(new Error('missing')),
   )
   fs.downloadFile.mockImplementation(({ path }: { path: string }) => {
-    if (offline.has(path)) return Promise.reject(new Error('Unable to resolve host'))
-    disk.set(path, (remote.get(path) ?? 0) - (cut.has(path) ? 1 : 0))
+    const final = path.replace(/\.leerio-part$/, '')
+    if (offline.has(final)) return Promise.reject(new Error('Unable to resolve host'))
+    disk.set(path, (remote.get(final) ?? 0) - (cut.has(final) ? 1 : 0))
     return Promise.resolve({ path })
+  })
+  fs.rename.mockImplementation(async ({ from, to }: { from: string; to: string }) => {
+    disk.set(to, disk.get(from)!)
+    disk.delete(from)
   })
   serve([charisma])
 })
@@ -122,6 +135,18 @@ describe('useCloud — the list', () => {
     expect(again.listError.value).toBe(true)
   })
 
+  it('rejects negative sizes, duplicate paths and backslashes', async () => {
+    const { parseLibrary } = await load()
+    const books = [
+      { folder: 'A', files: [file('01.mp3', -1, 'A')] },
+      { folder: 'B', files: [file('01.mp3', 1, 'B'), file('01.mp3', 2, 'B')] },
+      { folder: 'C', files: [file('..\\\\bad.mp3', 1, 'C')] },
+      { folder: 'D', files: [file('01.mp3.leerio-part', 1, 'D')] },
+      { folder: 'E', files: [file('cover.jpg', 1, 'E')] },
+    ]
+    expect(parseLibrary({ books })).toEqual([])
+  })
+
   it('drops books that are malformed or point outside their folder', async () => {
     const { parseLibrary } = await load()
     const ok = { folder: 'A', files: [file('CD1/01.mp3', 5, 'A')] }
@@ -142,6 +167,69 @@ describe('useCloud — the list', () => {
 })
 
 describe('useCloud — downloading', () => {
+  it('uses native transfer and validates pre-existing files when SHA-256 is supplied', async () => {
+    const sha256 = 'a'.repeat(64)
+    const book = {
+      folder: FOLDER,
+      files: [
+        { ...file('01.mp3', 10), sha256 },
+        { ...file('02.mp3', 20), sha256 },
+      ],
+      bytes: 30,
+    }
+    device.transfer = true
+    disk.set(`Audiobooks/${FOLDER}/01.mp3`, 10)
+    transfer.verify.mockResolvedValue({ valid: true })
+    fs.deleteFile.mockResolvedValue(undefined)
+    transfer.download.mockImplementation(async ({ path, size }: { path: string; size: number }) => {
+      disk.set(path + '.leerio-part', size)
+    })
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(book)
+    await vi.waitFor(() => expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeDefined())
+    expect(transfer.verify).toHaveBeenCalledWith({ path: `Audiobooks/${FOLDER}/01.mp3`, size: 10, sha256 })
+    expect(transfer.download).toHaveBeenCalledWith(
+      expect.objectContaining({ path: `Audiobooks/${FOLDER}/02.mp3`, size: 20, sha256 }),
+    )
+    expect(fs.downloadFile).not.toHaveBeenCalled()
+  })
+
+  it('does not accept a same-size local file with a mismatched SHA-256', async () => {
+    device.transfer = true
+    disk.set(`Audiobooks/${FOLDER}/01.mp3`, 10)
+    transfer.verify.mockResolvedValue({ valid: false })
+    const cloud = await load()
+    await cloud.init()
+    cloud.download({ folder: FOLDER, files: [{ ...file('01.mp3', 10), sha256: 'a'.repeat(64) }], bytes: 10 })
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+    expect(transfer.download).not.toHaveBeenCalled()
+  })
+
+  it('recovers a failed download after restarting the app', async () => {
+    offline.add(`Audiobooks/${FOLDER}/02.mp3`)
+    let cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+    cloud = await load()
+    await cloud.init()
+    expect(cloud.jobs.value[FOLDER]?.state).toBe('failed')
+    offline.clear()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeDefined())
+  })
+
+  it('does not overwrite a conflicting file from the user', async () => {
+    const path = `Audiobooks/${FOLDER}/10.mp3`
+    disk.set(path, 999)
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+    expect(disk.get(path)).toBe(999)
+  })
+
   it('a book goes to Audiobooks/<folder>/ and joins My Library, tracks in file order', async () => {
     disk.set(`Audiobooks/${FOLDER}/01.mp3`, 10) // already there in full
     const cloud = await load()

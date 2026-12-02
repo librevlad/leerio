@@ -77,6 +77,9 @@ def get_current_user(request: Request) -> dict:
     user_id = decode_jwt(token)
     if not user_id:
         raise HTTPException(401, "Invalid token")
+    expected = request.headers.get("x-leerio-account")
+    if expected and expected != user_id:
+        raise HTTPException(403, "Account changed")
     user = get_user_by_id(user_id)
     if not user:
         raise HTTPException(401, "User not found")

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Capacitor } from '@capacitor/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useNetwork } from '@/composables/useNetwork'
-import { useAuth } from '@/composables/useAuth'
 import { IconUpload, IconPlay, IconMicrophone, IconSmartphone } from '@/components/shared/icons'
 import UploadTab from '@/components/upload/UploadTab.vue'
 import TTSTab from '@/components/upload/TTSTab.vue'
@@ -11,14 +11,15 @@ import LocalTab from '@/components/upload/LocalTab.vue'
 
 const { t } = useI18n()
 const { isOnline } = useNetwork()
-const { isGuest } = useAuth()
 const route = useRoute()
 
 type Tab = 'upload' | 'youtube' | 'tts' | 'local'
-const defaultTab = isGuest.value ? 'local' : 'upload'
-const initTab = (['upload', 'youtube', 'tts', 'local'] as Tab[]).includes(route.query.tab as Tab)
-  ? (route.query.tab as Tab)
-  : defaultTab
+// Uploading to a server must always be an explicit choice.
+const defaultTab = 'local'
+const allowedTabs: Tab[] = Capacitor.isNativePlatform()
+  ? ['upload', 'tts', 'local']
+  : ['upload', 'youtube', 'tts', 'local']
+const initTab = allowedTabs.includes(route.query.tab as Tab) ? (route.query.tab as Tab) : defaultTab
 const activeTab = ref<Tab>(initTab)
 
 const tabDefs = [
@@ -26,7 +27,7 @@ const tabDefs = [
   { key: 'youtube' as const, label: t('upload.tabYouTube'), icon: IconPlay },
   { key: 'tts' as const, label: t('upload.tabTts'), icon: IconMicrophone },
   { key: 'local' as const, label: t('upload.tabLocal'), icon: IconSmartphone },
-]
+].filter((tab) => allowedTabs.includes(tab.key))
 </script>
 
 <template>

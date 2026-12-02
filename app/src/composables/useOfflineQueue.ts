@@ -5,6 +5,8 @@ interface QueuedRequest {
   method: string
   url: string
   body?: string
+  account?: string | null
+  id?: string
 }
 
 const STORAGE_KEY = STORAGE.OFFLINE_QUEUE
@@ -21,40 +23,76 @@ function saveQueue(queue: QueuedRequest[]) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(queue))
 }
 
+function accountId(): string | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(STORAGE.USER) || 'null')
+    if (value && typeof value === 'object' && 'user_id' in value && typeof value.user_id === 'string') {
+      return value.user_id
+    }
+  } catch {
+    /* No authenticated account. */
+  }
+  return null
+}
+
 let replayRegistered = false
+let replaying: Promise<void> | null = null
 
 export function useOfflineQueue() {
   function enqueue(method: string, url: string, body?: unknown) {
     const queue = loadQueue()
-    queue.push({ method, url, body: body ? JSON.stringify(body) : undefined })
-    saveQueue(queue)
+    const account = accountId()
+    const item = { method, url, body: body ? JSON.stringify(body) : undefined, account, id: crypto.randomUUID() }
+    // Playback is an absolute, timestamped position, not an append-only event.
+    if (method === 'PUT' && url.endsWith('/playback') && !replaying) {
+      saveQueue([...queue.filter((r) => r.method !== method || r.url !== url || r.account !== account), item])
+    } else {
+      queue.push(item)
+      saveQueue(queue)
+    }
   }
 
-  async function replay() {
-    if (!navigator.onLine) return
-    const queue = loadQueue()
-    if (!queue.length) return
-    saveQueue([]) // clear to avoid duplicates on re-entry
-
-    const failed: QueuedRequest[] = []
-    for (const req of queue) {
-      try {
-        const res = await fetch(req.url, {
-          method: req.method,
-          headers: req.body ? { 'Content-Type': 'application/json' } : undefined,
-          credentials: 'include',
-          body: req.body,
-        })
-        if (!res.ok && res.status !== 409) failed.push(req)
-      } catch {
-        failed.push(req)
+  function replay(): Promise<void> {
+    if (replaying) return replaying
+    if (!navigator.onLine) return Promise.resolve()
+    replaying = (async () => {
+      // Never clear unacknowledged requests before sending: a process kill would lose them.
+      const batch = loadQueue()
+      const account = accountId()
+      let kept = 0
+      for (const req of batch) {
+        if ((req.account ?? null) !== account || accountId() !== account) {
+          kept++
+          continue
+        }
+        let acknowledged = false
+        try {
+          const res = await fetch(req.url, {
+            method: req.method,
+            headers: {
+              ...(req.body ? { 'Content-Type': 'application/json' } : {}),
+              ...(req.account ? { 'X-Leerio-Account': req.account } : {}),
+            },
+            credentials: 'include',
+            body: req.body,
+          })
+          acknowledged = res.ok || res.status === 409
+        } catch {
+          /* Keep the request for the next reconnect. */
+        }
+        if (acknowledged) {
+          const current = loadQueue()
+          const index = req.id ? current.findIndex((r) => r.id === req.id) : kept
+          if (index >= 0) current.splice(index, 1)
+          saveQueue(current)
+        } else {
+          kept++
+        }
       }
-    }
-    // Merge failed items with any new items enqueued during replay
-    if (failed.length) {
-      const newItems = loadQueue()
-      saveQueue([...failed, ...newItems])
-    }
+    })().finally(() => {
+      replaying = null
+    })
+    return replaying
   }
 
   if (!replayRegistered) {

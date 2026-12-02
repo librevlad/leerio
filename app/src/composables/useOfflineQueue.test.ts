@@ -71,6 +71,37 @@ describe('useOfflineQueue', () => {
     expect(remaining).toHaveLength(0)
   })
 
+  it('keeps requests durable during replay and joins concurrent replay calls', async () => {
+    let complete: (value: Response) => void = () => {}
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise((resolve) => (complete = resolve)))
+    const q = useOfflineQueue()
+    q.enqueue('PUT', '/api/books/1/playback', { position: 10 })
+    const first = q.replay()
+    const second = q.replay()
+    expect(JSON.parse(localStorage.getItem('leerio_offline_queue') || '[]')).toHaveLength(1)
+    q.enqueue('PUT', '/api/books/2/playback', { position: 20 })
+    complete(new Response())
+    await Promise.all([first, second])
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(localStorage.getItem('leerio_offline_queue') || '[]')).toHaveLength(1)
+  })
+
+  it('does not replay a previous account’s changes into a new account', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response())
+    const q = useOfflineQueue()
+    localStorage.setItem('leerio_user', JSON.stringify({ user_id: 'old' }))
+    q.enqueue('PUT', '/api/books/1/playback', { position: 20 })
+    localStorage.setItem('leerio_user', JSON.stringify({ user_id: 'new' }))
+    await q.replay()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    localStorage.setItem('leerio_user', JSON.stringify({ user_id: 'old' }))
+    await q.replay()
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/books/1/playback',
+      expect.objectContaining({ headers: expect.objectContaining({ 'X-Leerio-Account': 'old' }) }),
+    )
+  })
+
   it('replay() is a no-op on empty queue', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const q = useOfflineQueue()

@@ -19,9 +19,7 @@ const tabs = computed(() => {
   if (showServerTabs.value) {
     base.push({ path: '/library', label: t('nav.catalog'), icon: IconLibrary })
   }
-  if (isLoggedIn.value || isNative) {
-    base.push({ path: '/my-library', label: t('nav.myLibrary'), icon: IconMusic })
-  }
+  base.push({ path: '/my-library', label: t('nav.myLibrary'), icon: IconMusic })
   base.push({ path: '/settings', label: t('nav.settings'), icon: IconSettings })
   return base
 })

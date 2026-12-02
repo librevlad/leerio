@@ -15,8 +15,11 @@ import { useLocale } from '../composables/useLocale'
 import { formatSize } from '../utils/format'
 import { useCountUp } from '../composables/useCountUp'
 import PaywallModal from '../components/shared/PaywallModal.vue'
-import { PLAYBACK_SPEEDS } from '../composables/usePlayer'
+import { PLAYBACK_SPEEDS, usePlayer } from '../composables/usePlayer'
+import { nativeAvailable, nativeEnabled } from '../utils/nativePlayback'
+import { bookRate, saveBookRate } from '../utils/listeningPreferences'
 import { usePro } from '../composables/usePro'
+import { saveBackup, restoreBackup } from '../utils/backup'
 import { version } from '../../package.json'
 
 const router = useRouter()
@@ -26,12 +29,38 @@ const dl = useDownloads()
 const { localBooks } = useLocalBooks()
 const { userBooks, loadUserBooks } = useUserBooks()
 const cache = useOfflineCache()
-const { user, isAdmin, logout } = useAuth()
+const { user, isAdmin, logout, deletionRequest } = useAuth()
+const deletionStep = ref<'idle' | 'code' | 'pending'>('idle')
+const deletionCode = ref('')
+const deletionBusy = ref(false)
+const deletionError = ref(false)
+async function requestDeletion(confirmCode = false) {
+  if (deletionBusy.value) return
+  deletionBusy.value = true
+  deletionError.value = false
+  try {
+    const pending = await deletionRequest(confirmCode ? 'confirm' : 'code', deletionCode.value)
+    deletionStep.value = pending ? 'pending' : 'code'
+    deletionCode.value = ''
+  } catch {
+    deletionError.value = true
+  } finally {
+    deletionBusy.value = false
+  }
+}
+onMounted(() => {
+  if (user.value)
+    void deletionRequest('status')
+      .then((pending) => {
+        if (pending) deletionStep.value = 'pending'
+      })
+      .catch(() => {})
+})
 const cacheBytes = ref(cache.cacheSize())
 const sessionStats = ref<SessionStats | null>(null)
 const statsLoading = ref(true)
 const yearlyGoal = ref(24)
-const playbackSpeed = ref(1.0)
+const playbackSpeed = ref(bookRate())
 const streak = ref({ current: 0, best: 0 })
 const goalSaving = ref(false)
 const totalBooks = ref<number | null>(null)
@@ -41,6 +70,77 @@ const showPaywall = ref(false)
 const pro = usePro()
 
 const speeds = PLAYBACK_SPEEDS
+const usageAnalytics = ref(localStorage.getItem(STORAGE.USAGE_ANALYTICS) === 'true')
+const onlineCovers = ref(localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true')
+function toggleAnalytics() {
+  usageAnalytics.value = !usageAnalytics.value
+  localStorage.setItem(STORAGE.USAGE_ANALYTICS, String(usageAnalytics.value))
+}
+function toggleCovers() {
+  onlineCovers.value = !onlineCovers.value
+  localStorage.setItem(STORAGE.ONLINE_COVERS, String(onlineCovers.value))
+}
+const smartRewind = ref(localStorage.getItem(STORAGE.SMART_REWIND) === 'true')
+function toggleSmartRewind() {
+  smartRewind.value = !smartRewind.value
+  localStorage.setItem(STORAGE.SMART_REWIND, String(smartRewind.value))
+}
+const nativeEngine = ref(nativeEnabled())
+const nativeEngineBusy = ref(false)
+const nativeEngineError = ref(false)
+async function toggleNativeEngine() {
+  nativeEngineBusy.value = true
+  nativeEngineError.value = false
+  try {
+    await usePlayer().configureNative(!nativeEngine.value)
+    nativeEngine.value = nativeEnabled()
+  } catch {
+    nativeEngineError.value = true
+    nativeEngine.value = nativeEnabled()
+  } finally {
+    nativeEngineBusy.value = false
+  }
+}
+const audioFocus = ref(localStorage.getItem(STORAGE.AUDIO_FOCUS) === 'true')
+function setAudioFocus() {
+  audioFocus.value = !audioFocus.value
+  localStorage.setItem(STORAGE.AUDIO_FOCUS, String(audioFocus.value))
+}
+const backupBusy = ref(false)
+const backupMessage = ref('')
+const backupInput = ref<HTMLInputElement | null>(null)
+
+async function exportBackup() {
+  if (backupBusy.value) return
+  backupBusy.value = true
+  backupMessage.value = ''
+  try {
+    if (await saveBackup()) backupMessage.value = t('settings.backupSaved')
+  } catch {
+    backupMessage.value = t('settings.backupFailed')
+  } finally {
+    backupBusy.value = false
+  }
+}
+
+async function importBackup(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || backupBusy.value) return
+  backupBusy.value = true
+  backupMessage.value = ''
+  try {
+    if (file.size > 16 * 1024 * 1024) throw new Error('Backup too large')
+    await restoreBackup(await file.text())
+    backupMessage.value = t('settings.backupRestored')
+    if (confirm(t('settings.backupReload'))) location.reload()
+  } catch {
+    backupMessage.value = t('settings.backupFailed')
+  } finally {
+    backupBusy.value = false
+  }
+}
 
 // Count-up animations for stats
 const totalHours = computed(() => (sessionStats.value ? sessionStats.value.total_hours : null))
@@ -59,7 +159,10 @@ onMounted(async () => {
   ])
   if (settings.status === 'fulfilled') {
     yearlyGoal.value = settings.value.yearly_goal
-    playbackSpeed.value = settings.value.playback_speed
+    if (!localStorage.getItem(STORAGE.PLAYBACK_RATE)) {
+      saveBookRate(undefined, settings.value.playback_speed)
+      playbackSpeed.value = bookRate()
+    }
   }
   if (streakData.status === 'fulfilled') {
     streak.value = streakData.value
@@ -83,7 +186,7 @@ async function saveGoal() {
 
 async function setSpeed(speed: number) {
   playbackSpeed.value = speed
-  localStorage.setItem(STORAGE.PLAYBACK_RATE, String(speed))
+  saveBookRate(undefined, speed)
   await api.updateUserSettings({ playback_speed: speed }).catch(() => {})
 }
 
@@ -237,6 +340,58 @@ async function handleLogout() {
           </div>
         </div>
 
+        <div>
+          <p class="settings-group-label">{{ t('settings.privacy') }}</p>
+          <div class="settings-group">
+            <button class="settings-row w-full" role="switch" :aria-checked="usageAnalytics" @click="toggleAnalytics">
+              <span class="settings-row-label">{{ t('settings.usageAnalytics') }}</span>
+              <span>{{ usageAnalytics ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.usageAnalyticsHint') }}</p>
+            <button class="settings-row w-full" role="switch" :aria-checked="onlineCovers" @click="toggleCovers">
+              <span class="settings-row-label">{{ t('settings.onlineCovers') }}</span>
+              <span>{{ onlineCovers ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.onlineCoversHint') }}</p>
+          </div>
+          <div v-if="user" class="settings-group">
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.deleteHint') }}</p>
+            <button
+              v-if="deletionStep === 'idle'"
+              class="settings-row w-full text-red-400"
+              :disabled="deletionBusy"
+              @click="requestDeletion()"
+            >
+              {{ t('settings.deleteRequest') }}
+            </button>
+            <div v-else-if="deletionStep === 'code'" class="px-3 py-2">
+              <label for="delete-code">{{ t('settings.deleteCode') }}</label>
+              <input
+                id="delete-code"
+                v-model="deletionCode"
+                inputmode="numeric"
+                maxlength="6"
+                autocomplete="one-time-code"
+              />
+              <button :disabled="deletionBusy || !/^[0-9]{6}$/.test(deletionCode)" @click="requestDeletion(true)">
+                {{ t('settings.deleteConfirm') }}
+              </button>
+            </div>
+            <p v-else class="px-3 py-2 text-[12px]" role="status">{{ t('settings.deletePending') }}</p>
+            <p v-if="deletionError" class="px-3 py-2 text-[12px] text-red-400" role="alert">
+              {{ t('settings.deleteError') }}
+            </p>
+          </div>
+          <p class="settings-group-label">{{ t('settings.smartRewind') }}</p>
+          <div class="settings-group">
+            <button class="settings-row w-full" role="switch" :aria-checked="smartRewind" @click="toggleSmartRewind">
+              <span class="settings-row-label">{{ t('settings.smartRewind') }}</span>
+              <span>{{ smartRewind ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.smartRewindHint') }}</p>
+          </div>
+        </div>
+
         <!-- Language -->
         <div>
           <p class="settings-group-label">{{ t('settings.language') }}</p>
@@ -290,6 +445,33 @@ async function handleLogout() {
 
       <!-- RIGHT column -->
       <div class="space-y-4">
+        <div v-if="nativeAvailable()">
+          <p class="settings-group-label">{{ t('settings.nativeEngine') }}</p>
+          <div class="settings-group">
+            <button
+              class="settings-row w-full"
+              role="switch"
+              :aria-checked="nativeEngine"
+              :disabled="nativeEngineBusy"
+              @click="toggleNativeEngine"
+            >
+              <span class="settings-row-label">{{ t('settings.nativeEngine') }}</span>
+              <span>{{ nativeEngine ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.nativeEngineHint') }}</p>
+            <p v-if="nativeEngineError" class="px-3 py-2 text-[12px] text-red-400">{{ t('common.error') }}</p>
+          </div>
+        </div>
+        <div v-if="dl.isNative.value && !nativeEngine">
+          <p class="settings-group-label">{{ t('settings.audioFocus') }}</p>
+          <div class="settings-group">
+            <button class="settings-row w-full" role="switch" :aria-checked="audioFocus" @click="setAudioFocus">
+              <span class="settings-row-label">{{ t('settings.audioFocus') }}</span>
+              <span>{{ audioFocus ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.audioFocusHint') }}</p>
+          </div>
+        </div>
         <!-- Data -->
         <div>
           <p class="settings-group-label">{{ t('settings.storage') }}</p>
@@ -311,6 +493,28 @@ async function handleLogout() {
               <span class="settings-row-label">{{ t('settings.storageLocal') }}</span>
               <span class="text-[12px] text-(--t3)">{{ localBooks.length }}</span>
             </div>
+          </div>
+        </div>
+
+        <!-- Portable metadata backup, without audio or account secrets -->
+        <div>
+          <p class="settings-group-label">{{ t('settings.backup') }}</p>
+          <div class="settings-group">
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.backupHint') }}</p>
+            <button class="settings-row w-full" :disabled="backupBusy" @click="exportBackup">
+              {{ t('settings.backupExport') }}
+            </button>
+            <button class="settings-row w-full" :disabled="backupBusy" @click="backupInput?.click()">
+              {{ t('settings.backupImport') }}
+            </button>
+            <input
+              ref="backupInput"
+              type="file"
+              accept=".json,application/json"
+              class="hidden"
+              @change="importBackup"
+            />
+            <p v-if="backupMessage" role="status" class="px-3 py-2 text-[12px] text-(--t2)">{{ backupMessage }}</p>
           </div>
         </div>
 

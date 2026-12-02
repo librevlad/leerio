@@ -98,7 +98,7 @@ async function addBookmark() {
       ts: new Date().toISOString(),
     }
     await local.addBookmark(currentBook.value.id, bm)
-    if (isLoggedIn.value) {
+    if (isLoggedIn.value && !/^(fs|lb):/.test(currentBook.value.id)) {
       await api
         .addBookmark(currentBook.value.id, currentTrackIndex.value, currentTime.value, bookmarkNote.value)
         .catch(() => {})
@@ -116,7 +116,7 @@ async function removeBookmark(bookmarkId: number) {
   if (!currentBook.value) return
   try {
     await local.removeBookmark(currentBook.value.id, bookmarkId)
-    if (isLoggedIn.value && bookmarkId) {
+    if (isLoggedIn.value && bookmarkId && !/^(fs|lb):/.test(currentBook.value.id)) {
       await api.removeBookmark(bookmarkId).catch(() => {})
     }
     toast.success(t('player.bookmarkDeleted'))

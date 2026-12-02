@@ -192,6 +192,8 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
 
     @PluginMethod
     public void stopPreview(PluginCall call) {
+        // A preview still waiting for the engine must not start talking after the screen is gone
+        pendingPreview = null;
         if (previewTts != null && previewReady) previewTts.stop();
         call.resolve();
     }
@@ -236,7 +238,7 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
         }
         JSArray chapters = call.getArray("chapters");
         String dir = call.getString("dir", "");
-        if (chapters == null || chapters.length() == 0 || dir.isEmpty()) {
+        if (chapters == null || chapters.length() == 0 || !safeJob(dir, chapters)) {
             call.reject("bad_request", "bad_request");
             return;
         }
@@ -245,6 +247,29 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
         if (Build.VERSION.SDK_INT < 29 && getPermissionState("storage") != PermissionState.GRANTED) need.add("storage");
         if (need.isEmpty()) startJob(call);
         else requestPermissionForAliases(need.toArray(new String[0]), call, "startAfterPermissions");
+    }
+
+    private static boolean safeJob(String dir, JSArray chapters) {
+        if (!dir.startsWith("Audiobooks/") || dir.length() > 240) return false;
+        String folder = dir.substring("Audiobooks/".length());
+        if (!safeName(folder)) return false;
+        java.util.HashSet<String> names = new java.util.HashSet<>();
+        try {
+            for (int i = 0; i < chapters.length(); i++) {
+                JSONObject chapter = chapters.getJSONObject(i);
+                String file = chapter.getString("file");
+                if (!safeName(file) || !file.endsWith(".m4a") || !names.add(file)) return false;
+                if (chapter.getString("text").isEmpty()) return false;
+            }
+        } catch (JSONException e) {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean safeName(String name) {
+        return !name.isEmpty() && !name.equals(".") && !name.equals("..")
+            && !name.contains("/") && !name.contains("\\") && name.indexOf(0) == -1;
     }
 
     @PermissionCallback
@@ -258,6 +283,10 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
     }
 
     private void startJob(PluginCall call) {
+        if (NarrationService.isActive()) {
+            call.reject("busy", "busy");
+            return;
+        }
         Context ctx = getContext();
         shutdownPreview();
         try {
@@ -271,6 +300,7 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
             job.put("voice", call.getString("voice", ""));
             job.put("lang", call.getString("lang", ""));
             job.put("chapters", call.getArray("chapters"));
+            job.put("labels", call.getObject("labels", new JSObject()));
             NarrationService.writeText(NarrationService.jobFile(ctx), job.toString());
 
             JSObject status = new JSObject();
@@ -282,6 +312,7 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
             status.put("current", 0);
             status.put("progress", 0);
             status.put("files", new JSArray());
+            status.put("resumeAvailable", true);
             NarrationService.saveStatus(ctx, status);
 
             Intent intent = new Intent(ctx, NarrationService.class);
@@ -293,6 +324,33 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
             JSObject ret = new JSObject();
             ret.put("dir", dir);
             call.resolve(ret);
+        } catch (Exception e) {
+            NarrationService.markActive(false);
+            call.reject("failed", "failed", e);
+        }
+    }
+
+    @PluginMethod
+    public void resume(PluginCall call) {
+        if (NarrationService.isActive()) {
+            call.reject("busy", "busy");
+            return;
+        }
+        Context ctx = getContext();
+        try {
+            JSONObject job = new JSONObject(NarrationService.readText(NarrationService.jobFile(ctx)));
+            JSONObject status = NarrationService.readStatus(ctx);
+            if (!"error".equals(status.optString("state")) || !job.getString("dir").equals(status.optString("dir"))) {
+                call.reject("failed", "failed");
+                return;
+            }
+            Intent intent = new Intent(ctx, NarrationService.class);
+            intent.putExtra(NarrationService.EXTRA_TITLE, job.optString("title"));
+            JSONObject labels = job.optJSONObject("labels");
+            intent.putExtra(NarrationService.EXTRA_LABELS, labels == null ? "{}" : labels.toString());
+            NarrationService.markActive(true);
+            ContextCompat.startForegroundService(ctx, intent);
+            call.resolve();
         } catch (Exception e) {
             NarrationService.markActive(false);
             call.reject("failed", "failed", e);
@@ -315,6 +373,8 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
                 status.put("error", "interrupted");
                 NarrationService.saveStatus(getContext(), status);
             }
+            status.put("resumeAvailable", !"done".equals(status.optString("state"))
+                && NarrationService.jobFile(getContext()).isFile());
             call.resolve(JSObject.fromJSONObject(status));
         } catch (JSONException e) {
             call.reject("failed", e);
