@@ -235,7 +235,12 @@ async function startListening() {
     return router.push('/login')
   }
   player.loadBook(book.value)
-  if (isLoggedIn.value && !isFsBook.value && !isLbBook.value && (!book.value.book_status || book.value.book_status === 'want_to_read')) {
+  if (
+    isLoggedIn.value &&
+    !isFsBook.value &&
+    !isLbBook.value &&
+    (!book.value.book_status || book.value.book_status === 'want_to_read')
+  ) {
     try {
       local.setBookStatus(book.value.id, 'reading').catch(() => {})
       await api.setBookStatus(book.value.id, 'reading')

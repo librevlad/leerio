@@ -86,7 +86,11 @@ const totalElapsed = computed(() => {
   return elapsed + currentTime.value
 })
 
-const overallProgress = computed(() => (totalDuration.value > 0 ? (totalElapsed.value / totalDuration.value) * 100 : 0))
+const overallProgress = computed(() =>
+  totalDuration.value > 0 && tracks.value.every((track) => track.duration > 0)
+    ? Math.min(100, Math.max(0, (totalElapsed.value / totalDuration.value) * 100))
+    : 0,
+)
 
 const playerState = computed<'idle' | 'loading' | 'playing' | 'paused' | 'error'>(() => {
   if (audioError.value) return 'error'
@@ -116,6 +120,12 @@ function ensureAudio(): HTMLAudioElement {
 
     audio.addEventListener('loadedmetadata', () => {
       duration.value = audio!.duration
+      const book = currentBook.value
+      const track = currentTrack.value
+      if (book?.id.startsWith('fs:') && track && Number.isFinite(duration.value) && duration.value > 0) {
+        track.duration = duration.value
+        useFileScanner().recordDuration(book.id, currentTrackIndex.value, track.path, duration.value)
+      }
       isLoading.value = false
       updatePositionState()
     })

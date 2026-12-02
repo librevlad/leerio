@@ -81,6 +81,15 @@ describe('free plan limits', () => {
     expect(usePro().limited.value).toBe(true)
   })
 
+  it('does not trust an expired offline entitlement indefinitely', async () => {
+    localStorage.setItem(
+      'leerio_pro',
+      JSON.stringify({ active: true, offers: [monthly], confirmedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 }),
+    )
+    const { usePro } = await load()
+    expect(usePro().isPro.value).toBe(false)
+  })
+
   it('are off for Pro, from the cache, before Play answers', async () => {
     localStorage.setItem('leerio_pro', JSON.stringify({ active: true, offers: [monthly] }))
     const { usePro } = await load()

@@ -80,6 +80,8 @@ export function useFileScanner() {
     scanProgress.value = ''
 
     const found: FsBookMeta[] = []
+    const knownPaths = new Map(Object.values(fsBooks.value).map((book) => [book.folderPath, book]))
+    let updated = false
     const incompleteCloud = new Set<string>()
     try {
       const pending: { folder: string }[] = JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]')
@@ -105,7 +107,7 @@ export function useFileScanner() {
             if (incompleteCloud.has(bookPath)) continue
             const standalone = entry.type !== 'directory'
             if (standalone && (dir !== 'Audiobooks' || !/\.m4b$/i.test(entry.name))) continue
-            if (Object.values(fsBooks.value).some((b) => b.folderPath === bookPath)) continue
+            const existing = knownPaths.get(bookPath)
 
             const { tracks, sizeBytes } = standalone
               ? {
@@ -113,6 +115,18 @@ export function useFileScanner() {
                   sizeBytes: entry.size || 0,
                 }
               : await scanFolder(bookPath)
+
+            if (existing) {
+              // Never silently shift chapter indices: only a verified append can change an existing list.
+              const prefix = existing.tracks.every((track, i) => track.path === tracks[i]?.path)
+              if (prefix && tracks.length > existing.tracks.length) {
+                existing.tracks = [...existing.tracks, ...tracks.slice(existing.tracks.length)]
+                existing.sizeBytes = sizeBytes
+                existing.edition = undefined
+                updated = true
+              }
+              continue
+            }
 
             if (tracks.length > 0) {
               const legacy = `fs:${entry.name}`
@@ -143,6 +157,7 @@ export function useFileScanner() {
         }
       }
 
+      if (updated) persist()
       return found
     } finally {
       scanning.value = false
@@ -155,7 +170,7 @@ export function useFileScanner() {
   }
 
   async function validateFsBooks(): Promise<void> {
-    if (!isNative || !(await requestPermissions())) return
+    if (!isNative) return
     const toRemove: string[] = []
     for (const [id, book] of Object.entries(fsBooks.value)) {
       if ((await folderState(book.folderPath)) === 'missing') toRemove.push(id)
@@ -242,6 +257,17 @@ export function useFileScanner() {
     persist()
   }
 
+  function recordDuration(id: string, index: number, path: string, seconds: number) {
+    const track = fsBooks.value[id]?.tracks[index]
+    if (!track || track.path !== path || !Number.isFinite(seconds) || seconds <= 0 || track.duration === seconds) return
+    track.duration = seconds
+    try {
+      persist()
+    } catch {
+      /* The measured duration still holds for this session. */
+    }
+  }
+
   function markSynced(id: string) {
     if (fsBooks.value[id]) {
       fsBooks.value[id]!.synced = true
@@ -284,6 +310,7 @@ export function useFileScanner() {
     removeFsBook,
     markSynced,
     setEdition,
+    recordDuration,
     getFsBook,
     fetchMissingCovers,
     cleanTitle,
@@ -306,8 +333,16 @@ async function folderState(path: string): Promise<'present' | 'missing' | 'unkno
     return 'present'
   } catch (error) {
     const code = (error as { code?: string })?.code
-    // Capacitor Filesystem's documented not-found error. A permission or I/O failure is not deletion.
-    return code === 'OS-PLUG-FILE-0008' ? 'missing' : 'unknown'
+    if (code === 'ENOENT' || (error instanceof Error && error.message === 'ENOENT')) return 'missing'
+    // Do not guess from plugin error text: confirm absence via a successful parent listing.
+    const slash = path.lastIndexOf('/')
+    if (slash <= 0) return 'unknown'
+    try {
+      const parent = await Filesystem.readdir({ path: path.slice(0, slash), directory: Directory.ExternalStorage })
+      return parent.files.some((entry) => entry.name === path.slice(slash + 1)) ? 'unknown' : 'missing'
+    } catch {
+      return 'unknown'
+    }
   }
 }
 

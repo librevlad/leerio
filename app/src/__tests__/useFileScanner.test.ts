@@ -81,6 +81,22 @@ describe('useFileScanner', () => {
     expect(book?.tracks.map((t) => t.filename)).toEqual(['Глава 1 - где мы гmp3', 'Глава 2.mp3'])
   })
 
+  it('discovers standalone M4B files and keeps equal folder names distinct', async () => {
+    native.isNative = true
+    mockTree({
+      Audiobooks: [
+        { name: 'Single.m4b', type: 'file', size: 200 },
+        { name: 'Same', type: 'directory' },
+      ],
+      'Audiobooks/Same': [{ name: '01.mp3', type: 'file', size: 100 }],
+      Download: [{ name: 'Same', type: 'directory' }],
+      'Download/Same': [{ name: '01.mp3', type: 'file', size: 120 }],
+    })
+    const books = await useFileScanner().scan()
+    expect(new Set(books.map((book) => book.id)).size).toBe(3)
+    expect(books.find((book) => book.title === 'Single')?.tracks[0]?.path).toBe('Audiobooks/Single.m4b')
+  })
+
   it('native scan: returns nothing when audio permission is denied', async () => {
     native.isNative = true
     native.audioGranted = false
@@ -213,8 +229,9 @@ describe('useFileScanner', () => {
       synced: false,
       addedAt: '',
     })
-    addFsBooks([book('here'), book('gone')])
+    addFsBooks([book('here'), book('gone'), book('inaccessible')])
     vi.mocked(Filesystem.stat).mockImplementation((async ({ path }: { path: string }) => {
+      if (path === 'Audiobooks/inaccessible') throw new Error('Permission denied')
       if (path !== 'Audiobooks/here') throw new Error('ENOENT')
       return {}
     }) as unknown as typeof Filesystem.stat)
@@ -222,6 +239,8 @@ describe('useFileScanner', () => {
     expect(await checkFsBook('fs:here')).toBe(true)
     expect(await checkFsBook('fs:gone')).toBe(false)
     expect(await checkFsBook('fs:unknown')).toBe(false)
+    expect(await checkFsBook('fs:inaccessible')).toBe(false)
+    expect(fsBooks.value['fs:inaccessible']).toBeDefined()
     expect(Object.keys(fsBooks.value)).toContain('fs:here')
     expect(fsBooks.value['fs:gone']).toBeUndefined()
     expect(JSON.parse(localStorage.getItem('leerio_fs_books') || '{}')['fs:gone']).toBeUndefined()

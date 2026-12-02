@@ -15,13 +15,7 @@ export function listeningMarkdown(value: ListeningNote): string {
   const time = [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60]
     .map((n) => String(n).padStart(2, '0'))
     .join(':')
-  return [
-    `**${value.title}**`,
-    value.author,
-    `${value.chapter} · ${time}`,
-    value.note?.trim(),
-    '— Leerio',
-  ]
+  return [`**${value.title}**`, value.author, `${value.chapter} · ${time}`, value.note?.trim(), '— Leerio']
     .filter(Boolean)
     .join('\n')
 }

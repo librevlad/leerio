@@ -227,15 +227,19 @@ const bookmarkPop = ref(false)
 const local = useLocalData()
 const { isLoggedIn } = useAuth()
 
-async function shareBookmark() {
+async function shareBookmark(bm?: Bookmark) {
   const book = currentBook.value
   if (!book) return
   try {
     await shareListening({
       title: book.title,
       author: book.author,
-      chapter: trackDisplayName(tracks.value[currentTrackIndex.value]?.filename ?? '', currentTrackIndex.value),
-      seconds: currentTime.value,
+      chapter: trackDisplayName(
+        tracks.value[bm?.track ?? currentTrackIndex.value]?.filename ?? '',
+        bm?.track ?? currentTrackIndex.value,
+      ),
+      seconds: bm?.time ?? currentTime.value,
+      note: bm?.note,
     })
   } catch {
     toast.error(t('player.bookmarkError'))
@@ -573,7 +577,7 @@ function closeOverlays() {
               style="background: rgba(255, 255, 255, 0.04)"
               :aria-label="t('player.sharePosition')"
               :title="t('player.sharePosition')"
-              @click="shareBookmark"
+              @click="shareBookmark()"
             >
               ↗
             </button>
@@ -757,6 +761,13 @@ function closeOverlays() {
                   </p>
                   <p v-if="bm.note" class="mt-0.5 truncate text-[11px] text-(--t3)">{{ bm.note }}</p>
                 </div>
+                <button
+                  class="shrink-0 rounded-md border-0 bg-transparent p-2 text-(--t3)"
+                  :aria-label="t('player.sharePosition')"
+                  @click.stop="shareBookmark(bm)"
+                >
+                  ↗
+                </button>
                 <button
                   class="shrink-0 rounded-md border-0 bg-transparent p-1 text-(--t3) opacity-0 transition-opacity group-hover:opacity-100 hover:text-red-400"
                   style="opacity: 0.4"

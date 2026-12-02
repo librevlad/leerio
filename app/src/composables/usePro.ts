@@ -90,17 +90,26 @@ export function proPlans(offers: ProOffer[]): ProPlan[] {
 
 // ── State ──────────────────────────────────────────────────────────────
 
-function readCache(): { active: boolean; offers: ProOffer[] } {
+const OFFLINE_GRACE_MS = 30 * 24 * 60 * 60 * 1000
+
+function readCache(): { active: boolean; offers: ProOffer[]; confirmedAt: number } {
   try {
     const c = JSON.parse(localStorage.getItem(STORAGE.PRO) || '{}')
-    return { active: c.active === true, offers: Array.isArray(c.offers) ? c.offers : [] }
+    const confirmedAt = Number.isFinite(c.confirmedAt) ? c.confirmedAt : Date.now()
+    const age = Date.now() - confirmedAt
+    return {
+      active: c.active === true && age >= 0 && age <= OFFLINE_GRACE_MS,
+      offers: Array.isArray(c.offers) ? c.offers : [],
+      confirmedAt,
+    }
   } catch {
-    return { active: false, offers: [] }
+    return { active: false, offers: [], confirmedAt: 0 }
   }
 }
 
 const cached = readCache()
 const isPro = ref(cached.active)
+let confirmedAt = cached.confirmedAt
 const offers = ref<ProOffer[]>(cached.offers)
 const busy = ref(false)
 
@@ -112,7 +121,7 @@ const plans = computed(() => proPlans(offers.value))
 
 function save() {
   try {
-    localStorage.setItem(STORAGE.PRO, JSON.stringify({ active: isPro.value, offers: offers.value }))
+    localStorage.setItem(STORAGE.PRO, JSON.stringify({ active: isPro.value, offers: offers.value, confirmedAt }))
   } catch {
     // Storage full or blocked: the answer still holds for this session
   }
@@ -124,6 +133,7 @@ let refreshOp = 0
 function grant() {
   refreshOp++
   isPro.value = true
+  confirmedAt = Date.now()
   save()
 }
 
@@ -151,7 +161,12 @@ async function refresh(): Promise<boolean> {
   ])
   const answered = ent?.available === true
   if (op !== refreshOp) return answered
-  if (answered) isPro.value = ent.active === true
+  if (answered) {
+    isPro.value = ent.active === true
+    confirmedAt = Date.now()
+  } else if (Date.now() - confirmedAt > OFFLINE_GRACE_MS || Date.now() < confirmedAt) {
+    isPro.value = false
+  }
   if (off?.available) offers.value = off.offers ?? []
   save()
   return answered
