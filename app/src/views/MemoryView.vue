@@ -75,7 +75,7 @@ async function share(entry: MemoryEntry) {
       title: entry.title || t('memory.unknownBook'),
       author: entry.author,
       chapter: entry.track === undefined ? '' : t('memory.chapter', { n: entry.track + 1 }),
-      seconds: entry.seconds ?? 0,
+      seconds: entry.seconds,
       note: entry.text,
     })
   } catch {

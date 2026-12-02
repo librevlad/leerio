@@ -27,3 +27,9 @@ describe('independent listening note export', () => {
     expect(share).toHaveBeenCalledWith({ text: listeningMarkdown(note) })
   })
 })
+
+it('does not invent a timestamp for a text-only memory', () => {
+  expect(listeningMarkdown({ title: 'Book', author: '', chapter: '', note: 'A thought' })).toBe(
+    '**Book**\nA thought\n— Leerio',
+  )
+})

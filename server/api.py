@@ -523,7 +523,17 @@ async def telemetry(request: Request):
     """Fire-and-forget telemetry. Logs events for analytics."""
     try:
         data = await request.json()
-        logger.info("telemetry: %s %s", data.get("event", "?"), {k: v for k, v in data.items() if k != "event"})
+        events = {
+            "onboarding_started", "onboarding_completed", "resume_clicked", "upload_started",
+            "upload_completed", "upload_failed", "paywall_shown", "upgrade_clicked", "book_played",
+            "scan_completed", "scan_books_added", "player_play", "player_pause", "player_error",
+            "player_load_book", "time_to_first_audio", "session_active",
+        }
+        fields = {"duration", "seconds", "files", "count", "books", "total", "added", "scan", "success"}
+        event = data.get("event")
+        if isinstance(event, str) and event in events:
+            counters = {k: v for k, v in data.items() if k in fields and type(v) in (int, float, bool) and abs(v) <= 1e9}
+            logger.info("telemetry: %s %s", event, counters)
     except Exception:
         pass
     return {"ok": True}

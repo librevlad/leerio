@@ -117,6 +117,8 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const { checkAuth, isLoggedIn } = useAuth()
 
+  if (to.name === 'youtube-import' && Capacitor.isNativePlatform()) return { name: 'upload', query: { tab: 'local' } }
+
   // Check auth in background for all routes — never block navigation
   checkAuth()
 

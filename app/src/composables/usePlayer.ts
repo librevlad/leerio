@@ -368,7 +368,7 @@ function savePosition() {
   // Keep independent, bounded-latency saves per book and account.
   const account = auth.user?.value?.user_id
   const key = JSON.stringify([account, remoteId])
-  const filename = currentTrack.value.filename
+  const filename = bookId.startsWith('fs:') ? '' : currentTrack.value.filename
   const send = () => {
     if (!auth.isLoggedIn.value || auth.user?.value?.user_id !== account) return
     api.setPlaybackPosition(remoteId, trackIdx, pos, filename, snapshot.updated).catch(() => {})

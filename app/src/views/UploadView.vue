@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Capacitor } from '@capacitor/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useNetwork } from '@/composables/useNetwork'
@@ -15,7 +16,8 @@ const route = useRoute()
 type Tab = 'upload' | 'youtube' | 'tts' | 'local'
 // Uploading to a server must always be an explicit choice.
 const defaultTab = 'local'
-const initTab = (['upload', 'youtube', 'tts', 'local'] as Tab[]).includes(route.query.tab as Tab)
+const allowedTabs: Tab[] = Capacitor.isNativePlatform() ? ['upload', 'tts', 'local'] : ['upload', 'youtube', 'tts', 'local']
+const initTab = allowedTabs.includes(route.query.tab as Tab)
   ? (route.query.tab as Tab)
   : defaultTab
 const activeTab = ref<Tab>(initTab)
@@ -25,7 +27,7 @@ const tabDefs = [
   { key: 'youtube' as const, label: t('upload.tabYouTube'), icon: IconPlay },
   { key: 'tts' as const, label: t('upload.tabTts'), icon: IconMicrophone },
   { key: 'local' as const, label: t('upload.tabLocal'), icon: IconSmartphone },
-]
+].filter((tab) => allowedTabs.includes(tab.key))
 </script>
 
 <template>
