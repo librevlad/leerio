@@ -327,3 +327,24 @@ describe('del() — offline', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 })
+
+
+describe('playback writes on unstable links', () => {
+  it('keeps a timestamped position when fetch fails despite online status', async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    const updated = '2026-12-02T10:00:00Z'
+    await expect(api.setPlaybackPosition('7', 2, 18, '03.mp3', updated)).resolves.toEqual({ ok: true })
+    expect(mockQueue.enqueue).toHaveBeenCalledWith('PUT', '/api/books/7/playback', {
+      track_index: 2,
+      position: 18,
+      filename: '03.mp3',
+      updated,
+    })
+  })
+
+  it('does not enqueue authorization failures', async () => {
+    globalThis.fetch = mockFetch401()
+    await expect(api.setPlaybackPosition('7', 2, 18)).rejects.toThrow('Not authenticated')
+    expect(mockQueue.enqueue).not.toHaveBeenCalled()
+  })
+})

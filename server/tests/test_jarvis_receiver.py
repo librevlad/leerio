@@ -1,7 +1,6 @@
 import hashlib
 
 import pytest
-
 from scripts.jarvis_inbox_sync import store_note
 
 
