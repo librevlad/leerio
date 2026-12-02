@@ -42,6 +42,11 @@ const showPaywall = ref(false)
 const pro = usePro()
 
 const speeds = PLAYBACK_SPEEDS
+const audioFocus = ref(localStorage.getItem(STORAGE.AUDIO_FOCUS) === 'true')
+function setAudioFocus() {
+  audioFocus.value = !audioFocus.value
+  localStorage.setItem(STORAGE.AUDIO_FOCUS, String(audioFocus.value))
+}
 const backupBusy = ref(false)
 const backupMessage = ref('')
 const backupInput = ref<HTMLInputElement | null>(null)
@@ -326,6 +331,16 @@ async function handleLogout() {
 
       <!-- RIGHT column -->
       <div class="space-y-4">
+        <div v-if="dl.isNative.value">
+          <p class="settings-group-label">{{ t('settings.audioFocus') }}</p>
+          <div class="settings-group">
+            <button class="settings-row w-full" role="switch" :aria-checked="audioFocus" @click="setAudioFocus">
+              <span class="settings-row-label">{{ t('settings.audioFocus') }}</span>
+              <span>{{ audioFocus ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.audioFocusHint') }}</p>
+          </div>
+        </div>
         <!-- Data -->
         <div>
           <p class="settings-group-label">{{ t('settings.storage') }}</p>

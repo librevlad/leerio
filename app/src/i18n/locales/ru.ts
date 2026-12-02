@@ -339,6 +339,10 @@ export default {
     streakBest: 'лучшая серия',
     playback: 'Воспроизведение',
     defaultSpeed: 'Скорость по умолчанию',
+    audioFocus: 'Аудиофокус (эксперимент)',
+    audioFocusHint:
+      'Пауза на время подсказок навигатора и продолжение той же сессии. Вступает в силу при следующем запуске аудио.',
+    audioFocusOn: 'Вкл',
     yearlyGoal: 'Годовая цель (книг)',
     storage: 'Хранилище',
     storageDownloaded: 'Скачанные',

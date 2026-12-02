@@ -12,7 +12,8 @@ import { useTracking } from './useTelemetry'
 import type { Book, Track, PlaybackPosition } from '../types'
 import { STORAGE } from '../constants/storage'
 import { Filesystem, Directory } from '@capacitor/filesystem'
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+import { PlaybackIntent, type AudioInterruption } from '../utils/playbackIntent'
 import { MediaSession as NativeMediaSession } from '@jofr/capacitor-media-session'
 
 // Cached i18n instance (dynamic import avoids a circular dependency in tests).
@@ -72,6 +73,76 @@ let loadOpId = 0
 let playOpId = 0
 let preloadInProgress = false
 
+const focus = registerPlugin<{
+  request(options: { token: number }): Promise<{ granted: boolean }>
+  release(): Promise<void>
+  addListener(
+    event: 'interruption',
+    cb: (data: { token: number; kind: AudioInterruption }) => void,
+  ): Promise<PluginListenerHandle>
+}>('LeerioAudioFocus')
+const playbackIntent = new PlaybackIntent()
+let focusListener: Promise<PluginListenerHandle | undefined> | undefined
+let startPending: { token: number; promise: Promise<void> } | undefined
+
+function focusEnabled(): boolean {
+  return (
+    Capacitor.isNativePlatform() &&
+    Capacitor.isPluginAvailable?.('LeerioAudioFocus') === true &&
+    localStorage.getItem(STORAGE.AUDIO_FOCUS) === 'true'
+  )
+}
+
+function watchInterruptions() {
+  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable?.('LeerioAudioFocus') || focusListener) return
+  focusListener = focus
+    .addListener('interruption', ({ token, kind }) => {
+      if (kind === 'noisy') {
+        pause()
+        return
+      }
+      const action = playbackIntent.event(token, kind)
+      if (action === 'pause' || action === 'stop') {
+        audio?.pause()
+        savePosition()
+      }
+      if (action === 'stop') void focus.release().catch(() => {})
+      if (action === 'resume' && audio?.src && audio.paused) {
+        void audio.play().catch(() => {
+          stopPlaybackIntent()
+        })
+      }
+    })
+    .catch(() => undefined)
+}
+
+function stopPlaybackIntent() {
+  playbackIntent.stop()
+  if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable?.('LeerioAudioFocus')) {
+    void focus.release().catch(() => {})
+  }
+}
+
+/** Web autoplay remains synchronous; Android focus is an opt-in until physical acceptance. */
+function playWithFocus(a: HTMLAudioElement, token: number): Promise<void> {
+  if (!playbackIntent.allows(token)) return Promise.resolve()
+  if (!focusEnabled()) return a.play()
+  if (startPending?.token === token) return startPending.promise
+  watchInterruptions()
+  const promise = (async () => {
+    await focusListener
+    if (!playbackIntent.allows(token)) return
+    const result = await focus.request({ token })
+    if (!playbackIntent.allows(token)) return
+    if (!result.granted) throw new Error('Audio focus unavailable')
+    await a.play()
+  })().finally(() => {
+    if (startPending?.token === token) startPending = undefined
+  })
+  startPending = { token, promise }
+  return promise
+}
+
 // ── Computed ────────────────────────────────────────────────────────────────
 
 const currentTrack = computed(() => tracks.value[currentTrackIndex.value] ?? null)
@@ -105,6 +176,7 @@ const playerState = computed<'idle' | 'loading' | 'playing' | 'paused' | 'error'
 function ensureAudio(): HTMLAudioElement {
   if (!audio) {
     audio = new Audio()
+    watchInterruptions()
     audio.volume = volume.value
     audio.playbackRate = playbackRate.value
 
@@ -133,6 +205,7 @@ function ensureAudio(): HTMLAudioElement {
     audio.addEventListener('ended', () => {
       if (sleepAtTrackEnd) {
         sleepAtTrackEnd = false
+        stopPlaybackIntent()
         isPlaying.value = false
         sleepTimer.value = null
         return
@@ -207,7 +280,7 @@ function ensureAudio(): HTMLAudioElement {
           .then((devices) => {
             const currentOutputs = devices.filter((d) => d.kind === 'audiooutput').map((d) => d.deviceId)
             if (previousDevices.length > currentOutputs.length && audio && !audio.paused && currentBook.value) {
-              audio.pause()
+              pause()
             }
             previousDevices = currentOutputs
           })
@@ -533,24 +606,26 @@ function restorePosition(bookId: string, startTrackIndex?: number): { trackIndex
  * The seek must happen even without autoplay (resume after app restart): otherwise the
  * player sits at 0:00 and the next savePosition() overwrites the real position with 0.
  */
-function startAt(a: HTMLAudioElement, seekPos: number, autoplay: boolean, opId: number) {
+function startAt(a: HTMLAudioElement, seekPos: number, autoplay: boolean, opId: number, token: number) {
   if (seekPos > 0) {
     const onLoaded = () => {
       a.removeEventListener('loadedmetadata', onLoaded)
       if (loadOpId !== opId) return // stale — don't seek or play
       a.currentTime = seekPos
       currentTime.value = seekPos
-      if (autoplay) a.play().catch((e) => console.warn('Auto-play blocked:', e))
+      if (autoplay) playWithFocus(a, token).catch((e) => console.warn('Auto-play blocked:', e))
     }
     a.addEventListener('loadedmetadata', onLoaded)
   } else if (autoplay) {
-    a.play().catch((e) => console.warn('Auto-play blocked:', e))
+    playWithFocus(a, token).catch((e) => console.warn('Auto-play blocked:', e))
   }
 }
 
 async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
   trackEvent('player_load_book', { bookId: book.id })
   const opId = ++loadOpId
+  stopPlaybackIntent()
+  const token = autoplay ? playbackIntent.start() : playbackIntent.token
   playOpId++ // Cancel any in-flight playTrack
   nextTrackUrl = null
   nextTrackIndex = null
@@ -639,7 +714,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
       if (loadOpId !== opId) return
       a.src = fsUrl || ''
       a.load()
-      startAt(a, seekPos, autoplay, opId)
+      startAt(a, seekPos, autoplay, opId, token)
 
       updateMediaSession()
       preloadNextTrack()
@@ -671,7 +746,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
       if (loadOpId !== opId) return
       a.src = localUrl || ''
       a.load()
-      startAt(a, seekPos, autoplay, opId)
+      startAt(a, seekPos, autoplay, opId, token)
 
       await loadCoverBlobUrl(book)
       if (loadOpId !== opId) return
@@ -748,7 +823,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
     if (loadOpId !== opId) return
     a.src = src
     a.load()
-    startAt(a, seekPos, autoplay, opId)
+    startAt(a, seekPos, autoplay, opId, token)
 
     await loadCoverBlobUrl(book)
     if (loadOpId !== opId) return
@@ -766,6 +841,8 @@ async function playTrack(index: number, seekTo?: number) {
   if (!currentBook.value || index < 0 || index >= tracks.value.length) return
 
   const opId = ++playOpId
+  stopPlaybackIntent()
+  const token = playbackIntent.start()
 
   savePosition()
 
@@ -799,14 +876,14 @@ async function playTrack(index: number, seekTo?: number) {
       if (playOpId !== opId) return // stale — don't seek or play
       a.currentTime = seekTo
       currentTime.value = seekTo
-      a.play().catch((e) => {
+      playWithFocus(a, token).catch((e) => {
         if (e instanceof DOMException && e.name === 'AbortError') return
         if (playOpId === opId) toast.error(t('player.playbackError'))
       })
     }
     a.addEventListener('loadedmetadata', onLoaded)
   } else {
-    a.play().catch((e) => {
+    playWithFocus(a, token).catch((e) => {
       if (e instanceof DOMException && e.name === 'AbortError') return
       if (playOpId === opId) toast.error(t('player.playbackError'))
     })
@@ -821,23 +898,26 @@ function play() {
     return
   }
   const a = ensureAudio()
-  if (!a.src || !a.paused) return
+  if (!a.src || !a.paused || startPending?.token === playbackIntent.token) return
+  const token = playbackIntent.start()
   trackEvent('player_play')
   trackFirstAudio()
-  a.play().catch((e) => {
+  playWithFocus(a, token).catch((e) => {
     if (e instanceof DOMException && e.name === 'AbortError') return
     toast.error(t('player.playbackError'))
   })
 }
 
 function pause() {
+  stopPlaybackIntent()
   if (!audio || audio.paused) return
   trackEvent('player_pause')
   audio.pause()
 }
 
 function togglePlay() {
-  if (audioError.value || !audio || audio.paused) play()
+  if (startPending?.token === playbackIntent.token) pause()
+  else if (audioError.value || !audio || audio.paused) play()
   else pause()
 }
 
@@ -872,8 +952,7 @@ function nextTrack() {
     playTrack(currentTrackIndex.value + 1)
   } else {
     // End of book
-    const a = ensureAudio()
-    a.pause()
+    pause()
     isPlaying.value = false
     savePosition()
   }
@@ -948,8 +1027,7 @@ function setSleepTimer(minutes: number | null) {
     sleepTimer.value--
     if (sleepTimer.value <= 0) {
       sleepTimer.value = null
-      const a = ensureAudio()
-      a.pause()
+      pause()
     } else {
       sleepTimerId = setTimeout(tick, 60_000)
     }
@@ -967,6 +1045,7 @@ function closeFullscreen() {
 
 function closePlayer() {
   // Cancel all in-flight async operations
+  stopPlaybackIntent()
   loadOpId++
   playOpId++
   savePosition()
@@ -1039,10 +1118,11 @@ async function preloadNextTrack() {
 function retryAudio() {
   if (!audio || !currentBook.value) return
   const opId = playOpId // Capture current opId
+  const token = playbackIntent.start()
   audioError.value = false
   isLoading.value = true
   audio.load()
-  audio.play().catch((e) => {
+  playWithFocus(audio, token).catch((e) => {
     if (playOpId !== opId) return // Stale — ignore
     if (e instanceof DOMException && e.name === 'AbortError') return
     audioError.value = true

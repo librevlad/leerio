@@ -339,6 +339,10 @@ export default {
     streakBest: 'best streak',
     playback: 'Playback',
     defaultSpeed: 'Default Speed',
+    audioFocus: 'Audio focus (experimental)',
+    audioFocusHint:
+      'Pause during navigation prompts and resume only the same listening session. Applies on the next play; test on your device.',
+    audioFocusOn: 'On',
     yearlyGoal: 'Yearly Goal (books)',
     storage: 'Storage',
     storageDownloaded: 'Downloaded',

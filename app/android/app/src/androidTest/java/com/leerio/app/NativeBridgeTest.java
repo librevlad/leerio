@@ -30,7 +30,7 @@ public class NativeBridgeTest {
                     activity.getBridge().getWebView().evaluateJavascript(
                         "Boolean(document.getElementById('app') && document.getElementById('app').childElementCount"
                         + " && window.Capacitor && ['AudioPermission','Narration','PlayBilling','LeerioBackup',"
-                        + "'AudioIdentity','ListeningShare','CloudTransfer'].every(n => Capacitor.isPluginAvailable(n)))",
+                        + "'AudioIdentity','ListeningShare','CloudTransfer','LeerioAudioFocus'].every(n => Capacitor.isPluginAvailable(n)))",
                         value -> { result.set(value); latch.countDown(); }
                     );
                 });

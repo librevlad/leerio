@@ -24,4 +24,4 @@ Do not enable the legacy deploy workflow on the shared VPS. Prepare a separate s
 
 ## Known scope
 
-Metadata backup excludes audio blobs, account credentials and purchases. Exact-file identity does not merge different encodings or chapter layouts. Local filesystem access depends on Android storage permissions; no claim of universal SD-card support. Native MediaSession/audio focus is subject to physical acceptance. Sharing a listening position is not transcription or a direct JARVIS API integration.
+Metadata backup excludes audio blobs, account credentials and purchases. Exact-file identity does not merge different encodings or chapter layouts. Local filesystem access depends on Android storage permissions; no claim of universal SD-card support. Native MediaSession/audio focus is subject to physical acceptance. The explicit Android focus controller is opt-in in Settings until phone/car tests pass; headset disconnect protection is independent of the switch. Sharing a listening position is not transcription or a direct JARVIS API integration.

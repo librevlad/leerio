@@ -339,6 +339,10 @@ export default {
     streakBest: 'найкраща серія',
     playback: 'Відтворення',
     defaultSpeed: 'Стандартна швидкість',
+    audioFocus: 'Аудіофокус (експеримент)',
+    audioFocusHint:
+      'Пауза під час підказок навігатора й продовження тієї самої сесії. Діє з наступного запуску аудіо.',
+    audioFocusOn: 'Увімк',
     yearlyGoal: 'Річна ціль (книг)',
     storage: 'Сховище',
     storageDownloaded: 'Завантажені',
