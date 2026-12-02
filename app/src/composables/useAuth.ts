@@ -35,11 +35,14 @@ export function useAuth() {
       try {
         const res = await fetch(apiUrl('/auth/me'), {
           credentials: 'include',
-          signal: checkAbort!.signal,
+          signal: controller.signal,
         })
+        if (checkAbort !== controller) return !!user.value
         serverReachable.value = true
         if (res.ok) {
-          user.value = await res.json()
+          const data = await res.json()
+          if (checkAbort !== controller) return !!user.value
+          user.value = data
           try {
             localStorage.setItem(STORAGE.USER, JSON.stringify(user.value))
           } catch {
@@ -47,16 +50,14 @@ export function useAuth() {
           }
           return true
         }
-        // Don't overwrite user if a login completed while we were fetching
-        if (!user.value) {
+        if (res.status === 401 || res.status === 403) {
           user.value = null
+          localStorage.removeItem(STORAGE.USER)
+          return false
         }
-        return !!user.value
-      } catch (e) {
-        if (e instanceof DOMException && e.name === 'AbortError') {
-          // Login cancelled this check — return current state
-          return !!user.value
-        }
+        throw new Error('Authentication unavailable')
+      } catch {
+        if (checkAbort !== controller) return !!user.value
         serverReachable.value = false
         // Offline — try cached user
         try {
@@ -74,10 +75,12 @@ export function useAuth() {
         return false
       } finally {
         clearTimeout(timeout)
-        loading.value = false
-        checked.value = true
-        checkPromise = null
-        checkAbort = null
+        if (checkAbort === controller) {
+          loading.value = false
+          checked.value = true
+          checkPromise = null
+          checkAbort = null
+        }
       }
     })()
     return checkPromise
@@ -154,6 +157,7 @@ export function useAuth() {
   }
 
   async function logout() {
+    cancelPendingCheck()
     try {
       await fetch(apiUrl('/auth/logout'), { method: 'POST', credentials: 'include' })
     } catch {
@@ -161,6 +165,7 @@ export function useAuth() {
     }
     user.value = null
     checked.value = false
+    loading.value = false
     localStorage.removeItem(STORAGE.USER)
   }
 
@@ -185,6 +190,7 @@ export function useAuth() {
   }
 
   async function verifyEmail(email: string, code: string): Promise<User> {
+    cancelPendingCheck()
     const res = await fetch(apiUrl('/auth/verify-email'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

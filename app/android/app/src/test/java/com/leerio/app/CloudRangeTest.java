@@ -19,4 +19,12 @@ public class CloudRangeTest {
         assertFalse(CloudRange.strongEtag(null));
         assertFalse(CloudRange.strongEtag("\"bad\nheader\""));
     }
+    @org.junit.Test public void resumeValidatorBindsExactResource() throws Exception {
+        String key = CloudRange.resumeKey("https://example.test/a", 100, null);
+        String stored = key + "\n\"same\"";
+        org.junit.Assert.assertEquals("\"same\"", CloudRange.validator(stored, key));
+        org.junit.Assert.assertNull(CloudRange.validator(stored, CloudRange.resumeKey("https://example.test/b", 100, null)));
+        org.junit.Assert.assertNull(CloudRange.validator(stored, CloudRange.resumeKey("https://example.test/a", 101, null)));
+        org.junit.Assert.assertNull(CloudRange.validator("\"same\"", key));
+    }
 }

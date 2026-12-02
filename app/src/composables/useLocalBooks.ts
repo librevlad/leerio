@@ -33,6 +33,10 @@ function openDB(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
+  dbPromise = dbPromise.catch((error) => {
+    dbPromise = null
+    throw error
+  })
   return dbPromise
 }
 
@@ -43,6 +47,7 @@ async function storeBlob(key: string, blob: Blob) {
     tx.objectStore(DB_STORE).put(blob, key)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error ?? new Error('Storage transaction aborted'))
   })
 }
 
@@ -69,6 +74,7 @@ async function deleteBlobs(prefix: string) {
     }
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error ?? new Error('Storage transaction aborted'))
   })
 }
 
@@ -120,38 +126,50 @@ export function useLocalBooks() {
     const id = generateId()
     const tracks: LocalTrack[] = []
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i]
-      if (!file) continue
-      const blobKey = `${id}/${i}`
-      await storeBlob(blobKey, file)
-      const duration = await getAudioDuration(file)
-      tracks.push({
-        index: i,
-        filename: file.name,
-        path: blobKey,
-        duration,
-      })
-    }
+    if (!files.length) throw new Error('No audio files selected')
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]
+        if (!file) continue
+        const blobKey = `${id}/${i}`
+        await storeBlob(blobKey, file)
+        const duration = await getAudioDuration(file)
+        tracks.push({
+          index: i,
+          filename: file.name,
+          path: blobKey,
+          duration,
+        })
+      }
 
-    const book: LocalBook = {
-      id,
-      title: meta.title,
-      author: meta.author,
-      tracks,
-      coverDataUrl: meta.coverDataUrl,
-      addedAt: new Date().toISOString(),
-    }
+      const book: LocalBook = {
+        id,
+        title: meta.title,
+        author: meta.author,
+        tracks,
+        coverDataUrl: meta.coverDataUrl,
+        addedAt: new Date().toISOString(),
+      }
 
-    const all = [...loadMeta(), book]
-    saveMeta(all)
-    return book
+      const all = [...loadMeta(), book]
+      saveMeta(all)
+      return book
+    } catch (error) {
+      await deleteBlobs(`${id}/`).catch(() => {})
+      throw error
+    }
   }
 
   async function removeLocalBook(id: string) {
-    await deleteBlobs(`${id}/`)
     const all = loadMeta().filter((b) => b.id !== id)
     saveMeta(all)
+    await deleteBlobs(`${id}/`)
+    for (const [key, url] of activeBlobUrls) {
+      if (key.startsWith(`${id}/`)) {
+        URL.revokeObjectURL(url)
+        activeBlobUrls.delete(key)
+      }
+    }
   }
 
   function getLocalBook(id: string): LocalBook | undefined {

@@ -91,22 +91,22 @@ public class CloudTransferPlugin extends Plugin {
         return result;
     }
 
-    private static String readValidator(File validator) {
+    private static String readValidator(File validator, String key) {
         try (FileInputStream in = new FileInputStream(validator); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] data = new byte[1024];
+            byte[] data = new byte[1152];
             int n = in.read(data);
             if (n < 1 || in.read() != -1) return null;
             out.write(data, 0, n);
             String value = new String(out.toByteArray(), StandardCharsets.UTF_8);
-            return CloudRange.strongEtag(value) ? value : null;
+            return CloudRange.validator(value, key);
         } catch (IOException e) {
             return null;
         }
     }
 
-    private static void writeValidator(File validator, String value) throws IOException {
+    private static void writeValidator(File validator, String key, String value) throws IOException {
         try (FileOutputStream out = new FileOutputStream(validator, false)) {
-            if (CloudRange.strongEtag(value)) out.write(value.getBytes(StandardCharsets.UTF_8));
+            if (CloudRange.strongEtag(value)) out.write((key + "\n" + value).getBytes(StandardCharsets.UTF_8));
             out.getFD().sync();
         }
     }
@@ -130,7 +130,8 @@ public class CloudTransferPlugin extends Plugin {
         File partial = sibling(destination, ".leerio-part");
         File validator = sibling(destination, ".leerio-etag");
         long offset = partial.isFile() ? partial.length() : 0;
-        String previous = readValidator(validator);
+        String key = CloudRange.resumeKey(address, size, hash);
+        String previous = readValidator(validator, key);
         if (offset == size && hash != null && digestMatches(partial, hash)) {
             return;
         }
@@ -149,7 +150,7 @@ public class CloudTransferPlugin extends Plugin {
             String etag = connection.getHeaderField("ETag");
             if (status == 412 || status == 416) {
                 // A changed object or invalid range invalidates the resume token. Retry starts fresh.
-                writeValidator(validator, null);
+                writeValidator(validator, key, null);
                 throw new IOException("Remote object changed");
             }
             if (status == 200) {
@@ -167,7 +168,7 @@ public class CloudTransferPlugin extends Plugin {
                 if (offset == 0) {
                     output.setLength(0);
                     output.getFD().sync();
-                    writeValidator(validator, etag);
+                    writeValidator(validator, key, etag);
                 }
                 output.seek(offset);
                 try (InputStream in = connection.getInputStream()) {
@@ -184,7 +185,7 @@ public class CloudTransferPlugin extends Plugin {
                 }
             }
             if (hash != null && !digestMatches(partial, hash)) {
-                writeValidator(validator, null);
+                writeValidator(validator, key, null);
                 throw new IOException("Content digest mismatch");
             }
             // The caller publishes the verified partial via the existing filesystem adapter.
