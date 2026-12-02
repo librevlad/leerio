@@ -169,7 +169,10 @@ describe('useCloud — downloading', () => {
     const sha256 = 'a'.repeat(64)
     const book = {
       folder: FOLDER,
-      files: [{ ...file('01.mp3', 10), sha256 }, { ...file('02.mp3', 20), sha256 }],
+      files: [
+        { ...file('01.mp3', 10), sha256 },
+        { ...file('02.mp3', 20), sha256 },
+      ],
       bytes: 30,
     }
     device.transfer = true
