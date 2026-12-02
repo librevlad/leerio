@@ -464,7 +464,9 @@ export default {
   },
   player: {
     sharePosition: 'Share listening position',
-    jarvisCapture: 'Send to JARVIS Inbox via Telegram',
+    jarvisCapture: 'Send to JARVIS Inbox',
+    jarvisQueued: 'Queued for JARVIS',
+    jarvisDelivered: 'Already delivered to JARVIS',
     title: 'Player',
     trackN: 'Track {n} of {total}',
     endOfTrack: 'End of track',

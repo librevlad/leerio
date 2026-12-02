@@ -231,7 +231,7 @@ async function shareBookmark(bm?: Bookmark, destination: 'share' | 'jarvis' = 's
   const book = currentBook.value
   if (!book) return
   try {
-    await shareListening(
+    const result = await shareListening(
       {
         title: book.title,
         author: book.author,
@@ -244,6 +244,8 @@ async function shareBookmark(bm?: Bookmark, destination: 'share' | 'jarvis' = 's
       },
       destination,
     )
+    if (result === 'queued') toast.success(t('player.jarvisQueued'))
+    if (result === 'delivered') toast.success(t('player.jarvisDelivered'))
   } catch {
     toast.error(t('player.bookmarkError'))
   }

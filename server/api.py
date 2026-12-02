@@ -58,6 +58,7 @@ from .core import (
 )
 from .email import send_reset_code, send_verification_code
 from .ingest_api import router as ingest_router
+from .jarvis_api import router as jarvis_router
 from .payments import router as payments_router
 from .storage import get_presigned_url, get_s3_object, s3_object_exists
 from .tts_api import router as tts_router
@@ -458,6 +459,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 app.include_router(upload_router)
 app.include_router(tts_router)
 app.include_router(ingest_router)
+app.include_router(jarvis_router)
 app.include_router(payments_router)
 app.include_router(youtube_router)
 

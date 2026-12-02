@@ -277,6 +277,19 @@ def init_db():
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS jarvis_inbox (
+                user_id TEXT NOT NULL,
+                note_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created TEXT NOT NULL,
+                delivered INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(user_id, note_id)
+            )
+            """
+        )
+
         # --- Categories ---
         conn.execute(
             """

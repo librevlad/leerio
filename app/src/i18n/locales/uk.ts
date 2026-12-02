@@ -465,7 +465,9 @@ export default {
   },
   player: {
     sharePosition: 'Поділитися місцем прослуховування',
-    jarvisCapture: 'До Inbox JARVIS через Telegram',
+    jarvisCapture: 'До Inbox JARVIS',
+    jarvisQueued: 'У черзі доставки JARVIS',
+    jarvisDelivered: 'Уже доставлено в JARVIS',
     title: 'Плеєр',
     trackN: 'Трек {n} з {total}',
     endOfTrack: 'Кінець треку',
