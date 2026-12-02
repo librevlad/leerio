@@ -27,4 +27,13 @@ public class CloudRangeTest {
         org.junit.Assert.assertNull(CloudRange.validator(stored, CloudRange.resumeKey("https://example.test/a", 101, null)));
         org.junit.Assert.assertNull(CloudRange.validator("\"same\"", key));
     }
+    @Test public void signedS3RetryKeepsIdentityButVersionAndOtherQueriesDoNot() throws Exception {
+        String url = "https://bucket.example.test/book.mp3?X-Amz-Algorithm=AWS4-HMAC-SHA256&versionId=1&X-Amz-Date=";
+        assertEquals(CloudRange.resumeKey(url + "today&X-Amz-Signature=a", 100, null),
+            CloudRange.resumeKey(url + "tomorrow&X-Amz-Signature=b", 100, null));
+        assertNotEquals(CloudRange.resumeKey(url + "today", 100, null),
+            CloudRange.resumeKey(url.replace("versionId=1", "versionId=2") + "today", 100, null));
+        assertNotEquals(CloudRange.resumeKey("https://example.test/file?id=1", 100, null),
+            CloudRange.resumeKey("https://example.test/file?id=2", 100, null));
+    }
 }
