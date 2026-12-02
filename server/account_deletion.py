@@ -1,4 +1,5 @@
 """Maintenance-only account erasure. Stop API and ingestion workers before running."""
+
 import argparse
 import re
 import shutil

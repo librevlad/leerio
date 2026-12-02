@@ -616,9 +616,10 @@ def request_account_deletion(user_id: str) -> None:
 
 
 def account_deletion_pending(user_id: str) -> bool:
-    return _get_conn().execute(
-        "SELECT 1 FROM account_deletion_requests WHERE user_id = ?", (user_id,)
-    ).fetchone() is not None
+    return (
+        _get_conn().execute("SELECT 1 FROM account_deletion_requests WHERE user_id = ?", (user_id,)).fetchone()
+        is not None
+    )
 
 
 def update_user_password(email: str, password: str):

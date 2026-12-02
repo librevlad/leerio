@@ -49,9 +49,12 @@ async function requestDeletion(confirmCode = false) {
   }
 }
 onMounted(() => {
-  if (user.value) void deletionRequest('status').then((pending) => {
-    if (pending) deletionStep.value = 'pending'
-  }).catch(() => {})
+  if (user.value)
+    void deletionRequest('status')
+      .then((pending) => {
+        if (pending) deletionStep.value = 'pending'
+      })
+      .catch(() => {})
 })
 const cacheBytes = ref(cache.cacheSize())
 const sessionStats = ref<SessionStats | null>(null)
@@ -363,7 +366,13 @@ async function handleLogout() {
             </button>
             <div v-else-if="deletionStep === 'code'" class="px-3 py-2">
               <label for="delete-code">{{ t('settings.deleteCode') }}</label>
-              <input id="delete-code" v-model="deletionCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
+              <input
+                id="delete-code"
+                v-model="deletionCode"
+                inputmode="numeric"
+                maxlength="6"
+                autocomplete="one-time-code"
+              />
               <button :disabled="deletionBusy || !/^[0-9]{6}$/.test(deletionCode)" @click="requestDeletion(true)">
                 {{ t('settings.deleteConfirm') }}
               </button>

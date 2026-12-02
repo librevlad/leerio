@@ -321,7 +321,7 @@ export default {
     nativeEngineHint:
       'Media3 background playback for device-folder books, including car media controls. Changing the engine stops current playback.',
     deleteRequest: 'Request account deletion',
-    deleteHint: 
+    deleteHint:
       'Send confirmation code to your account email. Local audio files are not deleted. Server data is erased after the request is processed; cancel paid subscriptions separately.',
     deleteCode: 'Email confirmation code',
     deleteConfirm: 'Confirm deletion request',
