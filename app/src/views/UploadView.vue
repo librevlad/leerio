@@ -19,9 +19,7 @@ const defaultTab = 'local'
 const allowedTabs: Tab[] = Capacitor.isNativePlatform()
   ? ['upload', 'tts', 'local']
   : ['upload', 'youtube', 'tts', 'local']
-const initTab = allowedTabs.includes(route.query.tab as Tab)
-  ? (route.query.tab as Tab)
-  : defaultTab
+const initTab = allowedTabs.includes(route.query.tab as Tab) ? (route.query.tab as Tab) : defaultTab
 const activeTab = ref<Tab>(initTab)
 
 const tabDefs = [
