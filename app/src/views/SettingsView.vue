@@ -43,6 +43,16 @@ const showPaywall = ref(false)
 const pro = usePro()
 
 const speeds = PLAYBACK_SPEEDS
+const usageAnalytics = ref(localStorage.getItem(STORAGE.USAGE_ANALYTICS) === 'true')
+const onlineCovers = ref(localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true')
+function toggleAnalytics() {
+  usageAnalytics.value = !usageAnalytics.value
+  localStorage.setItem(STORAGE.USAGE_ANALYTICS, String(usageAnalytics.value))
+}
+function toggleCovers() {
+  onlineCovers.value = !onlineCovers.value
+  localStorage.setItem(STORAGE.ONLINE_COVERS, String(onlineCovers.value))
+}
 const smartRewind = ref(localStorage.getItem(STORAGE.SMART_REWIND) === 'true')
 function toggleSmartRewind() {
   smartRewind.value = !smartRewind.value
@@ -288,6 +298,19 @@ async function handleLogout() {
         </div>
 
         <div>
+          <p class="settings-group-label">{{ t('settings.privacy') }}</p>
+          <div class="settings-group">
+            <button class="settings-row w-full" role="switch" :aria-checked="usageAnalytics" @click="toggleAnalytics">
+              <span class="settings-row-label">{{ t('settings.usageAnalytics') }}</span>
+              <span>{{ usageAnalytics ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.usageAnalyticsHint') }}</p>
+            <button class="settings-row w-full" role="switch" :aria-checked="onlineCovers" @click="toggleCovers">
+              <span class="settings-row-label">{{ t('settings.onlineCovers') }}</span>
+              <span>{{ onlineCovers ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.onlineCoversHint') }}</p>
+          </div>
           <p class="settings-group-label">{{ t('settings.smartRewind') }}</p>
           <div class="settings-group">
             <button class="settings-row w-full" role="switch" :aria-checked="smartRewind" @click="toggleSmartRewind">

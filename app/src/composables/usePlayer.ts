@@ -223,8 +223,10 @@ function ensureAudio(): HTMLAudioElement {
       if (isNative) NativeMediaSession.setPlaybackState({ playbackState: 'playing' }).catch(() => {})
       startSaveTimer()
       updatePositionState()
-      const title = currentBook.value?.title
-      if (title && activeSessionBook !== title) {
+      const book = currentBook.value
+      const title = book?.title
+      // Never send local titles just because a user signed into the cloud catalog.
+      if (title && book && !/^(fs|lb):/.test(book.id) && useAuth().isLoggedIn.value && activeSessionBook !== title) {
         if (activeSessionBook) {
           api.stopSession(activeSessionBook).catch(() => {})
         }

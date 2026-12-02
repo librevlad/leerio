@@ -5,6 +5,8 @@ export const STORAGE = {
   PLAYBACK_RATE: 'leerio_playback_rate',
   BOOK_RATE_PREFIX: 'leerio_book_rate_',
   SMART_REWIND: 'leerio_smart_rewind',
+  USAGE_ANALYTICS: 'leerio_usage_analytics',
+  ONLINE_COVERS: 'leerio_online_covers',
   AUDIO_FOCUS: 'leerio_audio_focus',
   VOLUME: 'leerio_volume',
   LOCALE: 'leerio_locale',

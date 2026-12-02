@@ -10,15 +10,24 @@ import { STORAGE } from '../constants/storage'
 
 const ENDPOINT = Capacitor.isNativePlatform() ? 'https://app.leerio.app/api/telemetry' : '/api/telemetry'
 
-// The privacy policy (and the Google Play data-safety form) promise that the APK sends
-// nothing without an account: device-only users are never tracked.
+// Consent is device-local and off by default. Local-only users are never tracked.
 function trackingAllowed(): boolean {
-  if (!Capacitor.isNativePlatform()) return true
   try {
-    return !!localStorage.getItem(STORAGE.USER)
+    return localStorage.getItem(STORAGE.USAGE_ANALYTICS) === 'true' && !!localStorage.getItem(STORAGE.USER)
   } catch {
     return false
   }
+}
+
+const numericFields = new Set(['duration', 'seconds', 'files', 'count', 'books', 'total', 'added', 'scan', 'success'])
+
+function safeEventData(data?: Record<string, unknown>): Record<string, number | boolean> {
+  const out: Record<string, number | boolean> = {}
+  for (const [key, value] of Object.entries(data ?? {})) {
+    if (!numericFields.has(key)) continue
+    if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) out[key] = value
+  }
+  return out
 }
 
 type TelemetryEvent =
@@ -51,7 +60,7 @@ export function useTracking() {
       const payload = {
         event,
         ts: new Date().toISOString(),
-        ...data,
+        ...safeEventData(data),
       }
       const body = JSON.stringify(payload)
       if (navigator.sendBeacon) {

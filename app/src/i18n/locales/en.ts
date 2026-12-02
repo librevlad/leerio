@@ -317,6 +317,11 @@ export default {
     monthlyEmpty: 'Mark books as listened',
   },
   settings: {
+    privacy: 'Privacy',
+    usageAnalytics: 'Usage analytics',
+    usageAnalyticsHint: 'Send usage counters only when signed in. Book titles and identifiers are excluded.',
+    onlineCovers: 'Online covers',
+    onlineCoversHint: 'Allow searching Open Library by book title for missing covers.',
     title: 'Settings',
     profile: 'Profile',
     admin: 'Administrator',

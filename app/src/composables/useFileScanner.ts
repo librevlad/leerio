@@ -281,6 +281,7 @@ export function useFileScanner() {
 
   /** Fetch covers from Open Library for fs books that don't have one yet. Background, non-blocking. */
   async function fetchMissingCovers(): Promise<void> {
+    if (localStorage.getItem(STORAGE.ONLINE_COVERS) !== 'true') return
     const booksWithoutCover = Object.values(fsBooks.value).filter((b) => !b.coverUrl)
     if (!booksWithoutCover.length) return
 

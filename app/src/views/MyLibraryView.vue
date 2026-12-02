@@ -88,7 +88,7 @@ const items = computed<UnifiedItem[]>(() => {
         author: sb.author,
         source: 'local',
         hasCover: !!sb.coverUrl,
-        coverSrc: sb.coverUrl,
+        coverSrc: localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true' ? sb.coverUrl : undefined,
         trackCount: sb.tracks.length,
       })
     }
