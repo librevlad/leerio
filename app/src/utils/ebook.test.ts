@@ -11,6 +11,7 @@ import {
   estimateSeconds,
   normalizeChapters,
   parseBookBytes,
+  parseDocumentText,
   safeName,
   splitBySize,
   splitTxtChapters,
@@ -337,5 +338,18 @@ describe('helpers', () => {
 
   it('estimates narration time', () => {
     expect(estimateSeconds([{ title: '', text: 'x'.repeat(1500) }])).toBe(100)
+  })
+})
+
+describe('native document text', () => {
+  it('keeps actual text in page order and skips blank pages', () => {
+    const book = parseDocumentText('Book.pdf', ['First page.', '', 'Second page.'])
+    expect(book.title).toBe('Book')
+    expect(book.chapters.map((c) => c.text).join('\n')).toMatch(/First page\.[\s\S]*Second page\./)
+  })
+
+  it('refuses a document with no extracted text or excessive output', () => {
+    expect(() => parseDocumentText('scan.pdf', ['', ' '])).toThrow('empty')
+    expect(() => parseDocumentText('large.pdf', ['a'.repeat(2_000_001)])).toThrow('broken')
   })
 })

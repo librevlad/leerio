@@ -71,6 +71,21 @@ export async function parseBookBytes(bytes: Uint8Array, fileName: string): Promi
   throw new BookParseError('unsupported')
 }
 
+/** Text supplied by the OS PDF reader or an explicit paste. No network or synthetic text. */
+export function parseDocumentText(title: string, pages: string[]): ParsedBook {
+  if (pages.length > 2000) throw new BookParseError('broken')
+  let chars = 0
+  const text: string[] = []
+  for (const page of pages) {
+    if (typeof page !== 'string') throw new BookParseError('broken')
+    chars += page.length
+    if (chars > 2_000_000) throw new BookParseError('broken')
+    if (page.trim()) text.push(page.trim())
+  }
+  if (!text.length) throw new BookParseError('empty')
+  return finish(title.replace(/\.pdf$/i, '').trim(), '', splitTxtChapters(text.join('\n\n')))
+}
+
 // ── EPUB ────────────────────────────────────────────────────────────────
 
 async function parseEpub(zip: ZipArchive, fallbackTitle: string): Promise<ParsedBook> {

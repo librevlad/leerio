@@ -724,6 +724,11 @@ export default {
     notConnected: 'The cloud is not connected on this device',
   },
   narrate: {
+    pdfPick: 'Choose PDF with selectable text',
+    paste: 'Paste text',
+    pastedTitle: 'Pasted text',
+    useText: 'Use text',
+    pdfSkipped: 'Pages without a text layer: {n}. They will not be narrated.',
     title: 'Narrate a book',
     intro: 'Your phone reads the book aloud and saves it as an audiobook. No internet needed.',
     pick: 'Choose a file',

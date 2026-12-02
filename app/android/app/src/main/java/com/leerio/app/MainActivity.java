@@ -15,6 +15,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ListeningSharePlugin.class);
         registerPlugin(CloudTransferPlugin.class);
         registerPlugin(AudioFocusPlugin.class);
+        registerPlugin(DocumentTextPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
