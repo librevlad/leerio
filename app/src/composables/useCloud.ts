@@ -62,7 +62,13 @@ function readCache(): unknown {
 
 /** A relative path that stays inside the book folder */
 function isSafePath(p: unknown): p is string {
-  return typeof p === 'string' && p !== '' && !p.split('/').some((s) => s === '' || s === '.' || s === '..')
+  return (
+    typeof p === 'string' &&
+    p !== '' &&
+    !p.includes('\\') &&
+    !p.includes('\u0000') &&
+    !p.split('/').some((s) => s === '' || s === '.' || s === '..')
+  )
 }
 
 /** library.json → books; anything malformed or pointing outside its folder is dropped */
@@ -76,7 +82,14 @@ export function parseLibrary(data: unknown): CloudBook[] {
         !b.folder.includes('/') &&
         Array.isArray(b.files) &&
         b.files.length > 0 &&
-        b.files.every((f: CloudFile) => typeof f?.key === 'string' && isSafePath(f.name) && Number.isFinite(f.size)),
+        b.files.every(
+          (f: CloudFile) =>
+            typeof f?.key === 'string' &&
+            isSafePath(f.name) &&
+            Number.isSafeInteger(f.size) &&
+            f.size > 0,
+        ) &&
+        new Set(b.files.map((f: CloudFile) => f.name)).size === b.files.length,
     )
     .map((b) => ({
       folder: b.folder as string,

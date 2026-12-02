@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { api, audioUrl, coverUrl, userBookCoverUrl } from '../api'
 import { useDownloads } from './useDownloads'
+import { useAuth } from './useAuth'
 import { useLocalBooks } from './useLocalBooks'
 import { useLocalData } from './useLocalData'
 import { useNetwork } from './useNetwork'
@@ -221,6 +222,8 @@ function settlePosition() {
   if (!pendingPosition) return
   pendingPosition = null
   if (audio) currentTime.value = audio.currentTime
+  // Persist the new place at once: a chapter jump must survive a crash in the next 5 s
+  savePosition()
 }
 
 function savePosition() {
@@ -256,8 +259,8 @@ function savePosition() {
   if (pending) return
 
   // Debounce API saves — prevent storm during rapid navigation
-  // Skip API save for guests (no auth cookie) — localStorage is enough
-  if (!document.cookie.includes('access_token')) return
+  // HttpOnly auth cookies are not readable by JavaScript. Use the authenticated session.
+  if (!useAuth().isLoggedIn.value) return
 
   if (saveApiDebounce) clearTimeout(saveApiDebounce)
   const filename = currentTrack.value.filename
@@ -270,7 +273,7 @@ function savePosition() {
 
 function startSaveTimer() {
   stopSaveTimer()
-  saveTimer = setInterval(savePosition, 5_000)
+  saveTimer = setInterval(savePosition, 1_000)
 }
 
 // Save position when user closes/refreshes tab — never lose progress
@@ -346,8 +349,8 @@ function updateMediaSession() {
       ...(artwork && { artwork }),
     })
 
-    navigator.mediaSession.setActionHandler('play', () => togglePlay())
-    navigator.mediaSession.setActionHandler('pause', () => togglePlay())
+    navigator.mediaSession.setActionHandler('play', play)
+    navigator.mediaSession.setActionHandler('pause', pause)
     navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack())
     navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack())
     navigator.mediaSession.setActionHandler('seekto', (details) => {
@@ -366,8 +369,8 @@ function updateMediaSession() {
     // Always send an array: the Android plugin calls artwork.toList() and crashes the app on null
     NativeMediaSession.setMetadata({ title, artist, album, artwork: artwork ?? [] }).catch(() => {})
     NativeMediaSession.setPlaybackState({ playbackState: isPlaying.value ? 'playing' : 'paused' }).catch(() => {})
-    NativeMediaSession.setActionHandler({ action: 'play' }, () => togglePlay()).catch(() => {})
-    NativeMediaSession.setActionHandler({ action: 'pause' }, () => togglePlay()).catch(() => {})
+    NativeMediaSession.setActionHandler({ action: 'play' }, play).catch(() => {})
+    NativeMediaSession.setActionHandler({ action: 'pause' }, pause).catch(() => {})
     NativeMediaSession.setActionHandler({ action: 'previoustrack' }, () => prevTrack()).catch(() => {})
     NativeMediaSession.setActionHandler({ action: 'nexttrack' }, () => nextTrack()).catch(() => {})
     NativeMediaSession.setActionHandler({ action: 'seekbackward' }, () => skipBackward(10)).catch(() => {})
@@ -669,8 +672,9 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
     pendingPosition = { bookId: book.id, trackIndex: boundedIdx, position: seekPos }
 
     const a = ensureAudio()
-    a.src = await resolveAudioSrc(book.id, boundedIdx)
+    const src = await resolveAudioSrc(book.id, boundedIdx)
     if (loadOpId !== opId) return
+    a.src = src
     a.load()
     startAt(a, seekPos, autoplay, opId)
 
@@ -739,25 +743,30 @@ async function playTrack(index: number, seekTo?: number) {
   preloadNextTrack()
 }
 
-function togglePlay() {
-  // If in error state, retry instead of play
+function play() {
   if (audioError.value) {
     retryAudio()
     return
   }
   const a = ensureAudio()
-  if (!a.src) return
-  if (a.paused) {
-    trackEvent('player_play')
-    trackFirstAudio()
-    a.play().catch((e) => {
-      if (e instanceof DOMException && e.name === 'AbortError') return
-      toast.error(t('player.playbackError'))
-    })
-  } else {
-    trackEvent('player_pause')
-    a.pause()
-  }
+  if (!a.src || !a.paused) return
+  trackEvent('player_play')
+  trackFirstAudio()
+  a.play().catch((e) => {
+    if (e instanceof DOMException && e.name === 'AbortError') return
+    toast.error(t('player.playbackError'))
+  })
+}
+
+function pause() {
+  if (!audio || audio.paused) return
+  trackEvent('player_pause')
+  audio.pause()
+}
+
+function togglePlay() {
+  if (audioError.value || !audio || audio.paused) play()
+  else pause()
 }
 
 function seek(sec: number) {
@@ -765,6 +774,7 @@ function seek(sec: number) {
   const a = ensureAudio()
   a.currentTime = Math.max(0, Math.min(sec, a.duration || 0))
   currentTime.value = a.currentTime
+  if (!pendingPosition) savePosition()
 }
 
 function startSeek() {

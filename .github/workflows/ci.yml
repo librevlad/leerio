@@ -76,8 +76,6 @@ jobs:
   e2e:
     runs-on: ubuntu-24.04  # Playwright 1.58 cannot install Chromium on ubuntu-latest (26.04)
     needs: [server-lint, app-build]
-    if: |
-      !contains(github.event.head_commit.message, '[skip e2e]')
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -119,7 +117,7 @@ jobs:
 
   apk-build:
     if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
-    needs: [app-build]
+    needs: [app-build, server-lint, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -155,6 +153,11 @@ jobs:
         run: |
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle
           sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
+      - name: Android lint and unit tests
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:lintDebug :app:testDebugUnitTest
       - name: Decode keystore
         if: env.KEYSTORE_BASE64 != ''
         env:
@@ -168,34 +171,24 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [ -f app/release.keystore ]; then
-            # bundleRelease: the AAB for Google Play, signed with the same key (Play upload key)
-            ./gradlew assembleRelease bundleRelease
-          else
-            ./gradlew assembleDebug
-          fi
+          test -f app/release.keystore || { echo "Missing release signing key"; exit 1; }
+          ./gradlew assembleRelease bundleRelease
       - name: Upload AAB artifact (Google Play)
         uses: actions/upload-artifact@v4
         with:
           name: leerio-aab
           path: app/android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 30
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: leerio-apk
-          path: |
-            app/android/app/build/outputs/apk/release/app-release.apk
-            app/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: warn
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
       - name: Rename APK
         run: |
-          if [ -f app/android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/android/app/build/outputs/apk/release/app-release.apk /tmp/leerio.apk
-          else
-            cp app/android/app/build/outputs/apk/debug/app-debug.apk /tmp/leerio.apk
-          fi
+          cp app/android/app/build/outputs/apk/release/app-release.apk /tmp/leerio.apk
       - name: Create/update GitHub release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2

@@ -17,6 +17,17 @@ vi.mock('../api', () => ({
   userBookCoverUrl: vi.fn((slug: string) => `http://test/user/books/${slug}/cover`),
 }))
 
+const authState = vi.hoisted(() => ({ loggedIn: false }))
+vi.mock('./useAuth', () => ({
+  useAuth: () => ({
+    isLoggedIn: {
+      get value() {
+        return authState.loggedIn
+      },
+    },
+  }),
+}))
+
 vi.mock('./useDownloads', () => ({
   useDownloads: () => ({
     isNative: { value: false },
@@ -625,6 +636,24 @@ describe('usePlayer', () => {
       p.isLoading.value = false
       seekforwardCall![1]({})
       expect(p.currentTime.value).toBe(50)
+    })
+
+    it('system play and pause are idempotent', async () => {
+      await setupBookMocks()
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no cover')))
+      const p = usePlayer()
+      await p.loadBook(testBook)
+      const play = mockSetActionHandler.mock.calls.find((c: unknown[]) => c[0] === 'play')![1]
+      const pause = mockSetActionHandler.mock.calls.find((c: unknown[]) => c[0] === 'pause')![1]
+      mockAudio.play.mockClear()
+      mockAudio.pause.mockClear()
+
+      pause()
+      pause()
+      expect(mockAudio.pause).toHaveBeenCalledTimes(1)
+      play()
+      play()
+      expect(mockAudio.play).toHaveBeenCalledTimes(1)
     })
 
     it('calls setPositionState on play event', async () => {
@@ -1282,6 +1311,39 @@ describe('position across switches', () => {
     appCloses()
 
     expect(saved('a')).toEqual({ track_index: 2, position: 7 })
+  })
+
+  it('a chapter jump is saved as soon as the new chapter plays — no 5-second gap', async () => {
+    const p = usePlayer()
+    p.currentBook.value = book('a', 'A')
+    p.tracks.value = threeTracks
+    p.currentTrackIndex.value = 0
+    p.currentTime.value = 40
+    p.isLoading.value = false
+
+    await p.playTrack(2)
+    mockAudio.currentTime = 0.4
+    mockAudio._emit('playing')
+
+    expect(saved('a')).toEqual({ track_index: 2, position: 0.4 })
+  })
+
+  it('saves authenticated position without reading HttpOnly cookies', async () => {
+    const p = usePlayer()
+    p.currentBook.value = book('auth-save', 'Authenticated')
+    p.tracks.value = threeTracks
+    p.currentTrackIndex.value = 0
+    p.currentTime.value = 12
+    p.isLoading.value = false
+    authState.loggedIn = true
+    vi.mocked(api.setPlaybackPosition).mockClear()
+    try {
+      appCloses()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(api.setPlaybackPosition).toHaveBeenCalledWith('auth-save', 0, 12, '01.mp3')
+    } finally {
+      authState.loggedIn = false
+    }
   })
 
   it('labels follow the book in the player; other books show where they were left', () => {
