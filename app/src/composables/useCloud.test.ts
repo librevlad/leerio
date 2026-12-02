@@ -1,16 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { CloudFile } from './useCloud'
 
-const { fs, http, device } = vi.hoisted(() => ({
-  fs: { readFile: vi.fn(), stat: vi.fn(), mkdir: vi.fn(), downloadFile: vi.fn(), rename: vi.fn() },
+const { fs, http, device, transfer } = vi.hoisted(() => ({
+  fs: { readFile: vi.fn(), stat: vi.fn(), mkdir: vi.fn(), downloadFile: vi.fn(), rename: vi.fn(), deleteFile: vi.fn() },
   http: { get: vi.fn() },
-  device: { native: true },
+  device: { native: true, transfer: false },
+  transfer: { download: vi.fn(), verify: vi.fn() },
 }))
 
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { isNativePlatform: () => device.native },
+  Capacitor: { isNativePlatform: () => device.native, isPluginAvailable: () => device.transfer },
   CapacitorHttp: http,
-  registerPlugin: () => ({ request: vi.fn() }),
+  registerPlugin: (name: string) => (name === 'CloudTransfer' ? transfer : { request: vi.fn() }),
 }))
 vi.mock('@capacitor/filesystem', () => ({
   Filesystem: fs,
@@ -59,6 +60,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
   device.native = true
+  device.transfer = false
   disk = new Map()
   cut = new Set()
   offline = new Set()
@@ -163,6 +165,42 @@ describe('useCloud — the list', () => {
 })
 
 describe('useCloud — downloading', () => {
+  it('uses native transfer and validates pre-existing files when SHA-256 is supplied', async () => {
+    const sha256 = 'a'.repeat(64)
+    const book = {
+      folder: FOLDER,
+      files: [{ ...file('01.mp3', 10), sha256 }, { ...file('02.mp3', 20), sha256 }],
+      bytes: 30,
+    }
+    device.transfer = true
+    disk.set(`Audiobooks/${FOLDER}/01.mp3`, 10)
+    transfer.verify.mockResolvedValue({ valid: true })
+    fs.deleteFile.mockResolvedValue(undefined)
+    transfer.download.mockImplementation(async ({ path, size }: { path: string; size: number }) => {
+      disk.set(path + '.leerio-part', size)
+    })
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(book)
+    await vi.waitFor(() => expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeDefined())
+    expect(transfer.verify).toHaveBeenCalledWith({ path: `Audiobooks/${FOLDER}/01.mp3`, size: 10, sha256 })
+    expect(transfer.download).toHaveBeenCalledWith(
+      expect.objectContaining({ path: `Audiobooks/${FOLDER}/02.mp3`, size: 20, sha256 }),
+    )
+    expect(fs.downloadFile).not.toHaveBeenCalled()
+  })
+
+  it('does not accept a same-size local file with a mismatched SHA-256', async () => {
+    device.transfer = true
+    disk.set(`Audiobooks/${FOLDER}/01.mp3`, 10)
+    transfer.verify.mockResolvedValue({ valid: false })
+    const cloud = await load()
+    await cloud.init()
+    cloud.download({ folder: FOLDER, files: [{ ...file('01.mp3', 10), sha256: 'a'.repeat(64) }], bytes: 10 })
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+    expect(transfer.download).not.toHaveBeenCalled()
+  })
+
   it('recovers a failed download after restarting the app', async () => {
     offline.add(`Audiobooks/${FOLDER}/02.mp3`)
     let cloud = await load()
