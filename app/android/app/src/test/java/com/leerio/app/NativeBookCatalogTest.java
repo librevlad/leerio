@@ -5,6 +5,8 @@ import org.junit.Test;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.FileSystemException;
+import java.util.Locale;
 
 public class NativeBookCatalogTest {
     @Test public void acceptsOnlyKnownAudioRootsAndExtensions() {
@@ -26,7 +28,17 @@ public class NativeBookCatalogTest {
         assertEquals(song.getCanonicalFile(), NativeBookCatalog.resolve(root, "Audiobooks/track.mp3"));
         File other = new File(root, "outside.mp3");
         assertTrue(other.createNewFile());
-        Files.createSymbolicLink(new File(allowed, "bad.mp3").toPath(), other.toPath());
+        try {
+            Files.createSymbolicLink(new File(allowed, "bad.mp3").toPath(), other.toPath());
+        } catch (FileSystemException error) {
+            // Ordinary Windows accounts may lack SeCreateSymbolicLinkPrivilege.
+            // Linux CI must still exercise the actual symlink escape.
+            String reason = String.valueOf(error.getReason()).toLowerCase(Locale.ROOT);
+            if (System.getProperty("os.name", "").startsWith("Windows") && reason.contains("privilege")) {
+                org.junit.Assume.assumeNoException(error);
+            }
+            throw error;
+        }
         try {
             NativeBookCatalog.resolve(root, "Audiobooks/bad.mp3");
             fail("escaped audio root");
