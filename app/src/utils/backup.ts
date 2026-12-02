@@ -122,7 +122,8 @@ export function parseBackup(json: string): Backup {
     throw new Error('Unsupported backup')
   }
   for (const [key, value] of Object.entries(raw.preferences)) {
-    if (typeof value !== 'string' || !keySafe(key) || !allowedPreference(key, value)) throw new Error('Invalid preference')
+    if (typeof value !== 'string' || !keySafe(key) || !allowedPreference(key, value))
+      throw new Error('Invalid preference')
   }
   for (const [domain, rows] of Object.entries(raw.data)) {
     if (

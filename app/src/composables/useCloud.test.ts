@@ -48,7 +48,12 @@ async function load() {
 }
 
 const downloaded = () =>
-  fs.downloadFile.mock.calls.map(([o]) => (o as { path: string }).path.split('/').pop()?.replace(/\.leerio-part$/, ''))
+  fs.downloadFile.mock.calls.map(([o]) =>
+    (o as { path: string }).path
+      .split('/')
+      .pop()
+      ?.replace(/\.leerio-part$/, ''),
+  )
 
 beforeEach(() => {
   localStorage.clear()

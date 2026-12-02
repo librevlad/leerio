@@ -361,7 +361,13 @@ async function handleLogout() {
             <button class="settings-row w-full" :disabled="backupBusy" @click="backupInput?.click()">
               {{ t('settings.backupImport') }}
             </button>
-            <input ref="backupInput" type="file" accept=".json,application/json" class="hidden" @change="importBackup" />
+            <input
+              ref="backupInput"
+              type="file"
+              accept=".json,application/json"
+              class="hidden"
+              @change="importBackup"
+            />
             <p v-if="backupMessage" role="status" class="px-3 py-2 text-[12px] text-(--t2)">{{ backupMessage }}</p>
           </div>
         </div>
