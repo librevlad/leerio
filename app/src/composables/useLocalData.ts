@@ -26,6 +26,44 @@ const settingsStore = createStore('leerio-settings', 'settings')
 const trackMetaStore = createStore('leerio-track-meta', 'track-meta')
 const booksStore = createStore('leerio-books-meta', 'books-meta')
 
+const backupStores = {
+  statuses: statusStore,
+  progress: progressStore,
+  positions: positionStore,
+  bookmarks: bookmarkStore,
+  notes: noteStore,
+  tags: tagStore,
+  ratings: ratingStore,
+  quotes: quoteStore,
+  collections: collectionStore,
+  settings: settingsStore,
+}
+
+export type BackupData = Record<string, [string, unknown][]>
+
+export async function exportLocalData(): Promise<BackupData> {
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(backupStores).map(async ([name, store]) => [
+        name,
+        (await entries(store)).map(([key, value]) => [String(key), value]),
+      ]),
+    ),
+  )
+}
+
+/** Restore only missing entries, never overwrite live data with an old backup. */
+export async function importLocalData(data: BackupData): Promise<void> {
+  for (const [name, store] of Object.entries(backupStores)) {
+    const values = data[name] ?? []
+    const existing = new Set((await keys(store)).map(String))
+    await setMany(
+      values.filter(([key]) => !existing.has(key)),
+      store,
+    )
+  }
+}
+
 export interface LocalBookStatus {
   status: string
   updated: string

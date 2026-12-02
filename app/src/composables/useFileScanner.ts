@@ -94,20 +94,28 @@ export function useFileScanner() {
           let processed = 0
           for (const entry of result.files) {
             if (scanAborted) break
-            if (entry.type !== 'directory') continue
-
             const bookPath = `${dir}/${entry.name}`
-            const { tracks, sizeBytes } = await scanFolder(bookPath)
+            const standalone = entry.type !== 'directory'
+            if (standalone && (dir !== 'Audiobooks' || !/\.m4b$/i.test(entry.name))) continue
+            if (Object.values(fsBooks.value).some((b) => b.folderPath === bookPath)) continue
+
+            const { tracks, sizeBytes } = standalone
+              ? {
+                  tracks: [{ index: 0, filename: entry.name, path: bookPath, duration: 0 }],
+                  sizeBytes: entry.size || 0,
+                }
+              : await scanFolder(bookPath)
 
             if (tracks.length > 0) {
-              const id = `fs:${entry.name}`
-              // Skip duplicates already in persistent store
-              if (fsBooks.value[id]) continue
+              const legacy = `fs:${entry.name}`
+              const taken = fsBooks.value[legacy] || found.some((b) => b.id === legacy)
+              const id = standalone || taken ? filesystemPathId(bookPath) : legacy
+              const displayName = standalone ? entry.name.replace(/\.m4b$/i, '') : entry.name
 
               found.push({
                 id,
-                title: cleanTitle(entry.name),
-                author: extractAuthor(entry.name),
+                title: cleanTitle(displayName),
+                author: extractAuthor(displayName),
                 folderPath: bookPath,
                 tracks,
                 sizeBytes,
@@ -203,7 +211,10 @@ export function useFileScanner() {
 
   function addFsBooks(books: FsBookMeta[]) {
     for (const book of books) {
-      fsBooks.value[book.id] = book
+      const existing = Object.values(fsBooks.value).find((b) => b.folderPath === book.folderPath)
+      const conflict = fsBooks.value[book.id]
+      const id = existing?.id ?? (conflict ? filesystemPathId(book.folderPath) : book.id)
+      fsBooks.value[id] = { ...existing, ...book, id }
     }
     persist()
   }
@@ -263,6 +274,12 @@ export function useFileScanner() {
 }
 
 // ── Helpers (exported for testing) ──────────────────────────────────────
+
+/** An injective, route-safe path identifier. Existing IDs are retained when there is no collision. */
+export function filesystemPathId(path: string): string {
+  const hex = Array.from(new TextEncoder().encode(path), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `fs:path:${hex}`
+}
 
 async function folderExists(path: string): Promise<boolean> {
   try {

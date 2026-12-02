@@ -408,7 +408,7 @@ async function uploadToCloud(item: UnifiedItem) {
             <IconUpload :size="14" />
           </button>
           <button
-            class="rounded-full p-1.5 text-(--t3) opacity-0 transition-all group-hover:opacity-100 hover:bg-red-500/15 hover:text-red-400"
+            class="rounded-full p-1.5 text-(--t3) transition-all hover:bg-red-500/15 hover:text-red-400"
             :aria-label="t('myLibrary.deleteAriaLabel')"
             @click.prevent.stop="handleDelete(item)"
           >

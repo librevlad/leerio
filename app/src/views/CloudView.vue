@@ -29,7 +29,7 @@ const rows = computed(() =>
     book,
     title: cleanTitle(book.folder),
     author: extractAuthor(book.folder),
-    onDevice: !!fsBooks.value[`fs:${book.folder}`],
+    onDevice: Object.values(fsBooks.value).find((b) => b.folderPath === `Audiobooks/${book.folder}`),
     job: cloud.jobs.value[book.folder],
   })),
 )
@@ -119,7 +119,7 @@ function get(book: CloudBook) {
 
         <router-link
           v-if="row.onDevice"
-          :to="{ name: 'book', params: { id: `fs:${row.book.folder}` } }"
+          :to="{ name: 'book', params: { id: row.onDevice.id } }"
           class="btn btn-primary shrink-0 px-4 py-2 text-[13px]"
         >
           {{ t('cloud.listen') }}

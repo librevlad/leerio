@@ -246,10 +246,7 @@ function savePosition() {
 
   // Always save to localStorage for instant recovery
   try {
-    localStorage.setItem(
-      `${STORAGE.POSITION_PREFIX}${currentBook.value.id}`,
-      JSON.stringify(snapshot),
-    )
+    localStorage.setItem(`${STORAGE.POSITION_PREFIX}${currentBook.value.id}`, JSON.stringify(snapshot))
   } catch {
     // localStorage full
   }

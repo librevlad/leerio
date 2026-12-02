@@ -84,10 +84,7 @@ export function parseLibrary(data: unknown): CloudBook[] {
         b.files.length > 0 &&
         b.files.every(
           (f: CloudFile) =>
-            typeof f?.key === 'string' &&
-            isSafePath(f.name) &&
-            Number.isSafeInteger(f.size) &&
-            f.size > 0,
+            typeof f?.key === 'string' && isSafePath(f.name) && Number.isSafeInteger(f.size) && f.size > 0,
         ) &&
         new Set(b.files.map((f: CloudFile) => f.name)).size === b.files.length,
     )

@@ -17,6 +17,7 @@ import { useCountUp } from '../composables/useCountUp'
 import PaywallModal from '../components/shared/PaywallModal.vue'
 import { PLAYBACK_SPEEDS } from '../composables/usePlayer'
 import { usePro } from '../composables/usePro'
+import { saveBackup, restoreBackup } from '../utils/backup'
 import { version } from '../../package.json'
 
 const router = useRouter()
@@ -41,6 +42,41 @@ const showPaywall = ref(false)
 const pro = usePro()
 
 const speeds = PLAYBACK_SPEEDS
+const backupBusy = ref(false)
+const backupMessage = ref('')
+const backupInput = ref<HTMLInputElement | null>(null)
+
+async function exportBackup() {
+  if (backupBusy.value) return
+  backupBusy.value = true
+  backupMessage.value = ''
+  try {
+    if (await saveBackup()) backupMessage.value = t('settings.backupSaved')
+  } catch {
+    backupMessage.value = t('settings.backupFailed')
+  } finally {
+    backupBusy.value = false
+  }
+}
+
+async function importBackup(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || backupBusy.value) return
+  backupBusy.value = true
+  backupMessage.value = ''
+  try {
+    if (file.size > 16 * 1024 * 1024) throw new Error('Backup too large')
+    await restoreBackup(await file.text())
+    backupMessage.value = t('settings.backupRestored')
+    if (confirm(t('settings.backupReload'))) location.reload()
+  } catch {
+    backupMessage.value = t('settings.backupFailed')
+  } finally {
+    backupBusy.value = false
+  }
+}
 
 // Count-up animations for stats
 const totalHours = computed(() => (sessionStats.value ? sessionStats.value.total_hours : null))
@@ -311,6 +347,22 @@ async function handleLogout() {
               <span class="settings-row-label">{{ t('settings.storageLocal') }}</span>
               <span class="text-[12px] text-(--t3)">{{ localBooks.length }}</span>
             </div>
+          </div>
+        </div>
+
+        <!-- Portable metadata backup, without audio or account secrets -->
+        <div>
+          <p class="settings-group-label">{{ t('settings.backup') }}</p>
+          <div class="settings-group">
+            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.backupHint') }}</p>
+            <button class="settings-row w-full" :disabled="backupBusy" @click="exportBackup">
+              {{ t('settings.backupExport') }}
+            </button>
+            <button class="settings-row w-full" :disabled="backupBusy" @click="backupInput?.click()">
+              {{ t('settings.backupImport') }}
+            </button>
+            <input ref="backupInput" type="file" accept=".json,application/json" class="hidden" @change="importBackup" />
+            <p v-if="backupMessage" role="status" class="px-3 py-2 text-[12px] text-(--t2)">{{ backupMessage }}</p>
           </div>
         </div>
 

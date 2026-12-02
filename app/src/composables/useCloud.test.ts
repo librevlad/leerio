@@ -122,6 +122,16 @@ describe('useCloud — the list', () => {
     expect(again.listError.value).toBe(true)
   })
 
+  it('rejects negative sizes, duplicate paths and backslashes', async () => {
+    const { parseLibrary } = await load()
+    const books = [
+      { folder: 'A', files: [file('01.mp3', -1, 'A')] },
+      { folder: 'B', files: [file('01.mp3', 1, 'B'), file('01.mp3', 2, 'B')] },
+      { folder: 'C', files: [file('..\\\\bad.mp3', 1, 'C')] },
+    ]
+    expect(parseLibrary({ books })).toEqual([])
+  })
+
   it('drops books that are malformed or point outside their folder', async () => {
     const { parseLibrary } = await load()
     const ok = { folder: 'A', files: [file('CD1/01.mp3', 5, 'A')] }
