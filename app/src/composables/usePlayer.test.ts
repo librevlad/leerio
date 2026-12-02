@@ -176,6 +176,7 @@ import { usePlayer, resumePosition } from './usePlayer'
 describe('usePlayer', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    authState.loggedIn = false
     localStorage.clear()
     // Reset player state
     const p = usePlayer()
@@ -714,7 +715,7 @@ describe('usePlayer', () => {
       mockSetPos.mockClear()
 
       // Simulate logged-in state so API save is not skipped
-      Object.defineProperty(document, 'cookie', { value: 'access_token=test', configurable: true })
+      authState.loggedIn = true
 
       const p = usePlayer()
       p.currentBook.value = {
@@ -736,11 +737,12 @@ describe('usePlayer', () => {
 
       mockAudio._emit('pause')
 
-      // API save is debounced by 1s
-      vi.advanceTimersByTime(1_100)
+      // Remote saves are throttled independently of the local timer.
+      vi.advanceTimersByTime(5_100)
 
       // Position 120 with isLoading=false should be saved
-      expect(mockSetPos).toHaveBeenCalledWith('save-test', 0, 120, 'a.mp3')
+      expect(mockSetPos).toHaveBeenCalledWith('save-test', 0, 120, 'a.mp3', expect.any(String))
+      authState.loggedIn = false
     })
   })
 
@@ -1214,7 +1216,7 @@ describe('usePlayer', () => {
       mockAudio._emit('loadedmetadata')
       window.dispatchEvent(new Event('beforeunload'))
 
-      expect(JSON.parse(localStorage.getItem('leerio_pos_7') || '{}')).toEqual({ track_index: 1, position: 42 })
+      expect(JSON.parse(localStorage.getItem('leerio_pos_7') || '{}')).toMatchObject({ track_index: 1, position: 42 })
     })
 
     it('autoplay still seeks first, then plays', async () => {
@@ -1278,7 +1280,7 @@ describe('position across switches', () => {
     const loading = p.loadBook(book('b', 'B'))
     appCloses()
 
-    expect(saved('b')).toEqual({ track_index: 0, position: 0 })
+    expect(saved('b')).toMatchObject({ track_index: 0, position: 0 })
     await loading
   })
 
@@ -1293,7 +1295,7 @@ describe('position across switches', () => {
     const switching = p.playTrack(2)
     appCloses()
 
-    expect(saved('a')).toEqual({ track_index: 2, position: 0 })
+    expect(saved('a')).toMatchObject({ track_index: 2, position: 0 })
     await switching
   })
 
@@ -1310,7 +1312,7 @@ describe('position across switches', () => {
     mockAudio._emit('playing')
     appCloses()
 
-    expect(saved('a')).toEqual({ track_index: 2, position: 7 })
+    expect(saved('a')).toMatchObject({ track_index: 2, position: 7 })
   })
 
   it('a chapter jump is saved as soon as the new chapter plays — no 5-second gap', async () => {
@@ -1325,7 +1327,7 @@ describe('position across switches', () => {
     mockAudio.currentTime = 0.4
     mockAudio._emit('playing')
 
-    expect(saved('a')).toEqual({ track_index: 2, position: 0.4 })
+    expect(saved('a')).toMatchObject({ track_index: 2, position: 0.4 })
   })
 
   it('saves authenticated position without reading HttpOnly cookies', async () => {
@@ -1339,11 +1341,29 @@ describe('position across switches', () => {
     vi.mocked(api.setPlaybackPosition).mockClear()
     try {
       appCloses()
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(api.setPlaybackPosition).toHaveBeenCalledWith('auth-save', 0, 12, '01.mp3')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(api.setPlaybackPosition).toHaveBeenCalledWith('auth-save', 0, 12, '01.mp3', expect.any(String))
     } finally {
       authState.loggedIn = false
     }
+  })
+
+  it('prefers a newer local position over an older online position', async () => {
+    localStorage.setItem(
+      'leerio_pos_newer',
+      JSON.stringify({ track_index: 2, position: 17, updated: '2026-11-28T12:00:00.000Z' }),
+    )
+    vi.mocked(api.getBookTracks).mockResolvedValue({ tracks: threeTracks } as never)
+    vi.mocked(api.getPlaybackPosition).mockResolvedValue({
+      track_index: 0,
+      position: 3,
+      updated: '2026-11-27 12:00:00',
+    })
+    const player = usePlayer()
+    await player.loadBook(book('newer', 'Newer'), undefined, false)
+    mockAudio._emit('loadedmetadata')
+    expect(player.currentTrackIndex.value).toBe(2)
+    expect(player.currentTime.value).toBe(17)
   })
 
   it('labels follow the book in the player; other books show where they were left', () => {

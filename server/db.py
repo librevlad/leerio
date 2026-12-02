@@ -1073,7 +1073,7 @@ def get_all_user_progress(user_id: str) -> dict:
 # ===========================================================================
 
 
-def get_user_playback(user_id: str, book_id: int) -> dict | None:
+def get_user_playback(user_id: str, book_id: int | str) -> dict | None:
     conn = _get_conn()
     row = conn.execute(
         "SELECT track_index, position, filename, updated FROM user_playback WHERE user_id = ? AND book_id = ?",
@@ -1082,15 +1082,19 @@ def get_user_playback(user_id: str, book_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def set_user_playback(user_id: str, book_id: int, track_index: int, position: float, filename: str = ""):
+def set_user_playback(
+    user_id: str, book_id: int | str, track_index: int, position: float, filename: str = "", updated: str | None = None
+):
     conn = _get_conn()
     conn.execute(
         """INSERT INTO user_playback (user_id, book_id, track_index, position, filename, updated)
-           VALUES (?, ?, ?, ?, ?, datetime('now'))
+           VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT(user_id, book_id) DO UPDATE
            SET track_index=excluded.track_index, position=excluded.position,
-               filename=excluded.filename, updated=excluded.updated""",
-        (user_id, book_id, track_index, position, filename),
+               filename=excluded.filename, updated=excluded.updated
+           WHERE julianday(excluded.updated) >= julianday(user_playback.updated)
+              OR user_playback.updated IS NULL""",
+        (user_id, book_id, track_index, position, filename, updated or datetime.now(timezone.utc).isoformat()),
     )
     conn.commit()
 

@@ -57,7 +57,7 @@ function get<T>(path: string): Promise<T> {
   const { isOnline } = useNetwork()
   const cache = useOfflineCache()
   const key = cacheKey(path)
-  const isCacheable = CACHEABLE.some((p) => path.startsWith(p))
+  const isCacheable = !path.endsWith('/playback') && CACHEABLE.some((p) => path.startsWith(p))
 
   if (!isOnline.value && isCacheable) {
     const cached = cache.get<T>(key)
@@ -161,8 +161,8 @@ export const api = {
   // Audio / Playback
   getBookTracks: (bookId: string) => get<TrackList>(`/books/${bookId}/tracks`),
   getPlaybackPosition: (bookId: string) => get<PlaybackPosition>(`/books/${bookId}/playback`),
-  setPlaybackPosition: (bookId: string, trackIndex: number, position: number, filename = '') =>
-    put<{ ok: boolean }>(`/books/${bookId}/playback`, { track_index: trackIndex, position, filename }),
+  setPlaybackPosition: (bookId: string, trackIndex: number, position: number, filename = '', updated?: string) =>
+    put<{ ok: boolean }>(`/books/${bookId}/playback`, { track_index: trackIndex, position, filename, updated }),
 
   // History
   getHistory: (params?: Record<string, string>) => {

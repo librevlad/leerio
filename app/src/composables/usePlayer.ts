@@ -8,7 +8,7 @@ import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
 import { useFileScanner } from './useFileScanner'
 import { useTracking } from './useTelemetry'
-import type { Book, Track } from '../types'
+import type { Book, Track, PlaybackPosition } from '../types'
 import { STORAGE } from '../constants/storage'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Capacitor } from '@capacitor/core'
@@ -58,7 +58,7 @@ const { track: trackEvent, trackFirstAudio } = useTracking()
 
 let audio: HTMLAudioElement | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
-let saveApiDebounce: ReturnType<typeof setTimeout> | null = null
+const pendingServerSaves = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>()
 let isSeeking = false
 let activeSessionBook: string | null = null
 let deviceChangeRegistered = false
@@ -236,7 +236,8 @@ function savePosition() {
   const bookId = currentBook.value.id
   const trackIdx = pending ? pending.trackIndex : currentTrackIndex.value
   const pos = pending ? pending.position : currentTime.value
-  localData.setPosition(bookId, { track_index: trackIdx, position: pos }).catch(() => {})
+  const snapshot = { track_index: trackIdx, position: pos, updated: new Date().toISOString() }
+  localData.setPosition(bookId, snapshot).catch(() => {})
 
   const pct = Math.round(overallProgress.value)
   if (pct > 0) {
@@ -247,7 +248,7 @@ function savePosition() {
   try {
     localStorage.setItem(
       `${STORAGE.POSITION_PREFIX}${currentBook.value.id}`,
-      JSON.stringify({ track_index: trackIdx, position: pos }),
+      JSON.stringify(snapshot),
     )
   } catch {
     // localStorage full
@@ -258,17 +259,31 @@ function savePosition() {
   // Mid-switch the track list may still be the previous book's: the server gets the next save
   if (pending) return
 
-  // Debounce API saves — prevent storm during rapid navigation
+  // Throttle API saves while allowing local recovery every second
   // HttpOnly auth cookies are not readable by JavaScript. Use the authenticated session.
-  if (!useAuth().isLoggedIn.value) return
+  const auth = useAuth()
+  if (!auth.isLoggedIn.value) return
 
-  if (saveApiDebounce) clearTimeout(saveApiDebounce)
+  // Keep independent, bounded-latency saves per book and account.
+  const account = auth.user?.value?.user_id
+  const key = JSON.stringify([account, bookId])
   const filename = currentTrack.value.filename
-  saveApiDebounce = setTimeout(() => {
-    api.setPlaybackPosition(bookId, trackIdx, pos, filename).catch(() => {})
-    if (pct > 0) api.setProgress(bookId, pct).catch(() => {})
-    saveApiDebounce = null
-  }, 1_000)
+  const send = () => {
+    if (!auth.isLoggedIn.value || auth.user?.value?.user_id !== account) return
+    api.setPlaybackPosition(bookId, trackIdx, pos, filename, snapshot.updated).catch(() => {})
+    if (pct > 0 && !bookId.startsWith('ub:')) api.setProgress(bookId, pct).catch(() => {})
+  }
+  const queued = pendingServerSaves.get(key)
+  if (queued) {
+    queued.send = send
+    return
+  }
+  const timer = setTimeout(() => {
+    const job = pendingServerSaves.get(key)
+    pendingServerSaves.delete(key)
+    job?.send()
+  }, 5_000)
+  pendingServerSaves.set(key, { timer, send })
 }
 
 function startSaveTimer() {
@@ -470,6 +485,20 @@ export function resumePosition(bookId: string): { trackIndex: number; seekPos: n
   return savedPosition(bookId)
 }
 
+function newestPosition(a?: PlaybackPosition, b?: PlaybackPosition): PlaybackPosition | undefined {
+  const valid = (p?: PlaybackPosition) =>
+    p && Number.isInteger(p.track_index) && p.track_index >= 0 && Number.isFinite(p.position) && p.position >= 0
+  const time = (p: PlaybackPosition) => {
+    const raw = p.updated || ''
+    // SQLite legacy timestamps are UTC, even without a timezone suffix.
+    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw
+    return Date.parse(iso) || 0
+  }
+  if (!valid(a)) return valid(b) ? b : undefined
+  if (!valid(b)) return a
+  return time(b!) > time(a!) ? b : a
+}
+
 function restorePosition(bookId: string, startTrackIndex?: number): { trackIndex: number; seekPos: number } {
   if (startTrackIndex !== undefined) {
     return { trackIndex: startTrackIndex, seekPos: 0 }
@@ -638,30 +667,21 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true) {
     }
 
     // Restore saved position (skip if explicit startTrackIndex given)
-    let pos = { track_index: startTrackIndex ?? 0, position: 0 }
+    let pos: PlaybackPosition = { track_index: startTrackIndex ?? 0, position: 0 }
     if (startTrackIndex === undefined) {
-      try {
-        pos = await api.getPlaybackPosition(book.id)
-      } catch {
-        // Offline — try IndexedDB first, then localStorage
-        try {
-          const idbPos = await localData.getPosition(book.id)
-          if (idbPos) {
-            pos = idbPos
-          } else {
-            const savedPos = localStorage.getItem(`${STORAGE.POSITION_PREFIX}${book.id}`)
-            if (savedPos) pos = JSON.parse(savedPos)
-          }
-        } catch {
-          try {
-            const savedPos = localStorage.getItem(`${STORAGE.POSITION_PREFIX}${book.id}`)
-            if (savedPos) pos = JSON.parse(savedPos)
-          } catch {
-            /* corrupted localStorage */
-          }
-        }
-      }
+      const [local, remote] = await Promise.all([
+        localData.getPosition(book.id).catch(() => undefined),
+        api.getPlaybackPosition(book.id).catch(() => undefined),
+      ])
       if (loadOpId !== opId) return
+      let immediate: PlaybackPosition | undefined
+      try {
+        const raw = localStorage.getItem(`${STORAGE.POSITION_PREFIX}${book.id}`)
+        if (raw) immediate = JSON.parse(raw)
+      } catch {
+        /* Invalid cache must not prevent playback. */
+      }
+      pos = newestPosition(newestPosition(immediate, local), remote) ?? pos
     }
     const { trackIndex: rawIdx, seekPos } = {
       trackIndex: pos.track_index >= 0 && pos.track_index < tracks.value.length ? pos.track_index : 0,
@@ -889,6 +909,7 @@ function closePlayer() {
   // Cancel all in-flight async operations
   loadOpId++
   playOpId++
+  savePosition()
   pendingPosition = null
 
   if (coverBlobUrl) {
@@ -900,12 +921,12 @@ function closePlayer() {
     api.stopSession(activeSessionBook).catch(() => {})
     activeSessionBook = null
   }
-  savePosition()
   stopSaveTimer()
-  if (saveApiDebounce) {
-    clearTimeout(saveApiDebounce)
-    saveApiDebounce = null
+  for (const job of pendingServerSaves.values()) {
+    clearTimeout(job.timer)
+    job.send()
   }
+  pendingServerSaves.clear()
   setSleepTimer(null)
   nextTrackUrl = null
   nextTrackIndex = null
