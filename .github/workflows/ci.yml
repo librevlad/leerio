@@ -185,16 +185,26 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm && test -w /dev/kvm
+          sudo udevadm settle
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "KVM device missing; the emulator will use software acceleration"
+          fi
       - name: Boot Android 35 and run installed app smoke tests
         working-directory: app/android
         run: |
           image="system-images;android-35;google_apis;x86_64"
           sdkmanager "$image"
           echo no | avdmanager create avd -n leerio-ci -k "$image" --force
-          emulator -avd leerio-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/leerio-emulator.log 2>&1 &
+          acceleration=()
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ] || ! emulator -accel-check; then
+            acceleration=(-accel off)
+          fi
+          emulator -avd leerio-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect "${acceleration[@]}" > /tmp/leerio-emulator.log 2>&1 &
           timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          timeout 720 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
