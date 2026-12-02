@@ -954,7 +954,8 @@ function nextTrack() {
     playTrack(currentTrackIndex.value + 1)
   } else {
     // End of book
-    pause()
+    stopPlaybackIntent()
+    ensureAudio().pause()
     isPlaying.value = false
     savePosition()
   }
@@ -1029,7 +1030,8 @@ function setSleepTimer(minutes: number | null) {
     sleepTimer.value--
     if (sleepTimer.value <= 0) {
       sleepTimer.value = null
-      pause()
+      stopPlaybackIntent()
+      ensureAudio().pause()
     } else {
       sleepTimerId = setTimeout(tick, 60_000)
     }
