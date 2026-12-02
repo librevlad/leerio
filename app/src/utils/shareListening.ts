@@ -18,9 +18,7 @@ export function listeningMarkdown(value: ListeningNote): string {
   const position = [value.chapter, value.seconds !== undefined && Number.isFinite(value.seconds) ? time : '']
     .filter(Boolean)
     .join(' · ')
-  return [`**${value.title}**`, value.author, position, value.note?.trim(), '— Leerio']
-    .filter(Boolean)
-    .join('\n')
+  return [`**${value.title}**`, value.author, position, value.note?.trim(), '— Leerio'].filter(Boolean).join('\n')
 }
 
 /** Share a user-authored bookmark; never contact any integration or server. */
