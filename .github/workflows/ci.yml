@@ -152,7 +152,10 @@ jobs:
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew :app:lintDebug :app:testDebugUnitTest
+          ./gradlew :app:lintDebug :app:testDebugUnitTest || {
+            find app/build -name 'lint-results-debug.txt' -exec cat {} \;
+            exit 1
+          }
 
   android-instrumented:
     needs: [app-build]

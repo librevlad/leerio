@@ -122,6 +122,31 @@ public final class NativePlaybackService extends MediaLibraryService {
     }
 
     private final class LibraryCallback implements MediaLibrarySession.Callback {
+        @Override public ListenableFuture<LibraryResult<Void>> onSearch(
+            MediaLibrarySession session, MediaSession.ControllerInfo browser, String query, @Nullable LibraryParams params) {
+            try {
+                if (!own(browser) && !catalog.externalAllowed()) throw new SecurityException();
+                session.notifySearchResultChanged(browser, query, catalog.search(query).size(), params);
+                return Futures.immediateFuture(LibraryResult.ofVoid(params));
+            } catch (Exception error) {
+                return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+            }
+        }
+
+        @Override public ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> onGetSearchResult(
+            MediaLibrarySession session, MediaSession.ControllerInfo browser, String query,
+            int page, int pageSize, @Nullable LibraryParams params) {
+            try {
+                if (!own(browser) && !catalog.externalAllowed()) throw new SecurityException();
+                List<MediaItem> matches = catalog.search(query);
+                int from = (int) Math.min(matches.size(), Math.max(0L, (long) page * pageSize));
+                int to = (int) Math.min(matches.size(), (long) from + Math.max(0, pageSize));
+                return Futures.immediateFuture(LibraryResult.ofItemList(matches.subList(from, to), params));
+            } catch (Exception error) {
+                return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+            }
+        }
+
         @Override public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(
             MediaLibrarySession session, MediaSession.ControllerInfo browser, @Nullable LibraryParams params) {
             return Futures.immediateFuture(LibraryResult.ofItem(catalog.root(), params));
@@ -165,7 +190,14 @@ public final class NativePlaybackService extends MediaLibraryService {
                 if (!own(controller) && !catalog.externalAllowed()) throw new SecurityException();
                 if (requested.isEmpty()) return Futures.immediateFuture(
                     new MediaSession.MediaItemsWithStartPosition(ImmutableList.of(), C.INDEX_UNSET, C.TIME_UNSET));
-                String selected = requested.get(Math.max(0, Math.min(startIndex, requested.size() - 1))).mediaId;
+                MediaItem request = requested.get(Math.max(0, Math.min(startIndex, requested.size() - 1)));
+                String selected = request.mediaId;
+                if (request.requestMetadata.searchQuery != null) {
+                    List<MediaItem> matches = catalog.search(request.requestMetadata.searchQuery);
+                    // Do not guess which book a driver meant if the query is ambiguous.
+                    if (matches.size() != 1) throw new IllegalArgumentException("Select a matching book");
+                    selected = matches.get(0).mediaId;
+                }
                 String id = NativeBookCatalog.sourceId(selected);
                 JSONObject book = catalog.book(id);
                 if (book == null) throw new IllegalArgumentException();

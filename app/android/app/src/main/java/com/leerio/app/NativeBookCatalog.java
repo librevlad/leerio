@@ -143,6 +143,30 @@ final class NativeBookCatalog {
         return result;
     }
 
+    static boolean searchMatches(String query, String title, String author) {
+        String normalized = java.text.Normalizer.normalize(query == null ? "" : query, java.text.Normalizer.Form.NFKC)
+            .toLowerCase(Locale.ROOT).trim();
+        if (normalized.isEmpty() || normalized.length() > 512) return false;
+        String haystack = java.text.Normalizer.normalize(title + " " + author, java.text.Normalizer.Form.NFKC)
+            .toLowerCase(Locale.ROOT);
+        for (String word : normalized.split("\\s+")) if (!haystack.contains(word)) return false;
+        return true;
+    }
+
+    List<MediaItem> search(String query) throws JSONException {
+        List<MediaItem> result = new ArrayList<>();
+        JSONObject all = books();
+        java.util.Iterator<String> ids = all.keys();
+        while (ids.hasNext()) {
+            JSONObject book = all.getJSONObject(ids.next());
+            if (searchMatches(query, book.optString("title"), book.optString("author"))) {
+                result.add(bookItem(book));
+            }
+        }
+        result.sort((a, b) -> a.mediaId.compareTo(b.mediaId));
+        return result;
+    }
+
     List<MediaItem> playlist(JSONObject book) throws JSONException, IOException {
         List<MediaItem> items = new ArrayList<>();
         for (int i = 0; i < book.getJSONArray("tracks").length(); i++) items.add(chapter(book, i, true));
