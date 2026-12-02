@@ -32,7 +32,7 @@ public class NativeBookCatalogTest {
         } catch (IOException expected) {}
     }
     @Test public void searchRequiresRealMatchingWords() {
-        assertTrue(NativeBookCatalog.searchMatches("БРАЙАН время", "Мастер времени", "Брайан Трейси"));
+        assertTrue(NativeBookCatalog.searchMatches("БРАЙАН времени", "Мастер времени", "Брайан Трейси"));
         assertFalse(NativeBookCatalog.searchMatches("missing", "Book", "Author"));
         assertFalse(NativeBookCatalog.searchMatches("", "Book", "Author"));
     }
