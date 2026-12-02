@@ -42,8 +42,8 @@ async function jarvisRequest(path: string, options: RequestInit = {}): Promise<R
   }
 }
 
-/** Only a verified enabled owner integration bypasses the manual Telegram share sheet. */
-async function directJarvisAvailable(): Promise<boolean> {
+/** Optional integration capability; missing, disabled and offline endpoints are indistinguishable. */
+export async function directJarvisAvailable(): Promise<boolean> {
   try {
     const response = await jarvisRequest('/status')
     return response.ok && (await response.json()).enabled === true
@@ -57,7 +57,8 @@ export async function shareListening(
   value: ListeningNote,
   destination: 'share' | 'jarvis' = 'share',
 ): Promise<ShareResult> {
-  if (destination === 'jarvis' && (await directJarvisAvailable())) {
+  if (destination === 'jarvis') {
+    if (!(await directJarvisAvailable())) throw new Error('JARVIS integration unavailable')
     const response = await jarvisRequest('/notes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -69,7 +70,7 @@ export async function shareListening(
     if (result.state !== 'queued' && result.state !== 'delivered') throw new Error('Invalid JARVIS response')
     return result.state
   }
-  const text = destination === 'jarvis' ? jarvisCapture(value) : listeningMarkdown(value)
+  const text = listeningMarkdown(value)
   if (Capacitor.isNativePlatform()) {
     await native.share({ text })
   } else if (navigator.share) {

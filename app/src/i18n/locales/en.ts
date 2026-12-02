@@ -463,7 +463,9 @@ export default {
     fsNotFound: 'This book is only available on the device where it was added',
   },
   player: {
-    sharePosition: 'Share listening position',
+    sharePosition: 'Share listening position or note',
+    shareError: 'Could not share the note',
+    jarvisUnavailable: 'JARVIS unavailable. Use Share to export manually.',
     jarvisCapture: 'Send to JARVIS Inbox',
     jarvisQueued: 'Queued for JARVIS',
     jarvisDelivered: 'Already delivered to JARVIS',

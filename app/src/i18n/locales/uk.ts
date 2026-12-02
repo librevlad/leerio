@@ -463,7 +463,9 @@ export default {
     fsNotFound: 'Книга доступна лише на пристрої, де вона була додана',
   },
   player: {
-    sharePosition: 'Поділитися місцем прослуховування',
+    sharePosition: 'Поділитися місцем прослуховування або нотаткою',
+    shareError: 'Не вдалося поділитися нотаткою',
+    jarvisUnavailable: 'JARVIS недоступний. Скористайтеся звичайним експортом.',
     jarvisCapture: 'До Inbox JARVIS',
     jarvisQueued: 'У черзі доставки JARVIS',
     jarvisDelivered: 'Уже доставлено в JARVIS',

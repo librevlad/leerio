@@ -10,7 +10,7 @@ import { trackDisplayName as _trackDisplayName } from '../../utils/format'
 import { useLocalData } from '../../composables/useLocalData'
 import { useAuth } from '../../composables/useAuth'
 import type { Bookmark } from '../../types'
-import { shareListening } from '../../utils/shareListening'
+import { directJarvisAvailable, shareListening } from '../../utils/shareListening'
 import {
   IconChevronDown,
   IconChevronUp,
@@ -225,7 +225,24 @@ function isTrackDownloaded(index: number) {
 const bookmarkPop = ref(false)
 
 const local = useLocalData()
-const { isLoggedIn } = useAuth()
+const { isLoggedIn, user } = useAuth()
+const jarvisAvailable = ref(false)
+
+// Public Leerio is independent of JARVIS. Only a verified, configured account sees this shortcut.
+watch(
+  [isFullscreen, () => user.value?.user_id],
+  async ([open, account], _, onCleanup) => {
+    jarvisAvailable.value = false
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    if (!open || !account) return
+    const enabled = await directJarvisAvailable()
+    if (current && user.value?.user_id === account) jarvisAvailable.value = enabled
+  },
+  { immediate: true },
+)
 
 async function shareBookmark(bm?: Bookmark, destination: 'share' | 'jarvis' = 'share') {
   const book = currentBook.value
@@ -247,7 +264,7 @@ async function shareBookmark(bm?: Bookmark, destination: 'share' | 'jarvis' = 's
     if (result === 'queued') toast.success(t('player.jarvisQueued'))
     if (result === 'delivered') toast.success(t('player.jarvisDelivered'))
   } catch {
-    toast.error(t('player.bookmarkError'))
+    toast.error(t(destination === 'jarvis' ? 'player.jarvisUnavailable' : 'player.shareError'))
   }
 }
 
@@ -588,6 +605,7 @@ function closeOverlays() {
             </button>
 
             <button
+              v-if="jarvisAvailable"
               class="flex h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border-0 px-2 text-[12px] text-(--t3)"
               style="background: rgba(255, 255, 255, 0.04)"
               :aria-label="t('player.jarvisCapture')"
