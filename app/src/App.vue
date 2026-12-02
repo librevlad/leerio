@@ -98,11 +98,15 @@ onErrorCaptured((err) => {
 
 const { validateFsBooks, getFsBook, checkFsBook, fsBooks } = useFileScanner()
 let nativePublishTimer: ReturnType<typeof setTimeout> | undefined
-watch(fsBooks, () => {
-  if (!nativeEnabled()) return
-  if (nativePublishTimer) clearTimeout(nativePublishTimer)
-  nativePublishTimer = setTimeout(() => void player.syncNativeLibrary().catch(() => {}), 1000)
-}, { deep: true })
+watch(
+  fsBooks,
+  () => {
+    if (!nativeEnabled()) return
+    if (nativePublishTimer) clearTimeout(nativePublishTimer)
+    nativePublishTimer = setTimeout(() => void player.syncNativeLibrary().catch(() => {}), 1000)
+  },
+  { deep: true },
+)
 const { getLocalBook } = useLocalBooks()
 
 function resumeBook(book: Book) {
@@ -125,7 +129,7 @@ let autoResumed = false
 async function autoResume() {
   if (autoResumed || player.currentBook.value) return
   autoResumed = true
-  if (nativeEnabled() && await player.restoreNative()) return
+  if (nativeEnabled() && (await player.restoreNative())) return
   if (player.currentBook.value) return
   try {
     const raw = localStorage.getItem(STORAGE.LAST_PLAYED)

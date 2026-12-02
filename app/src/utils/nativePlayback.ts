@@ -51,8 +51,15 @@ export function nativeCatalog(books: FsBookMeta[]): Record<string, unknown> {
     let position: { track: number; ms: number; updated: number } | undefined
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE.POSITION_PREFIX + book.id) || 'null')
-      if (raw && Number.isInteger(raw.track_index) && raw.track_index >= 0 && raw.track_index < book.tracks.length &&
-        Number.isFinite(raw.position) && raw.position >= 0 && Number.isFinite(Date.parse(raw.updated))) {
+      if (
+        raw &&
+        Number.isInteger(raw.track_index) &&
+        raw.track_index >= 0 &&
+        raw.track_index < book.tracks.length &&
+        Number.isFinite(raw.position) &&
+        raw.position >= 0 &&
+        Number.isFinite(Date.parse(raw.updated))
+      ) {
         position = { track: raw.track_index, ms: Math.round(raw.position * 1000), updated: Date.parse(raw.updated) }
       }
     } catch {

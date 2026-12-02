@@ -18,7 +18,7 @@ import com.google.common.util.concurrent.ListenableFuture;
 import org.json.JSONObject;
 
 /** Activity-owned controller; destroying it must never stop the service's audio. */
-@UnstableApi
+@androidx.annotation.OptIn(markerClass = UnstableApi.class)
 @CapacitorPlugin(name = "NativePlayback")
 public final class NativePlaybackPlugin extends Plugin {
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -67,19 +67,20 @@ public final class NativePlaybackPlugin extends Plugin {
 
     private JSObject snapshot() {
         JSObject result = new JSObject();
-        MediaItem item = controller == null ? null : controller.getCurrentMediaItem();
+        NativePlaybackService service = NativePlaybackService.instance;
+        Player source = service == null ? controller : service.actualPlayer();
+        MediaItem item = source == null ? null : source.getCurrentMediaItem();
         result.put("bookId", item == null ? "" : NativeBookCatalog.sourceId(item.mediaId));
         result.put("trackIndex", item == null ? 0 : NativeBookCatalog.trackIndex(item.mediaId));
-        result.put("trackCount", controller == null ? 0 : controller.getMediaItemCount());
-        result.put("seconds", controller == null ? 0 : Math.max(0, controller.getCurrentPosition()) / 1000d);
-        long duration = controller == null ? 0 : controller.getDuration();
+        result.put("trackCount", source == null ? 0 : source.getMediaItemCount());
+        result.put("seconds", source == null ? 0 : Math.max(0, source.getCurrentPosition()) / 1000d);
+        long duration = source == null ? 0 : source.getDuration();
         result.put("duration", duration == C.TIME_UNSET ? 0 : Math.max(0, duration) / 1000d);
-        result.put("playing", controller != null && controller.isPlaying());
-        result.put("requestedPlay", controller != null && controller.getPlayWhenReady());
-        result.put("loading", controller != null && controller.getPlaybackState() == Player.STATE_BUFFERING);
-        result.put("error", controller != null && controller.getPlayerError() != null);
-        result.put("speed", controller == null ? 1 : controller.getPlaybackParameters().speed);
-        NativePlaybackService service = NativePlaybackService.instance;
+        result.put("playing", source != null && source.isPlaying());
+        result.put("requestedPlay", source != null && source.getPlayWhenReady() && source.getPlaybackState() != Player.STATE_ENDED);
+        result.put("loading", source != null && item != null && (source.getPlaybackState() == Player.STATE_BUFFERING || source.getPlaybackState() == Player.STATE_IDLE));
+        result.put("error", source != null && source.getPlayerError() != null);
+        result.put("speed", source == null ? 1 : source.getPlaybackParameters().speed);
         Integer sleep = service == null ? null : service.sleepMinutes();
         result.put("sleep", sleep == null ? JSONObject.NULL : sleep);
         return result;
@@ -90,7 +91,7 @@ public final class NativePlaybackPlugin extends Plugin {
         catalog.enable(enabled);
         catalog.allowExternal(enabled && Boolean.TRUE.equals(call.getBoolean("external", true)));
         if (!enabled && NativePlaybackService.instance != null) {
-            withController(call, p -> { p.stop(); p.clearMediaItems(); call.resolve(); });
+            withController(call, p -> { p.pause(); p.stop(); p.clearMediaItems(); call.resolve(); });
         } else call.resolve();
     }
 
@@ -156,12 +157,14 @@ public final class NativePlaybackPlugin extends Plugin {
         if (!Double.isFinite(value)) { call.reject("Invalid value"); return; }
         withController(call, p -> {
             switch (action) {
-                case "play": p.play(); break;
+                case "play":
+                    if (p.getPlaybackState() == Player.STATE_ENDED) p.seekTo(0);
+                    p.play(); break;
                 case "pause": p.pause(); break;
                 case "clear":
                     catalog.allowExternal(false);
                     if (NativePlaybackService.instance != null) NativePlaybackService.instance.setSleep(null);
-                    p.stop(); p.clearMediaItems(); break;
+                    p.pause(); p.stop(); p.clearMediaItems(); break;
                 case "seek":
                     if (value < 0 || value > 1e8 || track >= p.getMediaItemCount()) throw new IllegalArgumentException();
                     if (track >= 0) p.seekTo(track, Math.round(value * 1000));

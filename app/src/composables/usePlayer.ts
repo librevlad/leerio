@@ -15,7 +15,14 @@ import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { PlaybackIntent, type AudioInterruption } from '../utils/playbackIntent'
 import { bookRate, saveBookRate, rewindAfterPause } from '../utils/listeningPreferences'
-import { nativeAvailable, nativeCatalog, nativeEnabled, nativePlayback, validNativeState, type NativePlaybackState } from '../utils/nativePlayback'
+import {
+  nativeAvailable,
+  nativeCatalog,
+  nativeEnabled,
+  nativePlayback,
+  validNativeState,
+  type NativePlaybackState,
+} from '../utils/nativePlayback'
 import { MediaSession as NativeMediaSession } from '@jofr/capacitor-media-session'
 
 // Cached i18n instance (dynamic import avoids a circular dependency in tests).
@@ -128,7 +135,7 @@ function adoptNativeState(state: NativePlaybackState) {
   const changedBook = currentBook.value?.id !== book.id
   const changedTrack = currentTrackIndex.value !== state.trackIndex
   const changedPlay = isPlaying.value !== state.playing
-  stopNativeExpectation()
+  if (!state.loading || state.error) stopNativeExpectation()
   if (changedBook || !nativeActive.value) {
     if (!nativeActive.value) {
       savePosition()
@@ -217,14 +224,14 @@ async function configureNative(enabled: boolean): Promise<void> {
   if (!nativeAvailable()) throw new Error('Native playback unavailable')
   if (currentBook.value) closePlayer()
   await nativeQueue
-  await nativePlayback.configure({ enabled, external: enabled })
-  localStorage.setItem(STORAGE.NATIVE_PLAYBACK, String(enabled))
   if (enabled) {
     await watchNative()
-    await syncNativeLibrary()
+    await nativePlayback.publish({ books: nativeCatalog(Object.values(useFileScanner().fsBooks.value)) })
   }
+  await nativePlayback.configure({ enabled, external: enabled })
+  localStorage.setItem(STORAGE.NATIVE_PLAYBACK, String(enabled))
+  if (enabled) adoptNativeState(await nativePlayback.state())
 }
-
 
 function focusEnabled(): boolean {
   return (
@@ -802,9 +809,17 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   stopNativeExpectation()
   if (nativeActive.value) {
     savePosition()
-    nativeActive.value = false
-    await nativeCommand('clear').catch(() => {})
+    try {
+      await nativeCommand('clear')
+    } catch {
+      if (opId === loadOpId) {
+        nativeSwitching = false
+        toast.error(t('player.playbackError'))
+      }
+      return
+    }
     if (opId !== loadOpId) return
+    nativeActive.value = false
   }
   if (nativeEnabled() && !book.id.startsWith('fs:')) {
     await nativePlayback.configure({ enabled: true, external: false }).catch(() => {})
@@ -909,9 +924,14 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
             /* Use native evidence only if newer. */
           }
           if (
-            saved?.track !== undefined && saved.ms !== undefined && (saved.updated ?? 0) > updated &&
-            Number.isInteger(saved.track) && saved.track >= 0 && saved.track < tracks.value.length &&
-            Number.isFinite(saved.ms) && saved.ms >= 0
+            saved?.track !== undefined &&
+            saved.ms !== undefined &&
+            (saved.updated ?? 0) > updated &&
+            Number.isInteger(saved.track) &&
+            saved.track >= 0 &&
+            saved.track < tracks.value.length &&
+            Number.isFinite(saved.ms) &&
+            saved.ms >= 0
           ) {
             index = saved.track
             seconds = saved.ms / 1000
@@ -941,7 +961,8 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
             isLoading.value = false
           }
         }, 10_000)
-        adoptNativeState(await nativePlayback.state())
+        const state = await nativePlayback.state()
+        if (loadOpId === opId) adoptNativeState(state)
         return
       }
 
@@ -1155,8 +1176,13 @@ function play() {
     if (!nativeRequested || audioError.value) {
       const paused = manualPause
       manualPause = null
-      if (paused && paused.bookId === currentBook.value?.id && paused.track === currentTrackIndex.value &&
-        Math.abs(currentTime.value - paused.position) < 0.5 && localStorage.getItem(STORAGE.SMART_REWIND) === 'true') {
+      if (
+        paused &&
+        paused.bookId === currentBook.value?.id &&
+        paused.track === currentTrackIndex.value &&
+        Math.abs(currentTime.value - paused.position) < 0.5 &&
+        localStorage.getItem(STORAGE.SMART_REWIND) === 'true'
+      ) {
         const rewind = rewindAfterPause(Date.now() - paused.at)
         if (rewind > 0) issueNative('seek', Math.max(0, currentTime.value - rewind))
       }
@@ -1195,7 +1221,12 @@ function play() {
 function pause() {
   if (nativeActive.value) {
     if (currentBook.value && nativeRequested) {
-      manualPause = { bookId: currentBook.value.id, track: currentTrackIndex.value, at: Date.now(), position: currentTime.value }
+      manualPause = {
+        bookId: currentBook.value.id,
+        track: currentTrackIndex.value,
+        at: Date.now(),
+        position: currentTime.value,
+      }
     }
     nativeRequested = false
     issueNative('pause')
@@ -1386,13 +1417,18 @@ function closePlayer() {
   loadOpId++
   playOpId++
   savePosition()
-  if (nativeActive.value) {
+  if (nativeActive.value || nativeSwitching) {
     nativeActive.value = false
     nativeRequested = false
     stopNativeExpectation()
-    void nativeCommand('clear').catch(() => {})
+    nativeSwitching = true
+    const closingOp = loadOpId
+    void nativeCommand('clear')
+      .catch(() => toast.error(t('player.playbackError')))
+      .finally(() => {
+        if (loadOpId === closingOp) nativeSwitching = false
+      })
   }
-  nativeSwitching = false
   pendingPosition = null
 
   if (coverBlobUrl) {

@@ -22,7 +22,7 @@ import java.util.List;
 import org.json.JSONObject;
 
 /** Owns the playlist, audio focus, notification and position independently of the WebView. */
-@UnstableApi
+@androidx.annotation.OptIn(markerClass = UnstableApi.class)
 public final class NativePlaybackService extends MediaLibraryService {
     static NativePlaybackService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -103,6 +103,8 @@ public final class NativePlaybackService extends MediaLibraryService {
     private boolean own(MediaSession.ControllerInfo controller) {
         return getPackageName().equals(controller.getPackageName());
     }
+
+    Player actualPlayer() { return player; }
 
     void refreshLibrary() {
         if (session != null) session.notifyChildrenChanged(NativeBookCatalog.ROOT, catalog.books().length(), null);

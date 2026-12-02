@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import logging
 import os
+import time
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -36,8 +37,16 @@ def _verify_signature(raw_body: bytes, signature: str) -> bool:
     if not ts or not h1:
         return False
 
-    signed_payload = f"{ts}:{raw_body.decode()}"
-    expected = hmac.new(PADDLE_WEBHOOK_SECRET.encode(), signed_payload.encode(), hashlib.sha256).hexdigest()
+    try:
+        timestamp = int(ts)
+        if abs(time.time() - timestamp) > 300:
+            return False
+        signed_payload = ts.encode("ascii") + b":" + raw_body
+    except (ValueError, UnicodeError):
+        return False
+    expected = hmac.new(PADDLE_WEBHOOK_SECRET.encode(), signed_payload, hashlib.sha256).hexdigest()
+    if len(h1) != 64 or any(c not in "0123456789abcdefABCDEF" for c in h1):
+        return False
 
     return hmac.compare_digest(expected, h1)
 
@@ -48,7 +57,9 @@ async def paddle_webhook(request: Request):
     raw_body = await request.body()
     signature = request.headers.get("paddle-signature", "")
 
-    if PADDLE_WEBHOOK_SECRET and not _verify_signature(raw_body, signature):
+    if not PADDLE_WEBHOOK_SECRET:
+        raise HTTPException(503, "Payment verification unavailable")
+    if not _verify_signature(raw_body, signature):
         raise HTTPException(403, "Invalid signature")
 
     import json
