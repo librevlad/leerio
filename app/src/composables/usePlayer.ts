@@ -604,7 +604,10 @@ function restorePosition(
   startSeconds = 0,
 ): { trackIndex: number; seekPos: number } {
   if (startTrackIndex !== undefined) {
-    return { trackIndex: startTrackIndex, seekPos: Number.isFinite(startSeconds) && startSeconds >= 0 ? startSeconds : 0 }
+    return {
+      trackIndex: startTrackIndex,
+      seekPos: Number.isFinite(startSeconds) && startSeconds >= 0 ? startSeconds : 0,
+    }
   }
   return savedPosition(bookId) ?? { trackIndex: 0, seekPos: 0 }
 }
