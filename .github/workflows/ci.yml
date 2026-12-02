@@ -197,13 +197,22 @@ jobs:
         working-directory: app/android
         run: |
           image="system-images;android-35;google_apis;x86_64"
-          sdkmanager "$image"
+          sdkmanager "emulator" "$image"
+          emulator_bin="$ANDROID_HOME/emulator/emulator"
+          test -x "$emulator_bin"
           echo no | avdmanager create avd -n leerio-ci -k "$image" --force
           acceleration=()
-          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ] || ! emulator -accel-check; then
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ] || ! "$emulator_bin" -accel-check; then
             acceleration=(-accel off)
           fi
-          emulator -avd leerio-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect "${acceleration[@]}" > /tmp/leerio-emulator.log 2>&1 &
+          "$emulator_bin" -avd leerio-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect "${acceleration[@]}" > /tmp/leerio-emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          if ! kill -0 "$emulator_pid" 2>/dev/null; then
+            cat /tmp/leerio-emulator.log
+            exit 1
+          fi
           timeout 300 adb wait-for-device
           timeout 720 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           adb shell input keyevent 82
