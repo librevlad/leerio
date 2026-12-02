@@ -39,7 +39,7 @@ function handleFileInput(e: Event) {
 }
 
 function addFiles(fileList: FileList) {
-  const validExts = /\.(mp3|m4a|m4b|ogg|opus|flac|wav)$//i
+  const validExts = /\.(mp3|m4a|m4b|ogg|opus|flac|wav)$/i
   for (const f of fileList) {
     if (validExts.test(f.name) && !files.value.some((x) => x.name === f.name)) {
       files.value.push(f)
@@ -86,7 +86,7 @@ async function finish() {
   track('onboarding_completed', { files: files.value.length })
   localStorage.setItem(STORAGE.ONBOARDED, '1')
 
-  // If files were added, upload or save locally
+  // Keep all onboarding imports on this device. Cloud upload is a separate action.
   if (files.value.length > 0) {
     uploading.value = true
     try {

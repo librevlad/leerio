@@ -106,7 +106,10 @@ onMounted(async () => {
   ])
   if (settings.status === 'fulfilled') {
     yearlyGoal.value = settings.value.yearly_goal
-    playbackSpeed.value = settings.value.playback_speed
+    if (!localStorage.getItem(STORAGE.PLAYBACK_RATE)) {
+      saveBookRate(undefined, settings.value.playback_speed)
+      playbackSpeed.value = bookRate()
+    }
   }
   if (streakData.status === 'fulfilled') {
     streak.value = streakData.value
