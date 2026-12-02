@@ -422,7 +422,7 @@ app.add_middleware(
     allow_origins=_all_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "X-Leerio-Account"],
 )
 
 # ── Rate limiting ─────────────────────────────────────────────────────────

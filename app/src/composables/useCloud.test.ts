@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { CloudFile } from './useCloud'
 
 const { fs, http, device } = vi.hoisted(() => ({
-  fs: { readFile: vi.fn(), stat: vi.fn(), mkdir: vi.fn(), downloadFile: vi.fn() },
+  fs: { readFile: vi.fn(), stat: vi.fn(), mkdir: vi.fn(), downloadFile: vi.fn(), rename: vi.fn() },
   http: { get: vi.fn() },
   device: { native: true },
 }))
@@ -47,7 +47,8 @@ async function load() {
   return { ...cloud.useCloud(), parseLibrary: cloud.parseLibrary, fsBooks: scanner.useFileScanner().fsBooks }
 }
 
-const downloaded = () => fs.downloadFile.mock.calls.map(([o]) => (o as { path: string }).path.split('/').pop())
+const downloaded = () =>
+  fs.downloadFile.mock.calls.map(([o]) => (o as { path: string }).path.split('/').pop()?.replace(/\.leerio-part$/, ''))
 
 beforeEach(() => {
   localStorage.clear()
@@ -62,9 +63,14 @@ beforeEach(() => {
     disk.has(path) ? Promise.resolve({ size: disk.get(path) }) : Promise.reject(new Error('missing')),
   )
   fs.downloadFile.mockImplementation(({ path }: { path: string }) => {
-    if (offline.has(path)) return Promise.reject(new Error('Unable to resolve host'))
-    disk.set(path, (remote.get(path) ?? 0) - (cut.has(path) ? 1 : 0))
+    const final = path.replace(/\.leerio-part$/, '')
+    if (offline.has(final)) return Promise.reject(new Error('Unable to resolve host'))
+    disk.set(path, (remote.get(final) ?? 0) - (cut.has(final) ? 1 : 0))
     return Promise.resolve({ path })
+  })
+  fs.rename.mockImplementation(async ({ from, to }: { from: string; to: string }) => {
+    disk.set(to, disk.get(from)!)
+    disk.delete(from)
   })
   serve([charisma])
 })
@@ -152,6 +158,30 @@ describe('useCloud — the list', () => {
 })
 
 describe('useCloud — downloading', () => {
+  it('recovers a failed download after restarting the app', async () => {
+    offline.add(`Audiobooks/${FOLDER}/02.mp3`)
+    let cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+    cloud = await load()
+    await cloud.init()
+    expect(cloud.jobs.value[FOLDER]?.state).toBe('failed')
+    offline.clear()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeDefined())
+  })
+
+  it('does not overwrite a conflicting file from the user', async () => {
+    const path = `Audiobooks/${FOLDER}/10.mp3`
+    disk.set(path, 999)
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+    expect(disk.get(path)).toBe(999)
+  })
+
   it('a book goes to Audiobooks/<folder>/ and joins My Library, tracks in file order', async () => {
     disk.set(`Audiobooks/${FOLDER}/01.mp3`, 10) // already there in full
     const cloud = await load()

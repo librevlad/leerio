@@ -80,6 +80,13 @@ export function useFileScanner() {
     scanProgress.value = ''
 
     const found: FsBookMeta[] = []
+    const incompleteCloud = new Set<string>()
+    try {
+      const pending: { folder: string }[] = JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]')
+      for (const book of pending) incompleteCloud.add(`Audiobooks/${book.folder}`)
+    } catch {
+      /* A malformed queue is not a reason to erase the local library. */
+    }
 
     try {
       for (const dir of SCAN_DIRS) {
@@ -95,6 +102,7 @@ export function useFileScanner() {
           for (const entry of result.files) {
             if (scanAborted) break
             const bookPath = `${dir}/${entry.name}`
+            if (incompleteCloud.has(bookPath)) continue
             const standalone = entry.type !== 'directory'
             if (standalone && (dir !== 'Audiobooks' || !/\.m4b$/i.test(entry.name))) continue
             if (Object.values(fsBooks.value).some((b) => b.folderPath === bookPath)) continue

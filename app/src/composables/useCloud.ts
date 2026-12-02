@@ -48,7 +48,10 @@ let configLoad: Promise<void> | null = null
 const books = ref<CloudBook[]>(parseLibrary(readCache()))
 const loading = ref(false)
 const listError = ref(false)
-const jobs = ref<Record<string, CloudJob>>({})
+const durable = new Map(readPending().map((book) => [book.folder, book]))
+const jobs = ref<Record<string, CloudJob>>(
+  Object.fromEntries([...durable.keys()].map((folder) => [folder, { state: 'failed', done: 0 }])),
+)
 const pending = new Map<string, CloudBook>()
 let running = false
 
@@ -58,6 +61,18 @@ function readCache(): unknown {
   } catch {
     return null
   }
+}
+
+function readPending(): CloudBook[] {
+  try {
+    return parseLibrary({ books: JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]') })
+  } catch {
+    return []
+  }
+}
+
+function persistPending() {
+  localStorage.setItem(STORAGE.CLOUD_PENDING, JSON.stringify([...durable.values()]))
 }
 
 /** A relative path that stays inside the book folder */
@@ -127,6 +142,8 @@ async function readConfig(): Promise<S3Config | null> {
     // trim(): a BOM from a Windows editor is whitespace too
     const c = JSON.parse(typeof data === 'string' ? data.trim() : '') as Partial<S3Config>
     if (!c.endpoint || !c.bucket || !c.accessKey || !c.secretKey) return null
+    const endpoint = new URL(c.endpoint)
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) return null
     return { endpoint: c.endpoint, bucket: c.bucket, accessKey: c.accessKey, secretKey: c.secretKey, region: c.region }
   } catch {
     return null
@@ -176,9 +193,19 @@ async function fetchBook(cfg: S3Config, book: CloudBook, job: CloudJob): Promise
   job.done = 0
   for (const f of book.files) {
     const path = `${dir}/${f.name}`
-    if ((await sizeOf(path)) !== f.size) {
-      await Filesystem.downloadFile({ url: await presignGet(cfg, f.key), path, directory: Directory.ExternalStorage })
-      if ((await sizeOf(path)) !== f.size) throw new Error(`incomplete: ${f.name}`)
+    const existingSize = await sizeOf(path)
+    if (existingSize !== f.size) {
+      // Never replace a user-owned file. Incomplete cloud downloads stay at a separate path.
+      if (existingSize >= 0) throw new Error(`conflicting local file: ${f.name}`)
+      const temporary = path + '.leerio-part'
+      await Filesystem.downloadFile({
+        url: await presignGet(cfg, f.key),
+        path: temporary,
+        directory: Directory.ExternalStorage,
+      })
+      if ((await sizeOf(temporary)) !== f.size) throw new Error(`incomplete: ${f.name}`)
+      if ((await sizeOf(path)) >= 0) throw new Error(`conflicting local file: ${f.name}`)
+      await Filesystem.rename({ from: temporary, to: path, directory: Directory.ExternalStorage })
     }
     job.done += f.size
   }
@@ -197,6 +224,8 @@ async function runQueue(): Promise<void> {
       job.state = 'downloading'
       try {
         await fetchBook(cfg, book, job)
+        durable.delete(folder)
+        persistPending()
         delete jobs.value[folder]
       } catch {
         job.state = 'failed'
@@ -211,6 +240,13 @@ async function runQueue(): Promise<void> {
 function download(book: CloudBook): void {
   const job = jobs.value[book.folder]
   if (job && job.state !== 'failed') return
+  durable.set(book.folder, book)
+  try {
+    persistPending()
+  } catch {
+    jobs.value[book.folder] = { state: 'failed', done: 0 }
+    return
+  }
   jobs.value[book.folder] = { state: 'queued', done: job?.done ?? 0 }
   pending.set(book.folder, book)
   void runQueue()
