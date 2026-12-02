@@ -9,6 +9,7 @@ const native = registerPlugin<{
 export function matchesEdition(book: FsBookMeta, edition: AudioEdition): boolean {
   return (
     /^edition:[a-f0-9]{64}$/.test(edition.id) &&
+    Array.isArray(edition.files) &&
     edition.files.length === book.tracks.length &&
     book.tracks.every((track, i) => track.path === edition.files[i]?.path)
   )

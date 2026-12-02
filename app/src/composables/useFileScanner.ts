@@ -155,24 +155,23 @@ export function useFileScanner() {
   }
 
   async function validateFsBooks(): Promise<void> {
-    if (!isNative) return
+    if (!isNative || !(await requestPermissions())) return
     const toRemove: string[] = []
     for (const [id, book] of Object.entries(fsBooks.value)) {
-      if (!(await folderExists(book.folderPath))) toRemove.push(id)
+      if ((await folderState(book.folderPath)) === 'missing') toRemove.push(id)
     }
-    for (const id of toRemove) {
-      delete fsBooks.value[id]
-    }
+    for (const id of toRemove) delete fsBooks.value[id]
     if (toRemove.length > 0) persist()
   }
 
-  /** One book's folder is still on the device; a vanished book leaves the library. Startup resume checks this. */
+  /** An inaccessible folder is not evidence that the user's book was deleted. */
   async function checkFsBook(id: string): Promise<boolean> {
     const book = fsBooks.value[id]
     if (!book) return false
-    if (!isNative || (await folderExists(book.folderPath))) return true
-    removeFsBook(id)
-    return false
+    if (!isNative) return true
+    const state = await folderState(book.folderPath)
+    if (state === 'missing') removeFsBook(id)
+    return state === 'present'
   }
 
   async function scanFolder(path: string): Promise<{ tracks: FsTrack[]; sizeBytes: number }> {
@@ -222,7 +221,8 @@ export function useFileScanner() {
       const existing = Object.values(fsBooks.value).find((b) => b.folderPath === book.folderPath)
       const conflict = fsBooks.value[book.id]
       const id = existing?.id ?? (conflict ? filesystemPathId(book.folderPath) : book.id)
-      const sameTracks = existing?.tracks.length === book.tracks.length &&
+      const sameTracks =
+        existing?.tracks.length === book.tracks.length &&
         existing.tracks.every((track, i) => track.path === book.tracks[i]?.path)
       fsBooks.value[id] = { ...existing, ...book, id, edition: sameTracks ? existing?.edition : undefined }
     }
@@ -300,12 +300,14 @@ export function filesystemPathId(path: string): string {
   return `fs:path:${hex}`
 }
 
-async function folderExists(path: string): Promise<boolean> {
+async function folderState(path: string): Promise<'present' | 'missing' | 'unknown'> {
   try {
     await Filesystem.stat({ path, directory: Directory.ExternalStorage })
-    return true
-  } catch {
-    return false
+    return 'present'
+  } catch (error) {
+    const code = (error as { code?: string })?.code
+    // Capacitor Filesystem's documented not-found error. A permission or I/O failure is not deletion.
+    return code === 'OS-PLUG-FILE-0008' ? 'missing' : 'unknown'
   }
 }
 

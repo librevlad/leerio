@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PlayBillingPlugin.class);
         registerPlugin(BackupPlugin.class);
         registerPlugin(AudioIdentityPlugin.class);
+        registerPlugin(ListeningSharePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

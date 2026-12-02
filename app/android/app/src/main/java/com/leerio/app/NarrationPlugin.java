@@ -238,7 +238,7 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
         }
         JSArray chapters = call.getArray("chapters");
         String dir = call.getString("dir", "");
-        if (chapters == null || chapters.length() == 0 || dir.isEmpty()) {
+        if (chapters == null || chapters.length() == 0 || !safeJob(dir, chapters)) {
             call.reject("bad_request", "bad_request");
             return;
         }
@@ -247,6 +247,29 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
         if (Build.VERSION.SDK_INT < 29 && getPermissionState("storage") != PermissionState.GRANTED) need.add("storage");
         if (need.isEmpty()) startJob(call);
         else requestPermissionForAliases(need.toArray(new String[0]), call, "startAfterPermissions");
+    }
+
+    private static boolean safeJob(String dir, JSArray chapters) {
+        if (!dir.startsWith("Audiobooks/") || dir.length() > 240) return false;
+        String folder = dir.substring("Audiobooks/".length());
+        if (!safeName(folder)) return false;
+        java.util.HashSet<String> names = new java.util.HashSet<>();
+        try {
+            for (int i = 0; i < chapters.length(); i++) {
+                JSONObject chapter = chapters.getJSONObject(i);
+                String file = chapter.getString("file");
+                if (!safeName(file) || !file.endsWith(".m4a") || !names.add(file)) return false;
+                if (chapter.getString("text").isEmpty()) return false;
+            }
+        } catch (JSONException e) {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean safeName(String name) {
+        return !name.isEmpty() && !name.equals(".") && !name.equals("..")
+            && !name.contains("/") && !name.contains("\\") && name.indexOf(0) == -1;
     }
 
     @PermissionCallback
@@ -260,6 +283,10 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
     }
 
     private void startJob(PluginCall call) {
+        if (NarrationService.isActive()) {
+            call.reject("busy", "busy");
+            return;
+        }
         Context ctx = getContext();
         shutdownPreview();
         try {

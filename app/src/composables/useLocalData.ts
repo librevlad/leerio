@@ -122,7 +122,7 @@ export function useLocalData() {
 
   async function addBookmark(bookId: string, bm: Omit<Bookmark, 'id'>): Promise<Bookmark> {
     const list = await getBookmarks(bookId)
-    const entry: Bookmark = { ...bm, id: Date.now() } as Bookmark
+    const entry: Bookmark = { ...bm, id: Math.max(Date.now(), ...list.map((b) => b.id + 1)) } as Bookmark
     list.push(entry)
     await set(bookId, list, bookmarkStore)
     return entry

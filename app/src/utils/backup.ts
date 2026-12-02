@@ -150,7 +150,12 @@ export async function createBackup(): Promise<string> {
     const key = localStorage.key(i)
     if (!key) continue
     const value = localStorage.getItem(key)
-    if (value !== null && allowedPreference(key, value)) preferences[key] = value
+    if (value === null) continue
+    try {
+      if (allowedPreference(key, value)) preferences[key] = value
+    } catch {
+      // A damaged optional preference must not prevent export of the rest.
+    }
   }
   const payload: Backup = {
     format: 'leerio-backup',
@@ -170,7 +175,10 @@ export async function restoreBackup(json: string): Promise<void> {
   for (const [key, value] of Object.entries(backup.preferences)) {
     if (key === STORAGE.FS_BOOKS) {
       const current = JSON.parse(localStorage.getItem(key) || '{}')
-      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(value), ...current }))
+      const imported = JSON.parse(value) as Record<string, Record<string, unknown>>
+      // A file identity is device-local evidence; imported books must be re-identified.
+      for (const book of Object.values(imported)) delete book.edition
+      localStorage.setItem(key, JSON.stringify({ ...imported, ...current }))
     } else if (localStorage.getItem(key) === null) {
       localStorage.setItem(key, value)
     }

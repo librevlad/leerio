@@ -4,13 +4,44 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usePlayer } from '../composables/usePlayer'
 import { trackDisplayName } from '../utils/format'
-import { IconPlay, IconPause, IconX } from '../components/shared/icons'
+import { IconPlay, IconPause, IconX, IconBookmark } from '../components/shared/icons'
+import { useLocalData } from '../composables/useLocalData'
+import { useToast } from '../composables/useToast'
 
 const router = useRouter()
 const { t } = useI18n()
 
-const { currentBook, currentTrack, isPlaying, isLoading, overallProgress, togglePlay, skipForward, skipBackward } =
-  usePlayer()
+const {
+  currentBook,
+  currentTrack,
+  currentTrackIndex,
+  currentTime,
+  duration,
+  formatTime,
+  isPlaying,
+  isLoading,
+  overallProgress,
+  togglePlay,
+  skipForward,
+  skipBackward,
+} = usePlayer()
+const local = useLocalData()
+const toast = useToast()
+
+async function addBookmark() {
+  if (!currentBook.value || isLoading.value) return
+  try {
+    await local.addBookmark(currentBook.value.id, {
+      track: currentTrackIndex.value,
+      time: currentTime.value,
+      note: '',
+      ts: new Date().toISOString(),
+    })
+    toast.success(t('player.bookmarkAdded'))
+  } catch {
+    toast.error(t('player.bookmarkError'))
+  }
+}
 
 const chapterName = computed(() => {
   if (!currentTrack.value) return ''
@@ -37,6 +68,15 @@ function exit() {
           {{ chapterName }}
         </p>
       </div>
+      <button
+        class="mr-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-0"
+        style="background: rgba(255, 255, 255, 0.08)"
+        :aria-label="t('player.addBookmark')"
+        :disabled="!currentBook || isLoading"
+        @click="addBookmark"
+      >
+        <IconBookmark :size="22" />
+      </button>
       <button
         class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-0 transition-colors"
         style="background: rgba(255, 255, 255, 0.08)"
@@ -96,8 +136,12 @@ function exit() {
         <div
           class="h-full rounded-full transition-all duration-500"
           style="background: linear-gradient(90deg, #ff8a00, #ffaa40)"
-          :style="{ width: overallProgress + '%' }"
+          :style="{ width: Math.min(100, Math.max(0, overallProgress)) + '%' }"
         />
+      </div>
+      <div class="mt-2 flex justify-between text-[13px] text-white/60 tabular-nums">
+        <span>{{ formatTime(currentTime) }}</span>
+        <span>{{ formatTime(duration) }}</span>
       </div>
     </div>
   </div>

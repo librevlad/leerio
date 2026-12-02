@@ -298,13 +298,22 @@ public class NarrationService extends Service {
                     deleteQuietly(wav);
                 }
                 long size = m4a.length();
-                String path = publish(m4a, dir, ch.getString("file"), created);
+                String filename = ch.getString("file");
+                File existingOutput = new File(Environment.getExternalStorageDirectory(), dir + "/" + filename);
+                // An uncheckpointed file may belong to a previously interrupted publish. Never overwrite it.
+                if (existingOutput.exists()) throw new NarrationException("storage");
+                String path = publish(m4a, dir, filename, created);
                 deleteQuietly(m4a);
 
                 files.put(new JSONObject().put("index", i).put("title", ch.optString("title"))
                     .put("path", path).put("durationMs", durationUs / 1000).put("size", size));
                 // Flush the checkpoint before advertising a finished chapter.
-                writeText(statusFile(this), status.toString());
+                try {
+                    writeText(statusFile(this), status.toString());
+                } catch (IOException e) {
+                    files.remove(files.length() - 1);
+                    throw e;
+                }
                 created.clear();
                 emit("chapterDone", status);
             }

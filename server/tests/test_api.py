@@ -221,16 +221,18 @@ class TestPlaybackConflict:
         assert api_client.put("/api/books/999999/playback", json={"track_index": 0, "position": 1}).status_code == 404
 
 
-def test_edition_position_is_private(api_client, anon_client):
+def test_edition_position_is_private(api_client):
     # The same exact audio edition can be identified on two devices without uploading the audio.
     url = "/api/books/edition:" + "a" * 64 + "/playback"
     assert api_client.put(url, json={"track_index": 4, "position": 120}).status_code == 200
     assert api_client.get(url).json()["track_index"] == 4
     # Explicitly test the public endpoint without an authenticated user.
-    from server.api import get_playback
-    from fastapi import HTTPException
     import pytest
+    from fastapi import HTTPException
+
+    from server.api import get_playback
 
     with pytest.raises(HTTPException) as error:
         get_playback("edition:" + "a" * 64, None)
     assert error.value.status_code == 401
+    assert get_playback("edition:" + "a" * 64, {"user_id": "different-user"})["position"] == 0

@@ -460,6 +460,7 @@ export default {
     fsNotFound: 'Книга доступна лише на пристрої, де вона була додана',
   },
   player: {
+    sharePosition: 'Поділитися місцем прослуховування',
     title: 'Плеєр',
     trackN: 'Трек {n} з {total}',
     endOfTrack: 'Кінець треку',

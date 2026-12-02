@@ -1,0 +1,27 @@
+# Leerio release acceptance
+
+This is a release gate, not a declaration of device acceptance.
+
+## Automated
+
+- Run frontend unit, type, lint, formatting, production build, backend tests, Playwright and Android lint/unit tests.
+- A signed APK and AAB must be built only after all checks pass. A debug APK is not a substitute.
+- Maintain a versioned release artifact for rollback.
+
+## Physical acceptance (Android phone and car head unit, use test data)
+
+- Export metadata to the Android document picker; verify the file outside the application sandbox. Copy original audio independently. Restore after a clean install; verify notes, bookmarks, local book index, and positions. Do not uninstall a live app before this passes.
+- Link the same exact ordered audio files on both devices (book detail, link positions). The first hash reads the audio, but only the digest and position are transmitted. Confirm that a different narrator or edited file does not match. A server with the matching API and authenticated account is required.
+- Exercise eight-hour locked-screen playback, audio focus during a navigation instruction, calls, Bluetooth reconnect, low-memory process kill, reboot, repeat Play/Pause and chapter transitions. Measure local start latency and position loss; do not infer these from browser tests.
+- Narrate EPUB/FB2 with installed Ukrainian/Russian voices. Pause after a completed chapter, reboot, resume, listen to available chapters, and verify output audio. Check storage-full and a kill during publish. Uncheckpointed conflicting files must never be overwritten.
+- Cloud downloads: cut network halfway, restart, retry, and check final files. Queue persists; retry works at file boundaries (not HTTP byte-range resume). User-owned conflicting files must not be overwritten.
+- Use the car bookmark action and the share sheet while parked. Verify chosen JARVIS/Telegram destination manually; this does not auto-send or require secrets.
+- Test Play Billing with licensed tester accounts: purchase, pending, cancel, expiry, refund, restore online/offline. Preserve the existing owner-approved free plan until a separate pricing experiment is accepted.
+
+## Deployment
+
+Do not enable the legacy deploy workflow on the shared VPS. Prepare a separate service behind the existing proxy, test authentication and backup/restore of SQLite and owner-supplied storage credentials. Keep TTS on device. Production configuration and Google Play publication are explicit release gates, not test results.
+
+## Known scope
+
+Metadata backup excludes audio blobs, account credentials and purchases. Exact-file identity does not merge different encodings or chapter layouts. Local filesystem access depends on Android storage permissions; no claim of universal SD-card support. Native MediaSession/audio focus is subject to physical acceptance. Sharing a listening position is not transcription or a direct JARVIS API integration.

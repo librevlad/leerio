@@ -459,6 +459,7 @@ export default {
     fsNotFound: 'This book is only available on the device where it was added',
   },
   player: {
+    sharePosition: 'Share listening position',
     title: 'Player',
     trackN: 'Track {n} of {total}',
     endOfTrack: 'End of track',

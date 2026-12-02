@@ -238,7 +238,19 @@ function savePosition() {
   const bookId = currentBook.value.id
   const trackIdx = pending ? pending.trackIndex : currentTrackIndex.value
   const pos = pending ? pending.position : currentTime.value
-  const snapshot = { track_index: trackIdx, position: pos, updated: new Date().toISOString() }
+  if (!Number.isInteger(trackIdx) || trackIdx < 0 || !Number.isFinite(pos) || pos < 0) return
+  let previous: PlaybackPosition | null = null
+  try {
+    previous = JSON.parse(localStorage.getItem(`${STORAGE.POSITION_PREFIX}${bookId}`) || 'null')
+  } catch {
+    /* Use the current valid position. */
+  }
+  const unchanged = previous?.track_index === trackIdx && previous.position === pos
+  const snapshot = {
+    track_index: trackIdx,
+    position: pos,
+    updated: unchanged && previous?.updated ? previous.updated : new Date().toISOString(),
+  }
   localData.setPosition(bookId, snapshot).catch(() => {})
 
   const pct = Math.round(overallProgress.value)
@@ -842,6 +854,7 @@ function nextTrack() {
   if (currentBook.value?.id.startsWith('fs:')) {
     const book = useFileScanner().getFsBook(currentBook.value.id)
     if (book && book.tracks.length > tracks.value.length) {
+      activeEdition = null // A growing narration is a different edition; re-identify it once complete.
       tracks.value = book.tracks.map((track) => ({ ...track }))
     }
   }

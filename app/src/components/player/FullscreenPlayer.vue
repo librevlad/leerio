@@ -10,6 +10,7 @@ import { trackDisplayName as _trackDisplayName } from '../../utils/format'
 import { useLocalData } from '../../composables/useLocalData'
 import { useAuth } from '../../composables/useAuth'
 import type { Bookmark } from '../../types'
+import { shareListening } from '../../utils/shareListening'
 import {
   IconChevronDown,
   IconChevronUp,
@@ -100,7 +101,7 @@ async function deleteBookmark(bm: Bookmark) {
   if (!currentBook.value) return
   try {
     await local.removeBookmark(currentBook.value.id, bm.id)
-    if (isLoggedIn.value && bm.id) {
+    if (isLoggedIn.value && bm.id && !/^(fs|lb):/.test(currentBook.value.id)) {
       await api.removeBookmark(bm.id).catch(() => {})
     }
     await loadBookmarks()
@@ -226,13 +227,28 @@ const bookmarkPop = ref(false)
 const local = useLocalData()
 const { isLoggedIn } = useAuth()
 
+async function shareBookmark() {
+  const book = currentBook.value
+  if (!book) return
+  try {
+    await shareListening({
+      title: book.title,
+      author: book.author,
+      chapter: trackDisplayName(tracks.value[currentTrackIndex.value]?.filename ?? '', currentTrackIndex.value),
+      seconds: currentTime.value,
+    })
+  } catch {
+    toast.error(t('player.bookmarkError'))
+  }
+}
+
 async function addBookmark() {
   if (!currentBook.value) return
   try {
     const bm = { track: currentTrackIndex.value, time: currentTime.value, note: '', ts: new Date().toISOString() }
     await local.addBookmark(currentBook.value.id, bm)
-    if (isLoggedIn.value) {
-      await api.addBookmark(currentBook.value.id, currentTrackIndex.value, currentTime.value)
+    if (isLoggedIn.value && !/^(fs|lb):/.test(currentBook.value.id)) {
+      await api.addBookmark(currentBook.value.id, currentTrackIndex.value, currentTime.value).catch(() => {})
     }
     bookmarkPop.value = true
     setTimeout(() => (bookmarkPop.value = false), 400)
@@ -550,6 +566,16 @@ function closeOverlays() {
               @click="addBookmark"
             >
               <IconBookmark :size="16" :class="{ 'icon-pop': bookmarkPop }" />
+            </button>
+
+            <button
+              class="flex h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border-0 px-2 text-[12px] text-(--t3)"
+              style="background: rgba(255, 255, 255, 0.04)"
+              :aria-label="t('player.sharePosition')"
+              :title="t('player.sharePosition')"
+              @click="shareBookmark"
+            >
+              ↗
             </button>
 
             <!-- Go to book page (visible on all viewports) -->
