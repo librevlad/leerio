@@ -23,7 +23,8 @@ public class DocumentTextTest {
         File file = File.createTempFile("pdf-test", ".pdf",
             InstrumentationRegistry.getInstrumentation().getTargetContext().getCacheDir());
         try {
-            try (PdfDocument pdf = new PdfDocument(); FileOutputStream out = new FileOutputStream(file)) {
+            PdfDocument pdf = new PdfDocument();
+            try (FileOutputStream out = new FileOutputStream(file)) {
                 PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(400, 500, 1).create());
                 Paint paint = new Paint();
                 paint.setTextSize(18);
@@ -31,6 +32,8 @@ public class DocumentTextTest {
                 pdf.finishPage(page);
                 pdf.finishPage(pdf.startPage(new PdfDocument.PageInfo.Builder(400, 500, 2).create()));
                 pdf.writeTo(out);
+            } finally {
+                pdf.close();
             }
             JSObject data = DocumentTextPlugin.extract(file);
             assertEquals(2, data.getInt("pageCount"));

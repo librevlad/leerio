@@ -175,7 +175,10 @@ function onVisible() {
 onMounted(() => {
   void narration.loadVoices()
   if (Capacitor.isNativePlatform()) {
-    void documentText.available().then((result) => (pdfAvailable.value = result.pdf)).catch(() => {})
+    void documentText
+      .available()
+      .then((result) => (pdfAvailable.value = result.pdf))
+      .catch(() => {})
   }
   document.addEventListener('visibilitychange', onVisible)
 })
