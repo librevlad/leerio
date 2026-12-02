@@ -1,0 +1,34 @@
+package com.leerio.app;
+
+import static org.junit.Assert.*;
+import org.junit.Test;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+
+public class NativeBookCatalogTest {
+    @Test public void acceptsOnlyKnownAudioRootsAndExtensions() {
+        assertTrue(NativeBookCatalog.safeRelative("Audiobooks/Book/01.m4b"));
+        assertTrue(NativeBookCatalog.safeRelative("Music/Book/01.MP3"));
+        assertFalse(NativeBookCatalog.safeRelative("Audiobooks/../private.mp3"));
+        assertFalse(NativeBookCatalog.safeRelative("Audiobooks/Book/.leerio-part"));
+        assertFalse(NativeBookCatalog.safeRelative("/data/private.mp3"));
+        assertFalse(NativeBookCatalog.safeRelative("Download\\book.mp3"));
+    }
+
+    @Test public void resolvesExistingFileButNotSymlinkEscape() throws Exception {
+        File root = Files.createTempDirectory("leerio-root").toFile();
+        File allowed = new File(root, "Audiobooks");
+        assertTrue(allowed.mkdir());
+        File song = new File(allowed, "track.mp3");
+        assertTrue(song.createNewFile());
+        assertEquals(song.getCanonicalFile(), NativeBookCatalog.resolve(root, "Audiobooks/track.mp3"));
+        File other = new File(root, "outside.mp3");
+        assertTrue(other.createNewFile());
+        Files.createSymbolicLink(new File(allowed, "bad.mp3").toPath(), other.toPath());
+        try {
+            NativeBookCatalog.resolve(root, "Audiobooks/bad.mp3");
+            fail("escaped audio root");
+        } catch (IOException expected) {}
+    }
+}

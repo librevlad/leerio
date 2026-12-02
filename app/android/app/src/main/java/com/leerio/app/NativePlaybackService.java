@@ -1,0 +1,199 @@
+package com.leerio.app;
+
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import androidx.annotation.Nullable;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.session.LibraryResult;
+import androidx.media3.session.MediaLibraryService;
+import androidx.media3.session.MediaSession;
+import com.google.common.collect.ImmutableList;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
+import java.util.List;
+import org.json.JSONObject;
+
+/** Owns the playlist, audio focus, notification and position independently of the WebView. */
+@UnstableApi
+public final class NativePlaybackService extends MediaLibraryService {
+    static NativePlaybackService instance;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private NativeBookCatalog catalog;
+    private ExoPlayer player;
+    private MediaLibrarySession session;
+    private long sleepDeadline;
+    private boolean sleepAtEnd;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        instance = this;
+        catalog = new NativeBookCatalog(this);
+        player = new ExoPlayer.Builder(this)
+            .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setSeekBackIncrementMs(15_000)
+            .setSeekForwardIncrementMs(30_000)
+            .build();
+        Intent activity = new Intent(this, MainActivity.class);
+        PendingIntent pending = PendingIntent.getActivity(this, 0, activity,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        session = new MediaLibrarySession.Builder(this, player, new LibraryCallback())
+            .setSessionActivity(pending).build();
+        player.addListener(new Player.Listener() {
+            @Override public void onEvents(Player source, Player.Events events) {
+                if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
+                    events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+                    events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) save();
+                if (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
+                    MediaItem item = player.getCurrentMediaItem();
+                    if (item != null) catalog.saveRate(NativeBookCatalog.sourceId(item.mediaId), player.getPlaybackParameters().speed);
+                }
+            }
+            @Override public void onPlayWhenReadyChanged(boolean ready, int reason) {
+                if (!ready && sleepAtEnd && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    setSleep(null);
+                }
+            }
+        });
+        handler.post(tick);
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (player == null) return;
+            if (player.isPlaying()) save();
+            if (sleepDeadline > 0 && SystemClock.elapsedRealtime() >= sleepDeadline) {
+                player.pause();
+                setSleep(null);
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private void save() {
+        if (player == null || player.getPlaybackState() == Player.STATE_IDLE ||
+            player.getPlaybackState() == Player.STATE_BUFFERING) return;
+        MediaItem item = player.getCurrentMediaItem();
+        if (item != null) catalog.savePosition(NativeBookCatalog.sourceId(item.mediaId),
+            NativeBookCatalog.trackIndex(item.mediaId), player.getCurrentPosition(), System.currentTimeMillis());
+    }
+
+    void setSleep(@Nullable Integer minutes) {
+        sleepAtEnd = minutes != null && minutes == -1;
+        sleepDeadline = minutes != null && minutes > 0 ? SystemClock.elapsedRealtime() + minutes * 60_000L : 0;
+        player.setPauseAtEndOfMediaItems(sleepAtEnd);
+    }
+
+    @Nullable Integer sleepMinutes() {
+        if (sleepAtEnd) return 0;
+        if (sleepDeadline <= 0) return null;
+        return (int) Math.max(1, (sleepDeadline - SystemClock.elapsedRealtime() + 59_999) / 60_000);
+    }
+
+    @Override @Nullable public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controller) {
+        return own(controller) || (catalog.externalAllowed() && controller.isTrusted()) ? session : null;
+    }
+
+    private boolean own(MediaSession.ControllerInfo controller) {
+        return getPackageName().equals(controller.getPackageName());
+    }
+
+    void refreshLibrary() {
+        if (session != null) session.notifyChildrenChanged(NativeBookCatalog.ROOT, catalog.books().length(), null);
+    }
+
+    @Override public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        save();
+        if (session != null) session.release();
+        if (player != null) player.release();
+        player = null;
+        session = null;
+        instance = null;
+        super.onDestroy();
+    }
+
+    private final class LibraryCallback implements MediaLibrarySession.Callback {
+        @Override public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(
+            MediaLibrarySession session, MediaSession.ControllerInfo browser, @Nullable LibraryParams params) {
+            return Futures.immediateFuture(LibraryResult.ofItem(catalog.root(), params));
+        }
+
+        @Override public ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> onGetChildren(
+            MediaLibrarySession session, MediaSession.ControllerInfo browser, String parentId,
+            int page, int pageSize, @Nullable LibraryParams params) {
+            try {
+                if (!own(browser) && !catalog.externalAllowed()) {
+                    return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params));
+                }
+                List<MediaItem> children = catalog.children(parentId);
+                int from = (int) Math.min(children.size(), Math.max(0L, (long) page * pageSize));
+                int to = (int) Math.min(children.size(), (long) from + Math.max(0, pageSize));
+                return Futures.immediateFuture(LibraryResult.ofItemList(children.subList(from, to), params));
+            } catch (Exception error) {
+                return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+            }
+        }
+
+        @Override public ListenableFuture<LibraryResult<MediaItem>> onGetItem(
+            MediaLibrarySession session, MediaSession.ControllerInfo browser, String mediaId) {
+            try {
+                if (!own(browser) && !catalog.externalAllowed()) throw new SecurityException();
+                if (NativeBookCatalog.ROOT.equals(mediaId)) return Futures.immediateFuture(LibraryResult.ofItem(catalog.root(), null));
+                JSONObject book = catalog.book(NativeBookCatalog.sourceId(mediaId));
+                if (book == null) throw new IllegalArgumentException();
+                MediaItem item = mediaId.startsWith("book:") ? catalog.bookItem(book)
+                    : catalog.chapter(book, NativeBookCatalog.trackIndex(mediaId), false);
+                return Futures.immediateFuture(LibraryResult.ofItem(item, null));
+            } catch (Exception error) {
+                return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE));
+            }
+        }
+
+        @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onSetMediaItems(
+            MediaSession session, MediaSession.ControllerInfo controller, List<MediaItem> requested,
+            int startIndex, long startPositionMs) {
+            try {
+                if (!own(controller) && !catalog.externalAllowed()) throw new SecurityException();
+                if (requested.isEmpty()) return Futures.immediateFuture(
+                    new MediaSession.MediaItemsWithStartPosition(ImmutableList.of(), C.INDEX_UNSET, C.TIME_UNSET));
+                String selected = requested.get(Math.max(0, Math.min(startIndex, requested.size() - 1))).mediaId;
+                String id = NativeBookCatalog.sourceId(selected);
+                JSONObject book = catalog.book(id);
+                if (book == null) throw new IllegalArgumentException();
+                List<MediaItem> items = catalog.playlist(book);
+                int index = NativeBookCatalog.trackIndex(selected);
+                long position = startPositionMs;
+                if (index < 0) {
+                    JSONObject saved = catalog.position(id);
+                    index = saved.optInt("track", 0);
+                    position = saved.optLong("ms", 0);
+                }
+                if (index < 0 || index >= items.size()) throw new IllegalArgumentException();
+                if (position < 0) position = 0;
+                save();
+                setSleep(null);
+                player.setPlaybackSpeed(catalog.rate(id));
+                return Futures.immediateFuture(new MediaSession.MediaItemsWithStartPosition(items, index, position));
+            } catch (Exception error) {
+                return Futures.immediateFailedFuture(new IllegalArgumentException("Book unavailable"));
+            }
+        }
+
+        @Override public ListenableFuture<List<MediaItem>> onAddMediaItems(
+            MediaSession session, MediaSession.ControllerInfo controller, List<MediaItem> mediaItems) {
+            // Do not accept arbitrary URIs, cross-book queue insertion or unvalidated controller data.
+            return Futures.immediateFailedFuture(new UnsupportedOperationException("Choose a book instead"));
+        }
+    }
+}
