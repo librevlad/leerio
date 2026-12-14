@@ -48,8 +48,8 @@ from .core import (
     LIST_TO_STATUS,
     STATUS_STYLE,
     compute_achievements,
-    count_mp3,
-    estimate_duration_hours,
+    estimate_personal_duration_hours,
+    personal_audio_files,
     find_similar,
     fmt_duration,
     folder_size_mb,
@@ -104,12 +104,8 @@ def _resolve_user_book_path(book_id: str, user: dict | None = None) -> Path | No
         return None
     if uid != user["user_id"]:
         return None
-    books_dir = (
-        Path(os.environ.get("LEERIO_DATA", str(Path(__file__).resolve().parent.parent / "data")))
-        / "users"
-        / uid
-        / "books"
-    )
+    from . import core
+    books_dir = core.USERS_DIR / uid / "books"
     book_dir = books_dir / slug
     # Ensure resolved path stays within books directory
     try:
@@ -219,10 +215,7 @@ _AUDIO_TYPES = {
 
 
 def _audio_files(book_path: Path) -> list[Path]:
-    return sorted(
-        (f for f in book_path.rglob("*") if f.is_file() and f.suffix.lower() in _AUDIO_TYPES),
-        key=lambda f: str(f),
-    )
+    return personal_audio_files(book_path)
 
 
 def _stream_from_filesystem(book_path: Path, track_index: int, request: Request, personal: bool = False):
@@ -1077,7 +1070,7 @@ def get_books(
                 "has_cover": (book_dir / "cover.jpg").exists(),
                 "is_personal": True,
                 "source": ub.get("source", "upload"),
-                "mp3_count": count_mp3(book_dir),
+                "mp3_count": len(personal_audio_files(book_dir)),
             }
             result.append(enriched)
 
@@ -1121,9 +1114,9 @@ def get_book(book_id: str, user: dict | None = Depends(get_optional_user)):
                 "source": meta.get("source", "upload"),
                 "created_at": meta.get("created_at", ""),
                 "size_mb": round(folder_size_mb(ub_path), 1),
-                "mp3_count": count_mp3(ub_path),
-                "duration_hours": estimate_duration_hours(ub_path),
-                "duration_fmt": fmt_duration(estimate_duration_hours(ub_path)),
+                "mp3_count": len(personal_audio_files(ub_path)),
+                "duration_hours": estimate_personal_duration_hours(ub_path),
+                "duration_fmt": fmt_duration(estimate_personal_duration_hours(ub_path)),
                 "timeline": [],
             }
             return enriched
@@ -1927,34 +1920,11 @@ def delete_user_book(slug: str, user: dict = Depends(get_current_user)):
 
 @app.get("/api/user/books/{slug}/tracks")
 def get_user_book_tracks(slug: str, user: dict = Depends(get_current_user)):
-    from .core import UserData
-
-    ud = UserData(user["user_id"])
-    book = ud.user_book_get(slug)
-    if not book:
+    book_id = f"ub:{user['user_id']}:{slug}"
+    book_dir = _resolve_user_book_path(book_id, user)
+    if not book_dir or not (book_dir / "meta.json").is_file():
         raise HTTPException(404, "Book not found")
-    book_dir = Path(book["path"])
-    mp3s = sorted(book_dir.rglob("*.mp3"), key=lambda f: str(f))
-    tracks = []
-    for i, f in enumerate(mp3s):
-        dur = 0.0
-        try:
-            from mutagen.mp3 import MP3
-
-            audio = MP3(str(f))
-            dur = audio.info.length
-        except (OSError, Exception):
-            pass
-        tracks.append(
-            {
-                "index": i,
-                "filename": f.name,
-                "path": str(f.relative_to(book_dir)),
-                "duration": round(dur, 2),
-                "size_bytes": f.stat().st_size,
-            }
-        )
-    return {"book_id": f"ub:{user['user_id']}:{slug}", "count": len(tracks), "tracks": tracks}
+    return get_book_tracks(book_id, user)
 
 
 @app.get("/api/user/books/{slug}/cover")
