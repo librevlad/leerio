@@ -383,7 +383,21 @@ export function extractAuthor(folderName: string): string {
  * Heuristic: folder is probably not an audiobook. Pass the full path ("Music/Scorpions") — Music/ means music.
  * One file is a single, unless it is an M4B: that container is a whole audiobook in one file.
  */
-export function isLikelyNotBook(folderPath: string, tracks: Pick<FsTrack, 'filename'>[]): boolean {
+export function isLikelyNotBook(
+  folderPath: string,
+  tracks: (Pick<FsTrack, 'filename'> & Partial<Pick<FsTrack, 'path'>>)[],
+): boolean {
+  // The scanner explicitly accepts a root Audiobooks M4B as a whole book.
+  // Its filename is the title, not a Music/Recording folder classification.
+  const track = tracks[0]
+  if (
+    tracks.length === 1 &&
+    /^Audiobooks\/[^/\\]+\.m4b$/i.test(folderPath) &&
+    track?.path === folderPath &&
+    /\.m4b$/i.test(track.filename)
+  ) {
+    return false
+  }
   if (tracks.length < 2 && !tracks.some((t) => /\.m4b$/i.test(t.filename))) return true
   if (NOT_BOOK_KEYWORDS.test(folderPath)) return true
   return false
