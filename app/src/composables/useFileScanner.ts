@@ -245,8 +245,11 @@ export function useFileScanner() {
   }
 
   function removeFsBook(id: string) {
-    delete fsBooks.value[id]
-    persist()
+    // Commit metadata first; a failed write must leave the visible library intact.
+    const next = { ...fsBooks.value }
+    delete next[id]
+    localStorage.setItem(STORAGE.FS_BOOKS, JSON.stringify(next))
+    fsBooks.value = next
   }
 
   function setEdition(id: string, edition: AudioEdition) {
