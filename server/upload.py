@@ -23,7 +23,7 @@ from .constants import (
     VALID_AUDIO_HEADERS,
     VALID_IMAGE_HEADERS,
 )
-from .core import UserData, count_mp3, estimate_duration_hours, folder_size_mb, make_slug
+from .core import UserData, estimate_personal_duration_hours, folder_size_mb, make_slug, personal_audio_files
 
 logger = logging.getLogger("leerio.upload")
 
@@ -62,7 +62,7 @@ def list_user_books(user: dict = Depends(get_current_user)):
                 "created_at": b.get("created_at", ""),
                 "is_personal": True,
                 "has_cover": (book_dir / "cover.jpg").exists(),
-                "mp3_count": count_mp3(book_dir),
+                "mp3_count": len(personal_audio_files(book_dir)),
             }
         )
 
@@ -234,7 +234,7 @@ def get_user_book(slug: str, user: dict = Depends(get_current_user)):
     book_dir = Path(meta["path"])
     book_id = f"ub:{user['user_id']}:{slug}"
 
-    dur = estimate_duration_hours(book_dir)
+    dur = estimate_personal_duration_hours(book_dir)
 
     return {
         "id": book_id,
@@ -246,7 +246,7 @@ def get_user_book(slug: str, user: dict = Depends(get_current_user)):
         "created_at": meta.get("created_at", ""),
         "is_personal": True,
         "has_cover": (book_dir / "cover.jpg").exists(),
-        "mp3_count": count_mp3(book_dir),
+        "mp3_count": len(personal_audio_files(book_dir)),
         "size_mb": round(folder_size_mb(book_dir), 1),
         "duration_hours": dur,
     }
@@ -269,11 +269,7 @@ def get_user_book_tracks(slug: str, user: dict = Depends(get_current_user)):
         raise HTTPException(404, "Book not found")
 
     book_dir = Path(meta["path"])
-    audio_exts = {".mp3", ".m4a", ".m4b", ".ogg", ".opus", ".flac", ".wav"}
-    audio_files = sorted(
-        (f for f in book_dir.rglob("*") if f.suffix.lower() in audio_exts),
-        key=lambda f: str(f),
-    )
+    audio_files = personal_audio_files(book_dir)
     tracks = []
     for i, f in enumerate(audio_files):
         dur = 0.0
