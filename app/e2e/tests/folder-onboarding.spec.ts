@@ -283,7 +283,7 @@ test.describe('fs: Book Detail', () => {
     await page.locator('button:has-text("Загрузить в облако")').click()
 
     // Paywall modal should appear
-    await expect(page.getByRole('button', { name: /Premium/ })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'Вы собрали свою библиотеку' })).toBeVisible({ timeout: 5_000 })
   })
 
   test('synced fs: book shows "In cloud" badge', async ({ page }) => {
