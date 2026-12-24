@@ -1,0 +1,33 @@
+[Unit]
+Description=Leerio API (loopback only, behind Caddy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=leerio
+Group=leerio
+WorkingDirectory=/opt/leerio/current
+Environment=PYTHONPATH=/opt/leerio/current:/opt/leerio/current/libs
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=LEERIO_DATA=/var/lib/leerio
+Environment=LEERIO_BOOKS=/var/lib/leerio/catalog
+Environment=TTS_OPENAI_BASE_URL=
+EnvironmentFile=/etc/leerio/env
+ExecStart=/usr/bin/python3 -m uvicorn server.api:app --host 127.0.0.1 --port 18610 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log
+Restart=on-failure
+RestartSec=5
+# The host has 1 GB and runs other services: this one may never starve them
+MemoryMax=300M
+MemorySwapMax=200M
+CPUWeight=50
+IOWeight=50
+OOMScoreAdjust=500
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=leerio
+StateDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

@@ -81,13 +81,51 @@ describe('free plan limits', () => {
     expect(usePro().limited.value).toBe(true)
   })
 
-  it('does not trust an expired offline entitlement indefinitely', async () => {
-    localStorage.setItem(
-      'leerio_pro',
-      JSON.stringify({ active: true, offers: [monthly], confirmedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 }),
-    )
+  it.each([31, 3650, -3650])(
+    'keeps confirmed Pro with a legacy timestamp %s days old, including clock rollback',
+    async (days) => {
+      localStorage.setItem(
+        'leerio_pro',
+        JSON.stringify({ active: true, offers: [monthly], confirmedAt: Date.now() - days * 24 * 60 * 60 * 1000 }),
+      )
+      play.getEntitlement.mockResolvedValue({ available: false })
+      play.getOffers.mockRejectedValue(new Error('offline'))
+      let m = await load()
+      expect(m.usePro().isPro.value).toBe(true)
+      expect(await m.usePro().restore()).toBe('unavailable')
+      expect(m.usePro().limited.value).toBe(false)
+      m = await load()
+      expect(m.usePro().isPro.value).toBe(true)
+    },
+  )
+
+  it('revokes the cached entitlement only after a successful inactive response and restores after active', async () => {
+    localStorage.setItem('leerio_pro', JSON.stringify({ active: true, offers: [monthly], confirmedAt: 1 }))
+    play.getEntitlement.mockRejectedValue(new Error('offline'))
+    play.getOffers.mockResolvedValue({ available: false })
+    let m = await load()
+    expect(await m.usePro().refresh()).toBe(false)
+    expect(m.usePro().isPro.value).toBe(true)
+    play.getEntitlement.mockResolvedValue({ available: true, active: false })
+    expect(await m.usePro().refresh()).toBe(true)
+    expect(m.usePro().isPro.value).toBe(false)
+    play.getEntitlement.mockResolvedValue({ available: false })
+    m = await load()
+    expect(await m.usePro().refresh()).toBe(false)
+    expect(m.usePro().isPro.value).toBe(false)
+    play.getEntitlement.mockResolvedValue({ available: true, active: true })
+    expect(await m.usePro().restore()).toBe('active')
+    expect(m.usePro().isPro.value).toBe(true)
+  })
+
+  it('does not grant Pro to a previously inactive cache when offline', async () => {
+    localStorage.setItem('leerio_pro', JSON.stringify({ active: false, offers: [monthly], confirmedAt: 1 }))
+    play.getEntitlement.mockRejectedValue(new Error('offline'))
+    play.getOffers.mockResolvedValue({ available: false })
     const { usePro } = await load()
+    await usePro().refresh()
     expect(usePro().isPro.value).toBe(false)
+    expect(usePro().limited.value).toBe(true)
   })
 
   it('are off for Pro, from the cache, before Play answers', async () => {

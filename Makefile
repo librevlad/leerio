@@ -60,7 +60,7 @@ app-format: ## Prettier write
 test: server-test app-test ## Run all tests with coverage
 
 server-test: ## Pytest with coverage
-	pytest --cov=server
+	pytest -n auto --cov=server
 
 app-test: ## Vitest with coverage
 	cd app && npx vitest run --coverage

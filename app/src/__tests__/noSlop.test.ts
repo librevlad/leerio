@@ -11,7 +11,7 @@ const product = import.meta.glob<string>(
     '../../e2e/**/*.ts',
     '../../android/app/src/**/*.{java,xml}',
     '../../*.{ts,js,html,conf}',
-    '../../../{server,scripts}/**/*.{py,sh}',
+    '../../../{server,scripts,deploy}/**/*.{py,sh,service,caddy}',
     '../../../{landing,docs}/*.{html,md}',
     '../../../*.{md,yml,toml}',
     '../../../.github/**/*.yml',

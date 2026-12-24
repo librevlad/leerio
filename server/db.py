@@ -1125,7 +1125,7 @@ def set_user_playback(
            ON CONFLICT(user_id, book_id) DO UPDATE
            SET track_index=excluded.track_index, position=excluded.position,
                filename=excluded.filename, updated=excluded.updated
-           WHERE julianday(excluded.updated) >= julianday(user_playback.updated)
+           WHERE julianday(excluded.updated) > julianday(user_playback.updated)
               OR user_playback.updated IS NULL""",
         (user_id, book_id, track_index, position, filename, updated or datetime.now(timezone.utc).isoformat()),
     )

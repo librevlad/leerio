@@ -273,6 +273,40 @@ def folder_size_mb(path: Path) -> float:
     return total / (1024 * 1024)
 
 
+PERSONAL_AUDIO_EXTENSIONS = frozenset({".mp3", ".m4a", ".m4b", ".ogg", ".opus", ".flac", ".wav"})
+
+
+def personal_audio_files(path: Path) -> list[Path]:
+    """One stable file/index mapping for personal listings, tracks and streaming."""
+    root = path.resolve()
+    files = []
+    for file in path.rglob("*"):
+        if file.suffix.lower() not in PERSONAL_AUDIO_EXTENSIONS:
+            continue
+        try:
+            if file.is_file() and file.resolve().is_relative_to(root):
+                files.append(file)
+        except (OSError, ValueError):
+            continue
+    return sorted(files, key=lambda file: str(file.relative_to(path)))
+
+
+def estimate_personal_duration_hours(path: Path) -> float | None:
+    try:
+        from mutagen import File as MutagenFile
+    except ImportError:
+        return None
+    total = 0.0
+    for file in personal_audio_files(path):
+        try:
+            audio = MutagenFile(str(file))
+            if audio and audio.info:
+                total += audio.info.length
+        except Exception:
+            continue
+    return total / 3600 if total > 0 else None
+
+
 def count_mp3(path: Path) -> int:
     return sum(1 for f in path.rglob("*.mp3"))
 

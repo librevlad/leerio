@@ -216,6 +216,27 @@ describe('useFileScanner', () => {
     expect(fsBooks.value['fs:x']).toBeUndefined()
   })
 
+  it('retains visible metadata when removing a book cannot persist', () => {
+    const { addFsBooks, removeFsBook, fsBooks } = useFileScanner()
+    const id = 'fs:fixture-storage-error'
+    addFsBooks([
+      { id, title: 'Fixture', author: '', folderPath: 'fixture', tracks: [], sizeBytes: 0, synced: false, addedAt: '' },
+    ])
+    const before = localStorage.getItem('leerio_fs_books')
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+      throw new Error('synthetic storage failure')
+    })
+    try {
+      expect(() => removeFsBook(id)).toThrow('synthetic storage failure')
+      expect(fsBooks.value[id]).toBeDefined()
+      expect(localStorage.getItem('leerio_fs_books')).toBe(before)
+    } finally {
+      write.mockRestore()
+    }
+    removeFsBook(id)
+    expect(fsBooks.value[id]).toBeUndefined()
+  })
+
   it('checkFsBook keeps a book whose folder is there and drops a vanished one', async () => {
     native.isNative = true
     const { addFsBooks, checkFsBook, fsBooks } = useFileScanner()

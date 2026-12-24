@@ -9,7 +9,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
-  workers: isCI ? 1 : undefined,
+  // Все ядра раннера: каждый тест открывает свой контекст браузера, общий у них только сервер.
+  workers: isCI ? '100%' : undefined,
   reporter: isCI ? 'github' : 'html',
   timeout: 30_000,
 
