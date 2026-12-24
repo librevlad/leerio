@@ -5,6 +5,10 @@
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 }
 
+/* The player: two panels when there is room for them, two columns when a phone lies on its side */
+@custom-variant split (@media (min-width: 768px) and (min-height: 600px));
+@custom-variant short (@media (orientation: landscape) and (max-height: 599px));
+
 /* ── Tokens ───────────────────────────────────────────────────────────── */
 
 :root {
@@ -12,6 +16,8 @@
      can stay 0 after a cold start (WebView 139 and older) and put page titles under the status bar. */
   --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
   --bg: #0b0b0f;
   --bg-glow: radial-gradient(ellipse 80% 60% at 50% -10%, rgba(255, 138, 0, 0.06) 0%, transparent 70%);
   --card: #121218;
@@ -666,6 +672,10 @@ select option {
 }
 .safe-top {
   padding-top: var(--safe-top);
+}
+.safe-x {
+  padding-right: var(--safe-right);
+  padding-left: var(--safe-left);
 }
 
 /* ── Mini-player transition ─────────────────────────────────────────── */

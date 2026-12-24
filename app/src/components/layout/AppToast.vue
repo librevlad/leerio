@@ -2,6 +2,9 @@
 import { usePlayer } from '../../composables/usePlayer'
 import { useToast, type ToastAction } from '../../composables/useToast'
 
+/** At the top, clear of the controls at the bottom */
+defineProps<{ top?: boolean }>()
+
 const { toasts, remove } = useToast()
 const { isFullscreen } = usePlayer()
 
@@ -20,8 +23,12 @@ const colorMap: Record<string, string> = {
 
 <template>
   <div
-    class="pointer-events-none fixed right-4 left-4 z-[210] flex max-w-sm flex-col gap-2.5 md:top-auto md:right-5 md:bottom-5 md:left-auto md:ml-auto"
-    :class="isFullscreen ? 'top-[calc(var(--safe-top)+64px)]' : 'bottom-20'"
+    class="pointer-events-none fixed z-[210] flex max-w-sm flex-col gap-2.5 md:ml-auto"
+    :class="
+      top || isFullscreen
+        ? 'split:top-auto split:right-5 split:bottom-5 split:left-auto short:right-auto top-[calc(var(--safe-top)+64px)] right-4 left-4'
+        : 'right-4 bottom-20 left-4 md:right-5 md:bottom-5 md:left-auto'
+    "
   >
     <TransitionGroup name="toast">
       <div
