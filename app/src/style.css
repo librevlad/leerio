@@ -22,7 +22,7 @@
   --border-light: rgba(255, 255, 255, 0.1);
   --t1: #ffffff;
   --t2: #a1a1aa;
-  --t3: #505068;
+  --t3: #858598;
   --accent: #ff8a00;
   --accent-2: #ffaa40;
   --accent-soft: rgba(255, 138, 0, 0.12);
@@ -606,7 +606,7 @@ input[type='range']::-moz-range-thumb {
 /* ── Select ───────────────────────────────────────────────────────────── */
 
 select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23505068' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23858598' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
   padding-right: 30px;
