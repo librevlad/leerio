@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import i18n from '../i18n'
+import * as idb from '../test/idbMemory'
 import BookDetailView from './BookDetailView.vue'
 
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
+vi.mock('../utils/cover', () => ({ smallCover: vi.fn(async () => 'data:image/jpeg;base64,new') }))
 const route = vi.hoisted(() => ({ params: { id: '' } }))
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
 vi.mock('@capacitor/core', () => ({
@@ -11,7 +14,7 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => ({ addListener: vi.fn(async () => ({ remove: vi.fn() })) }),
 }))
 vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(true), user: ref(null) }) }))
-const player = vi.hoisted(() => ({ renameBook: vi.fn() }))
+const player = vi.hoisted(() => ({ renameBook: vi.fn(), reorderTracks: vi.fn() }))
 vi.mock('../composables/usePlayer', () => ({
   usePlayer: () => ({ ...player, currentBook: ref(null), isPlaying: ref(false) }),
   resumePosition: () => null,
@@ -88,5 +91,92 @@ describe('correcting the title and author', () => {
   it('a book of the public catalog has nothing to correct', async () => {
     api.getBook.mockResolvedValueOnce({ ...meta, id: '8' })
     expect((await openPage('8')).find('[data-testid="edit-book"]').exists()).toBe(false)
+  })
+})
+
+describe('correcting a device book: cover and chapters', () => {
+  const tracks = [3, 1, 2].map((n, index) => ({ index, filename: `0${n}.mp3`, path: `lb:c/${index}`, duration: 60 }))
+  const stored = () => JSON.parse(localStorage.getItem('leerio_local_books')!)[0]
+  const edit = (w: Awaited<ReturnType<typeof openPage>>) => w.get('[data-testid="edit-book"]').trigger('click')
+
+  async function pickCover(w: Awaited<ReturnType<typeof openPage>>) {
+    const input = w.get('form input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'photo.jpg')] })
+    await input.trigger('change')
+    await flushPromises()
+  }
+
+  async function save(w: Awaited<ReturnType<typeof openPage>>) {
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+  }
+
+  beforeEach(() => {
+    idb.clearAll()
+    i18n.global.locale.value = 'ru'
+    localStorage.setItem('leerio_local_books', JSON.stringify([{ ...meta, id: 'lb:c', tracks }]))
+  })
+
+  it('chapters move with their files, and the player and the saved place follow', async () => {
+    localStorage.setItem('leerio_pos_lb:c', JSON.stringify({ track_index: 0, position: 5 }))
+    const w = await openPage('lb:c')
+    await edit(w)
+    expect(w.findAll('[data-testid="chapter"]').map((c) => c.text())).toEqual(['1Глава 3', '2Глава 1', '3Глава 2'])
+    await w.get('button[aria-label="Опустить «Глава 3»"]').trigger('click')
+    await w.get('button[aria-label="Опустить «Глава 3»"]').trigger('click')
+    await save(w)
+
+    expect(stored().tracks.map((t: { filename: string; path: string }) => [t.filename, t.path])).toEqual([
+      ['01.mp3', 'lb:c/1'],
+      ['02.mp3', 'lb:c/2'],
+      ['03.mp3', 'lb:c/0'],
+    ])
+    expect(JSON.parse(localStorage.getItem('leerio_pos_lb:c')!)).toMatchObject({ track_index: 2, position: 5 })
+    expect(player.reorderTracks).toHaveBeenCalledWith('lb:c', [1, 2, 0])
+    expect(w.find('form').exists()).toBe(false)
+  })
+
+  it.each([
+    ['lb:c', () => stored()],
+    ['fs:a', () => JSON.parse(localStorage.getItem('leerio_fs_books')!)['fs:a']],
+  ])('%s: a cover can be put, seen and taken away', async (id, book) => {
+    const w = await openPage(id)
+    await edit(w)
+    await pickCover(w)
+    await save(w)
+    expect(book().coverDataUrl).toBe('data:image/jpeg;base64,new')
+    expect(w.get('img').attributes('src')).toBe('data:image/jpeg;base64,new')
+
+    await edit(w)
+    await w.get('button[aria-label="Убрать обложку"]').trigger('click')
+    await save(w)
+    expect(book().coverDataUrl).toBeUndefined()
+    expect(w.find('img').exists()).toBe(false)
+  })
+
+  it('a full storage is said in plain words, and what was entered stays', async () => {
+    const w = await openPage('lb:c')
+    await edit(w)
+    await pickCover(w)
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    try {
+      await save(w)
+    } finally {
+      write.mockRestore()
+    }
+    expect(toast.error).toHaveBeenCalledWith('Не хватает места. Удалите ненужные книги и попробуйте снова')
+    expect(w.get('form img').attributes('src')).toBe('data:image/jpeg;base64,new')
+    expect(stored().coverDataUrl).toBeUndefined()
+  })
+
+  it('a book of the server has only its title and author here', async () => {
+    api.getBook.mockResolvedValueOnce({ ...meta, id: 'ub:u1:slug' })
+    const w = await openPage('ub:u1:slug')
+    await edit(w)
+    expect(w.find('form input[type="file"]').exists()).toBe(false)
+    expect(w.find('[data-testid="chapter"]').exists()).toBe(false)
   })
 })
