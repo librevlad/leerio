@@ -285,7 +285,7 @@ export interface TTSEngine {
 export interface LocalTrack {
   index: number
   filename: string
-  path: string // objectURL or filesystem path
+  path: string // key of the audio in IndexedDB; it does not follow `index`
   duration: number
 }
 
@@ -294,7 +294,7 @@ export interface LocalBook {
   title: string
   author: string
   tracks: LocalTrack[]
-  coverDataUrl?: string // base64
+  coverDataUrl?: string
   addedAt: string
 }
 
@@ -323,6 +323,7 @@ export interface FsBookMeta {
   synced: boolean
   addedAt: string
   coverUrl?: string // fetched from Open Library
+  coverDataUrl?: string // chosen by the listener
 }
 
 export interface TTSJob {

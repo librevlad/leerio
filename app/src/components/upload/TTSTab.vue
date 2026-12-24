@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api'
 import { useToast } from '@/composables/useToast'
@@ -28,6 +28,11 @@ const conversionStarted = ref(false)
 const currentJobId = ref('')
 const jobProgress = ref(0)
 const jobStatus = ref('')
+
+/** Something is entered and the conversion has not started */
+const dirty = defineModel<boolean>('dirty', { default: false })
+const entered = computed(() => !!(ttsTitle.value || ttsAuthor.value || ttsFile.value))
+watch([entered, conversionStarted], () => (dirty.value = entered.value && !conversionStarted.value), { flush: 'sync' })
 
 const rateOptions = [
   { label: '0.75x', value: '-25%' },

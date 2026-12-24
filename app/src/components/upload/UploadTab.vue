@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
 import { useTracking } from '@/composables/useTelemetry'
 import { usePlayer } from '@/composables/usePlayer'
+import { useChapterFiles } from '@/composables/useChapterFiles'
 import { api, apiUrl } from '@/api'
 import { ApiError } from '@/utils/apiError'
 import { errorText } from '@/utils/errorText'
+import { UPLOAD_ACCEPT, UPLOAD_FORMATS, guessBookMeta, isUploadable } from '@/utils/audioFiles'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import PaywallModal from '@/components/shared/PaywallModal.vue'
-import { IconUpload, IconMusic, IconX, IconCheck } from '@/components/shared/icons'
+import FileList from './FileList.vue'
+import { IconUpload, IconMusic, IconCheck } from '@/components/shared/icons'
 
 const router = useRouter()
 const { track } = useTracking()
@@ -23,33 +26,29 @@ const touched = ref(false)
 const uploadTitle = ref('')
 const uploadAuthor = ref('')
 const uploadReader = ref('')
-const uploadFiles = ref<File[]>([])
+const { files: uploadFiles, add: addFiles, move: moveFile, remove: removeFile } = useChapterFiles(isUploadable)
 const uploadCover = ref<File | null>(null)
 const uploading = ref(false)
 const uploadProgress = ref(0)
 const dragOver = ref(false)
 const showPaywall = ref(false)
 
-const AUDIO_EXTS = /\.(mp3|m4a|m4b|ogg|opus|flac|wav)$/i
+/** Something is entered and not sent yet */
+const dirty = defineModel<boolean>('dirty', { default: false })
+const uploaded = ref(false)
+const entered = computed(
+  () =>
+    !!(uploadTitle.value || uploadAuthor.value || uploadReader.value || uploadCover.value || uploadFiles.value.length),
+)
+watch([entered, uploaded], () => (dirty.value = entered.value && !uploaded.value), { flush: 'sync' })
 
-function addAudioFiles(files: FileList | File[]) {
-  for (const f of files) {
-    if (AUDIO_EXTS.test(f.name) && !uploadFiles.value.some((x) => x.name === f.name)) {
-      uploadFiles.value.push(f)
-    }
-  }
-  // Auto-fill title from first file if empty
-  if (!uploadTitle.value && uploadFiles.value.length > 0) {
-    const name = uploadFiles.value[0]!.name.replace(/\.[^.]+$/, '')
-    // Try "Author - Title" pattern
-    if (name.includes(' - ')) {
-      const parts = name.split(' - ')
-      uploadAuthor.value = parts[0]?.trim() ?? ''
-      uploadTitle.value = parts.slice(1).join(' - ').trim()
-    } else {
-      uploadTitle.value = name
-    }
-  }
+function addAudioFiles(files: FileList) {
+  addFiles(files)
+  const first = uploadFiles.value[0]
+  if (uploadTitle.value || !first) return
+  const meta = guessBookMeta(first)
+  uploadTitle.value = meta.title
+  uploadAuthor.value ||= meta.author
 }
 
 function onFilesChange(e: Event) {
@@ -71,20 +70,7 @@ function onCoverChange(e: Event) {
   }
 }
 
-function removeFile(index: number) {
-  uploadFiles.value.splice(index, 1)
-}
-
 async function handleUpload() {
-  if (!uploadTitle.value.trim()) {
-    toast.error(t('upload.errTitleRequired'))
-    return
-  }
-  if (uploadFiles.value.length === 0) {
-    toast.error(t('upload.errFilesRequired'))
-    return
-  }
-
   uploading.value = true
   uploadProgress.value = 0
   track('upload_started', { files: uploadFiles.value.length })
@@ -124,6 +110,7 @@ async function handleUpload() {
     })
 
     track('upload_completed', { files: uploadFiles.value.length })
+    uploaded.value = true
     toast.success(t('upload.successUploaded'))
 
     // Autoplay: load the uploaded book and start playing immediately
@@ -191,7 +178,7 @@ async function handleUpload() {
       </div>
     </div>
 
-    <!-- MP3 Files -->
+    <!-- Audio files -->
     <div class="card px-5 py-5">
       <label class="mb-3 block text-[12px] font-semibold text-(--t2)">{{ t('upload.labelMp3') }}</label>
       <div
@@ -208,50 +195,18 @@ async function handleUpload() {
         <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-white/[0.06]">
           <IconMusic :size="24" class="text-(--t2)" />
         </div>
-        <p class="mb-1 text-[13px] font-medium text-(--t2)">{{ t('upload.dragDrop') }}</p>
-        <p class="mb-3 text-[12px] text-(--t3)">{{ t('upload.orSelect') }}</p>
+        <p class="mb-3 hidden text-[13px] font-medium text-(--t2) lg:block">{{ t('upload.dragDrop') }}</p>
         <label
-          class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-(--accent-soft) px-4 py-2 text-[12px] font-medium text-(--accent) transition-all hover:bg-(--accent)/20"
+          class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg bg-(--accent-soft) px-4 py-2 text-[12px] font-medium text-(--accent) transition-all hover:bg-(--accent)/20"
         >
           <IconUpload :size="14" />
           {{ t('upload.selectFiles') }}
-          <input
-            type="file"
-            accept=".mp3,.m4a,.m4b,.ogg,.opus,.flac,.wav"
-            multiple
-            class="hidden"
-            @change="onFilesChange"
-          />
+          <input type="file" :accept="UPLOAD_ACCEPT" multiple class="hidden" @change="onFilesChange" />
         </label>
-        <p class="mt-2 text-[11px] text-(--t3)">MP3, M4A, M4B, OGG, FLAC, WAV</p>
+        <p class="mt-2 text-[11px] text-(--t3)">{{ UPLOAD_FORMATS }}</p>
       </div>
 
-      <!-- File list -->
-      <div v-if="uploadFiles.length" class="mt-4 space-y-1.5">
-        <div class="mb-2 text-[11px] font-semibold text-(--t3)">
-          {{ uploadFiles.length }} {{ t('plural.file', uploadFiles.length) }}
-        </div>
-        <div
-          v-for="(file, i) in uploadFiles"
-          :key="i"
-          class="flex items-center justify-between rounded-xl bg-white/[0.03] px-3.5 py-2.5"
-        >
-          <div class="flex min-w-0 items-center gap-2.5">
-            <IconMusic :size="14" class="flex-shrink-0 text-(--t3)" />
-            <span class="truncate text-[12px] text-(--t2)">{{ file.name }}</span>
-            <span class="flex-shrink-0 text-[11px] text-(--t3)"
-              >{{ (file.size / 1024 / 1024).toFixed(1) }} {{ t('upload.mb') }}</span
-            >
-          </div>
-          <button
-            class="flex-shrink-0 rounded-full p-1 text-(--t3) transition-all hover:bg-red-500/15 hover:text-red-400"
-            :aria-label="t('upload.deleteFileAria')"
-            @click="removeFile(i)"
-          >
-            <IconX :size="14" />
-          </button>
-        </div>
-      </div>
+      <FileList v-if="uploadFiles.length" class="mt-4" :files="uploadFiles" @move="moveFile" @remove="removeFile" />
     </div>
 
     <!-- Cover -->

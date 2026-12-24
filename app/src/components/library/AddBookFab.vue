@@ -7,6 +7,7 @@ import { usePlayer } from '../../composables/usePlayer'
 import { useAuth } from '../../composables/useAuth'
 import { useNarration } from '../../composables/useNarration'
 import { useCloud } from '../../composables/useCloud'
+import { UPLOAD_FORMATS } from '../../utils/audioFiles'
 import { IconPlus } from '../shared/icons'
 
 const router = useRouter()
@@ -44,9 +45,9 @@ function openCloud() {
   router.push('/cloud')
 }
 
-function pickFiles() {
+function openUpload() {
   close()
-  router.push('/upload')
+  router.push('/upload?tab=upload')
 }
 
 function openLocal() {
@@ -103,7 +104,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         v-if="isOpen"
         role="menu"
         :aria-label="t('fab.menuLabel')"
-        class="fixed right-4 z-50 w-[220px] rounded-2xl p-1.5 shadow-2xl"
+        class="fixed right-4 z-50 w-[248px] rounded-2xl p-1.5 shadow-2xl"
         :style="{ bottom: `calc(${bottomOffset()} + 60px)` }"
         style="background: var(--card-solid)"
       >
@@ -120,10 +121,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           >
             📱
           </div>
-          <div>
-            <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.scan') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.scanHint') }}</div>
-          </div>
+          <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.scan') }}</div>
         </button>
 
         <!-- The owner's cloud bucket (APK with cloud.json) -->
@@ -140,32 +138,28 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </div>
         </button>
 
-        <!-- Files (server upload) -->
+        <!-- Upload to the server -->
         <button
           v-if="serverItems"
           role="menuitem"
           class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06]"
-          @click="pickFiles"
+          @click="openUpload"
         >
           <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06] text-[16px]">📄</div>
           <div>
             <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.files') }}</div>
-            <div class="text-[10px] text-(--t3)">MP3, M4A, M4B, ZIP</div>
+            <div class="text-[10px] text-(--t3)">{{ UPLOAD_FORMATS }}</div>
           </div>
         </button>
 
-        <!-- Local (web only — saves to IndexedDB, no server upload) -->
+        <!-- Files kept on the device: needs no server -->
         <button
-          v-if="!isNative"
           role="menuitem"
           class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06]"
           @click="openLocal"
         >
           <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06] text-[16px]">📂</div>
-          <div>
-            <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.local') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.localHint') }}</div>
-          </div>
+          <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.local') }}</div>
         </button>
 
         <!-- Divider -->
@@ -212,10 +206,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           @click="openTTS"
         >
           <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06] text-[16px]">🗣</div>
-          <div>
-            <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.tts') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.ttsHint') }}</div>
-          </div>
+          <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.tts') }}</div>
         </button>
       </div>
     </transition>

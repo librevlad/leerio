@@ -1,7 +1,10 @@
 package com.leerio.app;
 
 import android.Manifest;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -26,7 +29,7 @@ public class AudioPermissionPlugin extends Plugin {
     public void request(PluginCall call) {
         // Below Android 13 READ_EXTERNAL_STORAGE (requested by Filesystem) covers audio files
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || getPermissionState("audio") == PermissionState.GRANTED) {
-            resolve(call, true);
+            resolve(call, PermissionState.GRANTED);
             return;
         }
         requestPermissionForAlias("audio", call, "audioCallback");
@@ -34,12 +37,21 @@ public class AudioPermissionPlugin extends Plugin {
 
     @PermissionCallback
     private void audioCallback(PluginCall call) {
-        resolve(call, getPermissionState("audio") == PermissionState.GRANTED);
+        resolve(call, getPermissionState("audio"));
     }
 
-    private void resolve(PluginCall call, boolean granted) {
+    /** After a final refusal Android no longer shows the question: access is given in the app's settings. */
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        Uri app = Uri.fromParts("package", getContext().getPackageName(), null);
+        getActivity().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app));
+        call.resolve();
+    }
+
+    private void resolve(PluginCall call, PermissionState state) {
         JSObject ret = new JSObject();
-        ret.put("granted", granted);
+        ret.put("granted", state == PermissionState.GRANTED);
+        ret.put("blocked", state == PermissionState.DENIED);
         call.resolve(ret);
     }
 }

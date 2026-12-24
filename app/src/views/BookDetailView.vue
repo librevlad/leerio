@@ -31,7 +31,7 @@ import { isCatalogBook } from '../composables/useBookmarks'
 import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
 import { useFileScanner } from '../composables/useFileScanner'
-import { useLocalBooks } from '../composables/useLocalBooks'
+import { saveErrorText, useLocalBooks, type LocalBookChanges } from '../composables/useLocalBooks'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { ApiError } from '../utils/apiError'
 import { deviceBook } from '../utils/deviceBook'
@@ -93,11 +93,11 @@ watch(
   },
 )
 
-const lbCoverDataUrl = ref('')
+const deviceCover = ref('')
 const coverSrc = computed(() => {
   if (!book.value) return ''
   const id = book.value.id
-  if (id.startsWith('lb:')) return lbCoverDataUrl.value
+  if (id.startsWith('lb:') || id.startsWith('fs:')) return deviceCover.value
   if (id.startsWith('ub:')) return ''
   return book.value.has_cover ? coverUrl(id) : ''
 })
@@ -123,7 +123,7 @@ async function loadBook() {
     let found: Book
     if (isServerBook(id)) {
       found = await fetchBook(id)
-      lbCoverDataUrl.value = ''
+      deviceCover.value = ''
     } else {
       const meta = getLocalBook(id) ?? getFsBook(id)
       if (!meta) {
@@ -132,7 +132,7 @@ async function loadBook() {
         return
       }
       found = deviceBook(meta)
-      lbCoverDataUrl.value = getLocalBook(id)?.coverDataUrl ?? ''
+      deviceCover.value = meta.coverDataUrl ?? ''
     }
     const [shown] = await withStatus([found])
     if (gen !== loadGeneration || !shown) return
@@ -198,23 +198,33 @@ async function deleteBook() {
 
 const showEdit = ref(false)
 const savingEdit = ref(false)
+/** The list of chapters is read again after their order was changed */
+const chaptersVersion = ref(0)
 
-async function saveEdit(title: string, author: string) {
+async function saveEdit(title: string, author: string, changes: LocalBookChanges) {
   const current = book.value
   if (!current || savingEdit.value) return
   const id = current.id
   savingEdit.value = true
   try {
-    if (id.startsWith('fs:')) editFsBook(id, title, author)
-    else if (id.startsWith('lb:')) editLocalBook(id, title, author)
+    if (id.startsWith('fs:')) editFsBook(id, title, author, changes.coverDataUrl)
+    else if (id.startsWith('lb:')) await editLocalBook(id, title, author, changes)
     else if (id.startsWith('ub:')) await api.updateUserBook(id.split(':').slice(2).join(':'), title, author)
     else await api.updateOwnedBook(id, title, author)
     book.value = { ...current, title, author }
     document.title = `${title} — Leerio`
     player.renameBook(id, title, author)
+    if (changes.coverDataUrl !== undefined) {
+      deviceCover.value = changes.coverDataUrl
+      coverError.value = false
+    }
+    if (changes.order) {
+      player.reorderTracks(id, changes.order)
+      chaptersVersion.value++
+    }
     showEdit.value = false
-  } catch {
-    toast.error(t('book.editError'))
+  } catch (e) {
+    toast.error(saveErrorText(e, t, 'book.editError'))
   } finally {
     savingEdit.value = false
   }
@@ -364,6 +374,7 @@ watch(() => route.params.id, loadBook)
     <div v-else-if="book" class="fade-in">
       <EditBookDialog
         :open="showEdit"
+        :book-id="book.id"
         :title="book.title"
         :author="book.author"
         :busy="savingEdit"
@@ -517,7 +528,7 @@ watch(() => route.params.id, loadBook)
           />
 
           <!-- Chapters -->
-          <BookChapters v-if="book.mp3_count && book.mp3_count > 0" :book="book" />
+          <BookChapters v-if="book.mp3_count && book.mp3_count > 0" :key="chaptersVersion" :book="book" />
 
           <!-- Description -->
           <div class="mt-6">

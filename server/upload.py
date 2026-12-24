@@ -166,9 +166,11 @@ async def _save_book(
 
     book_dir = ud.user_book_create(slug, title, author, reader, source=source)
 
+    # Tracks are played in the order of their names
+    digits = max(2, len(str(len(audio_files))))
     for i, (name, content) in enumerate(audio_files, 1):
         safe_name = _sanitize_filename(name)
-        filename = f"{i:02d}. {safe_name}"
+        filename = f"{i:0{digits}d}. {safe_name}"
         (book_dir / filename).write_bytes(content)
         logger.info("Saved track: %s (%d bytes)", filename, len(content))
 

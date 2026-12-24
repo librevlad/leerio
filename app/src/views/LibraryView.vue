@@ -8,6 +8,7 @@ import EmptyState from '../components/shared/EmptyState.vue'
 import PullIndicator from '../components/shared/PullIndicator.vue'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 import { errorText } from '../utils/errorText'
+import { matchesQuery } from '../utils/search'
 import type { BookStatusValue } from '../types'
 import AddBookFab from '../components/library/AddBookFab.vue'
 
@@ -60,13 +61,7 @@ const filtered = computed(() => {
   if (statusFilter.value) {
     result = result.filter((b) => b.book_status === statusFilter.value)
   }
-  if (query.value) {
-    const q = query.value.toLowerCase()
-    result = result.filter((b) =>
-      [b.title, b.author, b.reader, b.folder].some((text) => text?.toLowerCase().includes(q)),
-    )
-  }
-  return result
+  return result.filter((b) => matchesQuery(query.value, b.title, b.author, b.reader, b.folder))
 })
 
 const visibleBooks = computed(() => filtered.value.slice(0, visibleCount.value))

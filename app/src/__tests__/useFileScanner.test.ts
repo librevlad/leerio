@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const native = vi.hoisted(() => ({ isNative: false, audioGranted: true }))
+const native = vi.hoisted(() => ({ isNative: false, audioGranted: true, audioBlocked: false, openSettings: vi.fn() }))
 
 // Mock Capacitor
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => native.isNative },
-  registerPlugin: () => ({ request: vi.fn(async () => ({ granted: native.audioGranted })) }),
+  registerPlugin: () => ({
+    request: vi.fn(async () => ({ granted: native.audioGranted, blocked: native.audioBlocked })),
+    openSettings: native.openSettings,
+  }),
 }))
 vi.mock('@capacitor/filesystem', () => ({
   Filesystem: {
@@ -37,6 +40,7 @@ describe('useFileScanner', () => {
     localStorage.clear()
     native.isNative = false
     native.audioGranted = true
+    native.audioBlocked = false
     vi.mocked(Filesystem.readdir).mockReset()
   })
 
@@ -104,8 +108,74 @@ describe('useFileScanner', () => {
       Audiobooks: [{ name: 'Book', type: 'directory' }],
       'Audiobooks/Book': [{ name: '1.mp3', type: 'file' }],
     })
-    expect(await useFileScanner().scan()).toEqual([])
+    const { scan, accessDenied } = useFileScanner()
+    expect(await scan()).toEqual([])
     expect(Filesystem.readdir).not.toHaveBeenCalled()
+    expect(accessDenied.value).toBe('ask')
+    native.audioBlocked = true
+    await scan()
+    expect(accessDenied.value).toBe('settings')
+    native.audioGranted = true
+    expect(await scan()).toHaveLength(1)
+    expect(accessDenied.value).toBe(false)
+  })
+
+  it.each([
+    ['prompt-with-rationale', 'ask'],
+    ['denied', 'settings'],
+  ])('Android 12 and older: file access "%s" → %s', async (publicStorage, expected) => {
+    native.isNative = true
+    vi.mocked(Filesystem.requestPermissions).mockResolvedValueOnce({ publicStorage } as never)
+    const { scan, accessDenied } = useFileScanner()
+    await scan()
+    expect(accessDenied.value).toBe(expected)
+  })
+
+  it('native scan: a single audio file next to the book folders is a book', async () => {
+    native.isNative = true
+    mockTree({
+      Audiobooks: [
+        { name: 'Чехов - Палата №6.mp3', type: 'file', size: 100 },
+        { name: 'cover.jpg', type: 'file' },
+      ],
+      Download: [{ name: 'book.opus', type: 'file', size: 50 }],
+    })
+    const { scan, isLikelyNotBook } = useFileScanner()
+    const books = await scan()
+    expect(books.map((b) => [b.title, b.author, b.tracks.map((t) => t.path)])).toEqual([
+      ['Палата №6', 'Чехов', ['Audiobooks/Чехов - Палата №6.mp3']],
+      ['book', '', ['Download/book.opus']],
+    ])
+    expect(books.map((b) => isLikelyNotBook(b.folderPath, b.tracks))).toEqual([false, true])
+  })
+
+  it('a full storage leaves the visible library as it was', async () => {
+    native.isNative = true
+    const { addFsBooks, editFsBook, scan, fsBooks } = useFileScanner()
+    const track = (n: number) => ({ index: n - 1, filename: `${n}.mp3`, path: `Audiobooks/grow/${n}.mp3`, duration: 0 })
+    const book = { title: 'Grow', author: '', sizeBytes: 0, synced: false, addedAt: '' }
+    addFsBooks([{ ...book, id: 'fs:grow', folderPath: 'Audiobooks/grow', tracks: [track(1)] }])
+    mockTree({
+      Audiobooks: [{ name: 'grow', type: 'directory' }],
+      'Audiobooks/grow': [
+        { name: '1.mp3', type: 'file' },
+        { name: '2.mp3', type: 'file' },
+      ],
+    })
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    try {
+      expect(() => addFsBooks([{ ...book, id: 'fs:new', folderPath: 'Audiobooks/new', tracks: [] }])).toThrow()
+      expect(() => editFsBook('fs:grow', 'Other', '', 'data:image/jpeg;base64,x')).toThrow()
+      expect(await scan()).toEqual([])
+      expect(fsBooks.value['fs:new']).toBeUndefined()
+      expect(fsBooks.value['fs:grow']).toMatchObject({ title: 'Grow', tracks: [track(1)] })
+    } finally {
+      write.mockRestore()
+    }
+    await scan()
+    expect(fsBooks.value['fs:grow']?.tracks).toEqual([track(1), track(2)])
   })
 
   it('cleanTitle / extractAuthor handle real-world folder names', () => {

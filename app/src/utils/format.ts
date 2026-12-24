@@ -43,9 +43,8 @@ export function formatTime(sec: number): string {
 }
 
 /**
- * Format track filename to readable chapter name.
- * Numeric-only filenames (e.g. "0101.mp3") → "Глава 1" via i18n.
- * Other filenames → strip extension.
+ * Chapter name for a track's file: the number in "05.mp3" is the chapter's own number, wherever
+ * the file stands in the list; any other name is shown without its extension.
  */
 export function trackDisplayName(
   filename: string,
@@ -53,8 +52,8 @@ export function trackDisplayName(
   t: (key: string, params?: Record<string, unknown>) => string,
 ): string {
   const name = filename.replace(/\.\w+$/, '')
-  if (/^\d+$/.test(name)) return t('book.chapterN', { n: index + 1 })
-  return name
+  if (!name) return t('book.chapterN', { n: index + 1 })
+  return /^\d{1,4}$/.test(name) ? t('book.chapterN', { n: Number(name) }) : name
 }
 
 /** First letter or digit of a title, upper-cased — the placeholder cover for books without art. */

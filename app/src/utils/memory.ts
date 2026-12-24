@@ -1,4 +1,5 @@
 import type { Bookmark, Quote } from '../types'
+import { matchesQuery } from './search'
 
 export interface MemoryBook {
   id: string
@@ -67,11 +68,5 @@ export function collectMemory(
 }
 
 export function searchMemory(entries: MemoryEntry[], query: string): MemoryEntry[] {
-  const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase()
-  const terms = normalize(query.trim()).split(/\s+/).filter(Boolean)
-  if (!terms.length) return entries
-  return entries.filter((entry) => {
-    const haystack = normalize([entry.title, entry.author, entry.text].join(' '))
-    return terms.every((term) => haystack.includes(term))
-  })
+  return entries.filter((entry) => matchesQuery(query, entry.title, entry.author, entry.text))
 }

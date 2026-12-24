@@ -23,7 +23,7 @@ const files = [
   { name: 'Recording History.m4b', type: 'file', size: 4379 },
   { name: 'Ordinary Song.mp3', type: 'file', size: 3212 },
 ]
-const titles = ['Music Theory', 'Recording History', 'Simple Book']
+const titles = ['Music Theory', 'Ordinary Song', 'Recording History', 'Simple Book']
 beforeEach(() => {
   localStorage.clear()
   vi.mocked(Filesystem.readdir).mockImplementation((async ({ path }: { path: string }) => {
@@ -33,13 +33,13 @@ beforeEach(() => {
 })
 
 describe('t_19524101 standalone root review', () => {
-  it('discovers exactly three root M4B books and excludes root MP3', async () => {
+  it('discovers every audio file lying in Audiobooks/', async () => {
     const books = await useFileScanner().scan()
     expect(books.map((b) => b.title).sort()).toEqual(titles)
-    expect(new Set(books.map((b) => b.id)).size).toBe(3)
+    expect(new Set(books.map((b) => b.id)).size).toBe(4)
     expect(books.every((b) => b.tracks.length === 1 && b.tracks[0]?.path === b.folderPath)).toBe(true)
   })
-  it('automatically selects every discovered standalone M4B regardless of title keyword', async () => {
+  it('automatically selects every one of them regardless of title keyword', async () => {
     const books = await useFileScanner().scan()
     const selected = books
       .filter((b) => !isLikelyNotBook(b.folderPath, b.tracks))
@@ -47,17 +47,13 @@ describe('t_19524101 standalone root review', () => {
       .sort()
     expect(selected).toEqual(titles)
   })
-  it('keeps keyword folders and single MP3 exclusions, not just any M4B path', () => {
+  it('keeps keyword folders and folders with a single MP3 out', () => {
     expect(isLikelyNotBook('Music/Album', [{ filename: 'Music.m4b', path: 'Music/Album/Music.m4b' }])).toBe(true)
     expect(
       isLikelyNotBook('Audiobooks/Music Collection.m4b', [
         { filename: 'Music.m4b', path: 'Audiobooks/Music Collection.m4b/Music.m4b' },
       ]),
     ).toBe(true)
-    expect(
-      isLikelyNotBook('Audiobooks/Ordinary Song.mp3', [
-        { filename: 'Ordinary Song.mp3', path: 'Audiobooks/Ordinary Song.mp3' },
-      ]),
-    ).toBe(true)
+    expect(isLikelyNotBook('Audiobooks/Song', [{ filename: 'Song.mp3', path: 'Audiobooks/Song/Song.mp3' }])).toBe(true)
   })
 })

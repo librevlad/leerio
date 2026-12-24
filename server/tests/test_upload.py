@@ -154,3 +154,14 @@ class TestUserBooks:
     def test_edit_rejects_empty_title_and_unknown_book(self, api_client):
         assert api_client.put("/api/user/books/nope", json={"title": "A"}).status_code == 404
         assert api_client.put("/api/user/books/nope", json={"title": "  "}).status_code == 422
+
+    def test_a_hundred_chapters_keep_their_order(self, api_client):
+        mp3 = b"\xff\xfb\x90\x00" + b"\x00" * 100
+        names = [f"Chapter {i}.mp3" for i in range(1, 102)]
+        r = api_client.post(
+            "/api/user/books",
+            data={"title": "Long", "author": ""},
+            files=[("files", (n, io.BytesIO(mp3), "audio/mpeg")) for n in names],
+        )
+        tracks = api_client.get(f"/api/user/books/{r.json()['slug']}/tracks").json()["tracks"]
+        assert [t["filename"].split(". ", 1)[1] for t in tracks] == names

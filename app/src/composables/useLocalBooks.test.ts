@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { LocalBook } from '../types'
+import * as idb from '../test/idbMemory'
+
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
 
 // --- In-memory IDB mock ---
 let mockStore: Map<string, unknown>
@@ -67,22 +70,25 @@ vi.stubGlobal('crypto', {
 
 // Mock URL.createObjectURL / revokeObjectURL on the existing URL class
 let blobUrlCounter = 0
-globalThis.URL.createObjectURL = vi.fn((_blob: Blob) => `blob:mock-url-${++blobUrlCounter}`)
+const brokenUrls = new Set<string>()
+globalThis.URL.createObjectURL = vi.fn((blob: Blob) => {
+  const url = `blob:mock-url-${++blobUrlCounter}`
+  if ((blob as File).name?.startsWith('broken')) brokenUrls.add(url)
+  return url
+})
 globalThis.URL.revokeObjectURL = vi.fn()
 
 // Mock Audio constructor for getAudioDuration
 class MockAudio {
   src = ''
   duration = 0
-  private listeners: Record<string, (() => void)[]> = {}
 
   addEventListener(event: string, cb: () => void) {
-    if (!this.listeners[event]) this.listeners[event] = []
-    this.listeners[event]!.push(cb)
-    if (event === 'loadedmetadata') {
+    Promise.resolve().then(() => {
+      if (event !== (brokenUrls.has(this.src) ? 'error' : 'loadedmetadata')) return
       this.duration = 120
-      Promise.resolve().then(() => cb())
-    }
+      cb()
+    })
   }
 }
 vi.stubGlobal('Audio', MockAudio)
@@ -112,6 +118,8 @@ describe('useLocalBooks', () => {
     // Clear all state
     localStorage.clear()
     mockStore = new Map()
+    idb.clearAll()
+    brokenUrls.clear()
     uuidCounter = 0
     blobUrlCounter = 0
     vi.mocked(URL.createObjectURL).mockClear()
@@ -274,9 +282,12 @@ describe('useLocalBooks', () => {
   })
 
   // --- getLocalAudioUrl ---
+  const storeBooks = (...books: LocalBook[]) => localStorage.setItem(STORAGE_KEY, JSON.stringify(books))
+
   it('getLocalAudioUrl returns blob URL when blob exists', async () => {
     const blob = new Blob(['audio'], { type: 'audio/mpeg' })
     mockStore.set('lb:book/0', blob)
+    storeBooks(makeBook('lb:book'))
 
     const { getLocalAudioUrl } = await getComposable()
     const url = await getLocalAudioUrl('lb:book', 0)
@@ -286,6 +297,7 @@ describe('useLocalBooks', () => {
   })
 
   it('getLocalAudioUrl returns null when blob not found', async () => {
+    storeBooks(makeBook('lb:missing'))
     const { getLocalAudioUrl } = await getComposable()
     const url = await getLocalAudioUrl('lb:missing', 0)
     expect(url).toBeNull()
@@ -293,6 +305,7 @@ describe('useLocalBooks', () => {
 
   it('returns same URL for same track (cached)', async () => {
     mockStore.set('lb:book/0', new Blob(['a']))
+    storeBooks(makeBook('lb:book'))
 
     const { getLocalAudioUrl } = await getComposable()
 
@@ -306,6 +319,7 @@ describe('useLocalBooks', () => {
   it('does not revoke other tracks URLs when getting new track', async () => {
     mockStore.set('lb:b/0', new Blob(['a']))
     mockStore.set('lb:b/1', new Blob(['b']))
+    storeBooks(makeBook('lb:b'))
 
     const { getLocalAudioUrl } = await getComposable()
 
@@ -318,6 +332,7 @@ describe('useLocalBooks', () => {
   it('revokeAudioUrls cleans up all URLs', async () => {
     mockStore.set('lb:b/0', new Blob(['a']))
     mockStore.set('lb:b/1', new Blob(['b']))
+    storeBooks(makeBook('lb:b'))
 
     const { getLocalAudioUrl, revokeAudioUrls } = await getComposable()
 
@@ -334,6 +349,7 @@ describe('useLocalBooks', () => {
   it('revokeAudioUrls keeps specified keys', async () => {
     mockStore.set('lb:b/0', new Blob(['a']))
     mockStore.set('lb:b/1', new Blob(['b']))
+    storeBooks(makeBook('lb:b'))
 
     const { getLocalAudioUrl, revokeAudioUrls } = await getComposable()
 
@@ -345,5 +361,114 @@ describe('useLocalBooks', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1)
     expect(URL.revokeObjectURL).toHaveBeenCalledWith(url1)
     expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(url0)
+  })
+
+  // --- what cannot be added ---
+  it('refuses a file that does not play, naming it, and stores nothing', async () => {
+    const { addLocalBook, localBooks } = await getComposable()
+    const { saveErrorText } = await import('./useLocalBooks')
+    const files = ['1.mp3', 'broken.mp3'].map((name) => new File(['x'], name))
+    const error = await addLocalBook(files, { title: 'T', author: '' }).catch((e) => e)
+
+    expect(saveErrorText(error, (key, params) => `${key} ${params.files}`, 'other')).toBe(
+      'upload.errUnplayable broken.mp3',
+    )
+    expect(localBooks.value).toEqual([])
+    expect(mockStore.size).toBe(0)
+  })
+
+  it('a full storage is named as such, and the library stays as it was', async () => {
+    storeBooks(makeBook('lb:old'))
+    const { addLocalBook, editLocalBook, localBooks } = await getComposable()
+    const { saveErrorText } = await import('./useLocalBooks')
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    try {
+      for (const attempt of [
+        addLocalBook([new File(['x'], '1.mp3')], { title: 'T', author: '' }),
+        editLocalBook('lb:old', 'New', '', { coverDataUrl: 'data:image/jpeg;base64,x' }),
+      ]) {
+        const error = await attempt.catch((e) => e)
+        expect(saveErrorText(error, (key) => key, 'other')).toBe('upload.errStorageFull')
+      }
+      expect(localBooks.value).toEqual([makeBook('lb:old')])
+      expect(mockStore.size).toBe(0)
+    } finally {
+      write.mockRestore()
+    }
+    expect(saveErrorText(new Error('Failed to execute'), (key) => key, 'other')).toBe('other')
+  })
+
+  // --- correcting a book ---
+  describe('new order of chapters', () => {
+    const PLACE = 'leerio_pos_lb:b'
+    const place = { track_index: 0, position: 42, updated: '2026-01-01' }
+    const bookmark = { id: 1, track: 2, time: 7, note: '', ts: '' }
+
+    async function setup() {
+      for (const i of [0, 1, 2]) mockStore.set(`lb:b/${i}`, new File(['x'], `track${i}.mp3`))
+      storeBooks(makeBook('lb:b', 3))
+      localStorage.setItem(PLACE, JSON.stringify(place))
+      const books = await getComposable()
+      const data = (await import('./useLocalData')).useLocalData()
+      await data.setPosition('lb:b', place)
+      await idb.set('lb:b', [bookmark], idb.createStore('leerio-bookmarks'))
+      const saved = async () => ({
+        now: JSON.parse(localStorage.getItem(PLACE)!),
+        stored: await data.getPosition('lb:b'),
+        bookmarks: await data.getBookmarks('lb:b'),
+      })
+      const playing = async (index: number) => {
+        vi.mocked(URL.createObjectURL).mockClear()
+        await books.getLocalAudioUrl('lb:b', index)
+        return (vi.mocked(URL.createObjectURL).mock.calls[0]![0] as File).name
+      }
+      return { ...books, saved, playing }
+    }
+
+    it('names, audio, the place and the bookmarks all stay with their file', async () => {
+      const { editLocalBook, getLocalBook, saved, playing } = await setup()
+      await editLocalBook('lb:b', 'New', 'Me', { order: [2, 0, 1] })
+
+      const book = getLocalBook('lb:b')!
+      expect(book).toMatchObject({ title: 'New', author: 'Me' })
+      expect(book.tracks.map((t) => [t.index, t.filename])).toEqual([
+        [0, 'track2.mp3'],
+        [1, 'track0.mp3'],
+        [2, 'track1.mp3'],
+      ])
+      expect(await playing(0)).toBe('track2.mp3')
+      expect(await playing(1)).toBe('track0.mp3')
+      const moved = { ...place, track_index: 1 }
+      expect(await saved()).toEqual({ now: moved, stored: moved, bookmarks: [{ ...bookmark, track: 0 }] })
+    })
+
+    it('a failed write leaves the order, the place and the bookmarks as they were', async () => {
+      const { editLocalBook, getLocalBook, saved } = await setup()
+      const setItem = localStorage.setItem.bind(localStorage)
+      const write = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+        if (key === STORAGE_KEY) throw new DOMException('full', 'QuotaExceededError')
+        setItem(key, value)
+      })
+      try {
+        await expect(editLocalBook('lb:b', 'New', 'Me', { order: [2, 0, 1] })).rejects.toThrow()
+      } finally {
+        write.mockRestore()
+      }
+      expect(getLocalBook('lb:b')).toEqual(makeBook('lb:b', 3))
+      expect(await saved()).toEqual({ now: place, stored: place, bookmarks: [bookmark] })
+    })
+  })
+
+  it('changes the cover, and an empty one takes it away', async () => {
+    storeBooks(makeBook('lb:b'))
+    const { editLocalBook, getLocalBook } = await getComposable()
+    await editLocalBook('lb:b', 'B', '', { coverDataUrl: 'data:image/jpeg;base64,x' })
+    expect(getLocalBook('lb:b')!.coverDataUrl).toBe('data:image/jpeg;base64,x')
+    await editLocalBook('lb:b', 'B', '')
+    expect(getLocalBook('lb:b')!.coverDataUrl).toBe('data:image/jpeg;base64,x')
+    await editLocalBook('lb:b', 'B', '', { coverDataUrl: '' })
+    expect(getLocalBook('lb:b')!.coverDataUrl).toBeUndefined()
   })
 })

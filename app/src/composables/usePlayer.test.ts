@@ -1388,6 +1388,31 @@ describe('position across switches', () => {
     expect(saved('a')).toMatchObject({ track_index: 2, position: 0.4 })
   })
 
+  it('chapters put in another order while a book plays: the same file goes on, its place under the new number', () => {
+    const p = usePlayer()
+    p.currentBook.value = book('a', 'A')
+    p.tracks.value = threeTracks
+    p.currentTrackIndex.value = 2
+    p.currentTime.value = 40
+    p.isLoading.value = false
+    mockAudio.src = 'http://test/playing.mp3'
+    mockAudio.pause.mockClear()
+
+    p.reorderTracks('other', [2, 0, 1])
+    expect(p.tracks.value).toEqual(threeTracks)
+
+    p.reorderTracks('a', [2, 0, 1])
+    expect(p.currentTrackIndex.value).toBe(0)
+    expect(p.tracks.value.map((t) => [t.index, t.filename])).toEqual([
+      [0, threeTracks[2]!.filename],
+      [1, threeTracks[0]!.filename],
+      [2, threeTracks[1]!.filename],
+    ])
+    expect(mockAudio.src).toBe('http://test/playing.mp3')
+    expect(mockAudio.pause).not.toHaveBeenCalled()
+    expect(saved('a')).toMatchObject({ track_index: 0, position: 40 })
+  })
+
   it('labels follow the book in the player; other books show where they were left', () => {
     const p = usePlayer()
     localStorage.setItem('leerio_pos_b', JSON.stringify({ track_index: 1, position: 12 }))
