@@ -15,6 +15,11 @@ on:
       - ".gitignore"
   # Manual run on any branch: builds the signed APK + AAB (no GitHub release) to test Play builds
   workflow_dispatch:
+    inputs:
+      publish_apk:
+        description: "Publish the signed APK as a public GitHub release (owner's word only, main branch)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -71,6 +76,9 @@ jobs:
         run: npx vue-tsc --noEmit
       - name: Build
         working-directory: app
+        env:
+          # A public identifier: the browser sends it to Google. Empty = no Google button
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
         run: npm run build
       - name: Upload dist
         uses: actions/upload-artifact@v4
@@ -309,7 +317,7 @@ jobs:
         run: |
           cp app/android/app/build/outputs/apk/release/app-release.apk /tmp/leerio.apk
       - name: Create versioned GitHub prerelease
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && inputs.publish_apk == true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
@@ -322,7 +330,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Create/update GitHub release
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && inputs.publish_apk == true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
@@ -332,6 +340,35 @@ jobs:
           files: /tmp/leerio.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The tested web build of main, as a one-commit branch. The host pulls it by hand
+  # (deploy/shared-host/install.sh); nothing here connects to a server.
+  web-build:
+    if: github.ref == 'refs/heads/main'
+    needs: [app-build, server-lint, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: src
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-dist
+          path: out/web
+      - name: Push the web-build branch
+        working-directory: out
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp -r ../src/server ../src/deploy .
+          rm -rf server/tests
+          echo "${{ github.sha }}" > REVISION
+          git init -q -b web-build
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Web build of ${{ github.sha }}"
+          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" web-build
 
   # Disabled 2026-11-27: the VPS is shared (car navigator, Point, JARVIS; 1 GB RAM).
   # This job ran `docker compose up` there with its own Caddy on 80/443 and a multi-GB TTS

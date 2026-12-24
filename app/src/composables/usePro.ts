@@ -2,7 +2,8 @@
  * Leerio Pro — a Google Play subscription (monthly or yearly, a free week first).
  *
  * The answer lives on the phone: Play's purchase list, cached in localStorage so Pro holds offline
- * and from the first frame. The free plan's limits apply only while Pro can actually be bought —
+ * indefinitely and from the first frame, until Play explicitly confirms it is inactive.
+ * The free plan's limits apply only while Pro can actually be bought —
  * Play returned a plan — so nobody hits a limit they cannot lift.
  */
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
@@ -90,26 +91,20 @@ export function proPlans(offers: ProOffer[]): ProPlan[] {
 
 // ── State ──────────────────────────────────────────────────────────────
 
-const OFFLINE_GRACE_MS = 30 * 24 * 60 * 60 * 1000
-
-function readCache(): { active: boolean; offers: ProOffer[]; confirmedAt: number } {
+function readCache(): { active: boolean; offers: ProOffer[] } {
   try {
     const c = JSON.parse(localStorage.getItem(STORAGE.PRO) || '{}')
-    const confirmedAt = Number.isFinite(c.confirmedAt) ? c.confirmedAt : Date.now()
-    const age = Date.now() - confirmedAt
     return {
-      active: c.active === true && age >= 0 && age <= OFFLINE_GRACE_MS,
+      active: c.active === true,
       offers: Array.isArray(c.offers) ? c.offers : [],
-      confirmedAt,
     }
   } catch {
-    return { active: false, offers: [], confirmedAt: 0 }
+    return { active: false, offers: [] }
   }
 }
 
 const cached = readCache()
 const isPro = ref(cached.active)
-let confirmedAt = cached.confirmedAt
 const offers = ref<ProOffer[]>(cached.offers)
 const busy = ref(false)
 
@@ -121,7 +116,7 @@ const plans = computed(() => proPlans(offers.value))
 
 function save() {
   try {
-    localStorage.setItem(STORAGE.PRO, JSON.stringify({ active: isPro.value, offers: offers.value, confirmedAt }))
+    localStorage.setItem(STORAGE.PRO, JSON.stringify({ active: isPro.value, offers: offers.value }))
   } catch {
     // Storage full or blocked: the answer still holds for this session
   }
@@ -133,7 +128,6 @@ let refreshOp = 0
 function grant() {
   refreshOp++
   isPro.value = true
-  confirmedAt = Date.now()
   save()
 }
 
@@ -163,9 +157,6 @@ async function refresh(): Promise<boolean> {
   if (op !== refreshOp) return answered
   if (answered) {
     isPro.value = ent.active === true
-    confirmedAt = Date.now()
-  } else if (Date.now() - confirmedAt > OFFLINE_GRACE_MS || Date.now() < confirmedAt) {
-    isPro.value = false
   }
   if (off?.available) offers.value = off.offers ?? []
   save()

@@ -35,7 +35,7 @@ vi.mock('@/composables/useLocalBooks', () => ({
 vi.mock('@/composables/useDownloads', () => ({
   useDownloads: () => ({ downloadedBooks: ref([]), books: ref([]), isDownloaded: () => false, load: vi.fn() }),
 }))
-const scanner = vi.hoisted(() => ({ books: {} as Record<string, unknown>, removed: [] as string[] }))
+const scanner = vi.hoisted(() => ({ books: {} as Record<string, unknown>, removed: [] as string[], fail: false }))
 vi.mock('@/composables/useFileScanner', () => {
   const fsBooks = ref(scanner.books)
   return {
@@ -43,6 +43,7 @@ vi.mock('@/composables/useFileScanner', () => {
       fsBooks,
       fetchMissingCovers: vi.fn(),
       removeFsBook: (id: string) => {
+        if (scanner.fail) throw new Error('synthetic storage failure')
         scanner.removed.push(id)
         delete fsBooks.value[id]
       },
@@ -99,7 +100,9 @@ describe('My Library: removing a book from the device folders', () => {
     Object.assign(env, { native: true, server: false, cloud: false })
     scanner.books[book.id] = book
     scanner.removed.length = 0
+    scanner.fail = false
     toast.success.mockClear()
+    toast.error.mockClear()
   })
 
   async function tapTrash(answer: boolean) {
@@ -126,6 +129,15 @@ describe('My Library: removing a book from the device folders', () => {
     expect(scanner.removed).toEqual(['fs:Харизма'])
     expect(toast.success).toHaveBeenCalledWith('Убрано из библиотеки')
     expect(w.text()).not.toContain('Харизма')
+  })
+
+  it('reports a failed metadata write and leaves the book for retry', async () => {
+    scanner.fail = true
+    const { w } = await tapTrash(true)
+    expect(scanner.removed).toEqual([])
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith('Ошибка удаления')
+    expect(w.text()).toContain('Харизма')
   })
 
   it('"Cancel" leaves everything as it was', async () => {

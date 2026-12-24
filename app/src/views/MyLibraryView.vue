@@ -185,8 +185,12 @@ async function handleDelete(item: UnifiedItem) {
   // A book from the device's own folders leaves the library only: its files stay, a scan brings it back
   if (item.id.startsWith('fs:')) {
     if (!confirm(t('myLibrary.removeFsConfirm', { title: item.title }))) return
-    removeFsBook(item.id)
-    toast.success(t('myLibrary.removedFs'))
+    try {
+      removeFsBook(item.id)
+      toast.success(t('myLibrary.removedFs'))
+    } catch {
+      toast.error(t('myLibrary.deleteError'))
+    }
     return
   }
   if (!confirm(t('myLibrary.deleteConfirm', { title: item.title }))) return
