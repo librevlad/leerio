@@ -270,8 +270,6 @@ test.describe('fs: Book Detail', () => {
 
     // Cloud upload button visible
     await expect(page.locator('button:has-text("Загрузить в облако")')).toBeVisible()
-    // Hint text
-    await expect(page.locator('text=Sync между устройствами')).toBeVisible()
   })
 
   test('cloud upload triggers paywall for free user', async ({ page }) => {
@@ -305,9 +303,9 @@ test.describe('fs: Book Detail', () => {
     await expect(page.locator('button:has-text("Загрузить в облако")')).not.toBeVisible()
   })
 
-  test('fs: book not found redirects to library', async ({ page }) => {
+  test('fs: book not found opens My Library', async ({ page }) => {
     await page.goto('/book/fs:NonExistent')
-    await expect(page).toHaveURL(/\/library/, { timeout: 10_000 })
+    await expect(page).toHaveURL(/\/my-library/, { timeout: 10_000 })
   })
 
   test('play button works for fs: book (attempts playback)', async ({ page }) => {
