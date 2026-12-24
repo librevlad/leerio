@@ -10,6 +10,7 @@ import BookChapters from '../components/book/BookChapters.vue'
 import {
   IconArrowLeft,
   IconDownload,
+  IconEdit,
   IconTrash,
   IconCheck,
   IconX,
@@ -21,6 +22,7 @@ import {
   IconSmartphone,
 } from '../components/shared/icons'
 import ProgressBar from '../components/shared/ProgressBar.vue'
+import EditBookDialog from '../components/book/EditBookDialog.vue'
 import PaywallModal from '../components/shared/PaywallModal.vue'
 import { usePlayer, resumePosition } from '../composables/usePlayer'
 import { useDownloads } from '../composables/useDownloads'
@@ -46,8 +48,8 @@ const { isLoggedIn, user } = useAuth()
 const { gradient: catGradient } = useCategories()
 const local = useLocalData()
 const toast = useToast()
-const { getFsBook, markSynced, setEdition } = useFileScanner()
-const { getLocalBook } = useLocalBooks()
+const { getFsBook, markSynced, setEdition, editFsBook } = useFileScanner()
+const { getLocalBook, editLocalBook } = useLocalBooks()
 
 const isFsBook = computed(() => !!book.value?.id?.startsWith('fs:'))
 const isLbBook = computed(() => !!book.value?.id?.startsWith('lb:'))
@@ -100,6 +102,7 @@ const isUserBook = computed(() => !!book.value?.id?.startsWith('ub:'))
 const isOwned = computed(() => !!book.value?.is_owned)
 const isInLibrary = computed(() => !!book.value?.book_status || isOwned.value || isUserBook.value || isLbBook.value)
 const canDelete = computed(() => isOwned.value || isUserBook.value || isLbBook.value)
+const canEdit = computed(() => canDelete.value || isFsBook.value)
 
 async function startDownload() {
   if (!book.value) return
@@ -219,6 +222,30 @@ async function deleteBook() {
     router.push('/my-library')
   } catch {
     toast.error(t('common.error'))
+  }
+}
+
+const showEdit = ref(false)
+const savingEdit = ref(false)
+
+async function saveEdit(title: string, author: string) {
+  const current = book.value
+  if (!current || savingEdit.value) return
+  const id = current.id
+  savingEdit.value = true
+  try {
+    if (id.startsWith('fs:')) editFsBook(id, title, author)
+    else if (id.startsWith('lb:')) editLocalBook(id, title, author)
+    else if (id.startsWith('ub:')) await api.updateUserBook(id.split(':').slice(2).join(':'), title, author)
+    else await api.updateOwnedBook(id, title, author)
+    book.value = { ...current, title, author }
+    document.title = `${title} — Leerio`
+    player.renameBook(id, title, author)
+    showEdit.value = false
+  } catch {
+    toast.error(t('book.editError'))
+  } finally {
+    savingEdit.value = false
   }
 }
 
@@ -346,6 +373,15 @@ watch(() => route.params.id, loadBook)
         <IconArrowLeft :size="15" />
         <span class="font-medium">{{ book?.category || t('book.back') }}</span>
       </button>
+      <button
+        v-if="canEdit && !loading"
+        class="ml-auto flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border-0 bg-transparent px-3 py-2.5 text-[13px] font-medium text-(--t3) transition-all hover:bg-white/5 hover:text-(--t1)"
+        data-testid="edit-book"
+        @click="showEdit = true"
+      >
+        <IconEdit :size="15" />
+        {{ t('book.edit') }}
+      </button>
     </div>
 
     <!-- Skeleton -->
@@ -361,6 +397,14 @@ watch(() => route.params.id, loadBook)
     </div>
 
     <div v-else-if="book" class="fade-in">
+      <EditBookDialog
+        :open="showEdit"
+        :title="book.title"
+        :author="book.author"
+        :busy="savingEdit"
+        @close="showEdit = false"
+        @save="saveEdit"
+      />
       <!-- Desktop: sidebar layout / Mobile: stacked -->
       <div class="flex flex-col gap-5 lg:flex-row lg:gap-8">
         <!-- Sidebar (desktop: sticky, mobile: top section) -->

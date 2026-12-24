@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { STORAGE } from '../constants/storage'
 import { useDownloads } from '../composables/useDownloads'
@@ -22,7 +21,6 @@ import { usePro } from '../composables/usePro'
 import { saveBackup, restoreBackup } from '../utils/backup'
 import { version } from '../../package.json'
 
-const router = useRouter()
 const { t } = useI18n()
 const { currentLocale, setLocale, LOCALES } = useLocale()
 const dl = useDownloads()
@@ -206,7 +204,7 @@ async function handleLogout() {
   loggingOut.value = true
   try {
     await logout()
-    router.push('/login')
+    window.location.assign('/login')
   } finally {
     loggingOut.value = false
   }

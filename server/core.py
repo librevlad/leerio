@@ -1358,6 +1358,16 @@ class UserData:
         meta["path"] = str(self.books_dir / slug)
         return meta
 
+    def user_book_update(self, slug: str, title: str, author: str) -> bool:
+        """Correct a user book's title and author; the slug (and so the book id) stays."""
+        meta_path = self.books_dir / slug / "meta.json"
+        if not meta_path.exists():
+            return False
+        meta = _load_json(meta_path, dict)
+        meta.update(title=title, author=author)
+        _safe_json_write(meta_path, meta)
+        return True
+
     def user_book_delete(self, slug: str) -> bool:
         """Delete a user book directory."""
         book_dir = self.books_dir / slug

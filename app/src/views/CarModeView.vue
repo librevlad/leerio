@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { usePlayer } from '../composables/usePlayer'
 import { trackDisplayName } from '../utils/format'
 import { IconPlay, IconPause, IconX, IconBookmark } from '../components/shared/icons'
-import { useLocalData } from '../composables/useLocalData'
+import { useBookmarks } from '../composables/useBookmarks'
 import { useToast } from '../composables/useToast'
 
 const router = useRouter()
@@ -25,18 +25,13 @@ const {
   skipForward,
   skipBackward,
 } = usePlayer()
-const local = useLocalData()
+const { add } = useBookmarks(computed(() => currentBook.value?.id))
 const toast = useToast()
 
 async function addBookmark() {
   if (!currentBook.value || isLoading.value) return
   try {
-    await local.addBookmark(currentBook.value.id, {
-      track: currentTrackIndex.value,
-      time: currentTime.value,
-      note: '',
-      ts: new Date().toISOString(),
-    })
+    await add(currentTrackIndex.value, currentTime.value)
     toast.success(t('player.bookmarkAdded'))
   } catch {
     toast.error(t('player.bookmarkError'))

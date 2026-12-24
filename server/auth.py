@@ -94,8 +94,11 @@ def get_optional_user(request: Request) -> dict | None:
     user_id = decode_jwt(token)
     if not user_id:
         return None
-    user = get_user_by_id(user_id)
-    return user
+    # The window belongs to someone else's session: it must not see this one's data
+    expected = request.headers.get("x-leerio-account")
+    if expected and expected != user_id:
+        return None
+    return get_user_by_id(user_id)
 
 
 def require_admin(user: dict) -> dict:

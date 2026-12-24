@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { useNetwork } from './composables/useNetwork'
 import { useOfflineCache } from './composables/useOfflineCache'
 import { useOfflineQueue } from './composables/useOfflineQueue'
+import { accountHeader } from './utils/sessionAccount'
 
 const API_BASE = Capacitor.isNativePlatform() ? 'https://app.leerio.app/api' : '/api'
 
@@ -11,7 +12,7 @@ export function apiUrl(path: string): string {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...accountHeader() },
     credentials: 'include',
     ...options,
   })
@@ -33,6 +34,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
   const res = await fetch(apiUrl(path), {
     method: 'POST',
+    headers: accountHeader(),
     credentials: 'include',
     body: formData,
   })
@@ -126,7 +128,7 @@ import type {
   DashboardData,
   Book,
   SimilarBook,
-  Bookmark,
+  ServerBookmark,
   HistoryEntry,
   AnalyticsData,
   Achievement,
@@ -198,7 +200,7 @@ export const api = {
   deleteQuote: (quoteId: number) => del<{ ok: boolean }>(`/quotes/${quoteId}`),
 
   // Bulk sync endpoints
-  getAllBookmarksMap: () => get<Record<string, unknown[]>>('/user/bookmarks/all'),
+  getAllBookmarksMap: () => get<Record<string, ServerBookmark[]>>('/user/bookmarks/all'),
   getAllNotesMap: () => get<Record<string, string>>('/user/notes/all'),
   getAllTagsMap: () => get<Record<string, string[]>>('/user/tags/all'),
 
@@ -226,9 +228,9 @@ export const api = {
   getAchievements: () => get<Achievement[]>('/analytics/achievements'),
 
   // Bookmarks
-  getBookmarks: (bookId: string) => get<Bookmark[]>(`/user/bookmarks/${bookId}`),
   addBookmark: (bookId: string, track: number, time: number, note = '') =>
-    post<Bookmark>(`/user/bookmarks/${bookId}`, { track, time, note }),
+    post<ServerBookmark>(`/user/bookmarks/${bookId}`, { track, time, note }),
+  updateBookmark: (bookmarkId: number, note: string) => put<{ ok: boolean }>(`/user/bookmarks/${bookmarkId}`, { note }),
   removeBookmark: (bookmarkId: number) => del<{ ok: boolean }>(`/user/bookmarks/${bookmarkId}`),
 
   // Book Status (per-user)
@@ -257,6 +259,10 @@ export const api = {
 
   uploadBook: (formData: FormData) => requestFormData<UserBook>('/user/books', formData),
   getUserBook: (slug: string) => get<UserBook>(`/user/books/${slug}`),
+  updateUserBook: (slug: string, title: string, author: string) =>
+    put<{ ok: boolean }>(`/user/books/${slug}`, { title, author }),
+  updateOwnedBook: (bookId: string, title: string, author: string) =>
+    put<{ ok: boolean }>(`/books/${bookId}`, { title, author }),
   deleteUserBook: (slug: string) => del<{ ok: boolean }>(`/user/books/${slug}`),
   deleteOwnedBook: (bookId: string) => del<{ ok: boolean }>(`/books/${bookId}`),
   getUserBookTracks: (slug: string) => get<TrackList>(`/user/books/${slug}/tracks`),

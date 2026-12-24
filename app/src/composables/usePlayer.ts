@@ -4,7 +4,8 @@ import { useDownloads } from './useDownloads'
 import { useAuth } from './useAuth'
 import { validatedEdition } from '../utils/audioEdition'
 import { useLocalBooks } from './useLocalBooks'
-import { useLocalData } from './useLocalData'
+import { onAccountLeaving } from './useAccountData'
+import { isServerBook, useLocalData } from './useLocalData'
 import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
 import { useFileScanner } from './useFileScanner'
@@ -549,6 +550,11 @@ function startSaveTimer() {
   stopSaveTimer()
   saveTimer = setInterval(savePosition, 1_000)
 }
+
+// The next person must not receive this one's place
+onAccountLeaving(() => {
+  if (currentBook.value && isServerBook(currentBook.value.id)) closePlayer()
+})
 
 // Save position when user closes/refreshes tab — never lose progress
 if (typeof window !== 'undefined') {
@@ -1406,6 +1412,19 @@ function openFullscreen() {
   isFullscreen.value = true
 }
 
+/** The listener corrected the title/author of a book: the player and its notification follow */
+function renameBook(id: string, title: string, author: string) {
+  const book = currentBook.value
+  if (book?.id !== id) return
+  currentBook.value = { ...book, title, author }
+  updateMediaSession()
+  try {
+    localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id, title, author }))
+  } catch {
+    /* Full storage must not interrupt playback. */
+  }
+}
+
 function closeFullscreen() {
   isFullscreen.value = false
 }
@@ -1573,6 +1592,7 @@ export function usePlayer() {
     setSleepTimer,
     openFullscreen,
     closeFullscreen,
+    renameBook,
     closePlayer,
     retryAudio,
     skipErrorTrack,

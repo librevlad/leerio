@@ -1,6 +1,10 @@
 /** Centralized localStorage key names to prevent typos and ease refactoring. */
 export const STORAGE = {
   USER: 'leerio_user',
+  /** Whose data is in place: user id, '' for a guest */
+  DATA_OWNER: 'leerio_data_owner',
+  /** Set while data of one person is being replaced with another's: whose is being put in */
+  DATA_SWITCH: 'leerio_data_switch',
   ONBOARDED: 'leerio_onboarded',
   PLAYBACK_RATE: 'leerio_playback_rate',
   BOOK_RATE_PREFIX: 'leerio_book_rate_',

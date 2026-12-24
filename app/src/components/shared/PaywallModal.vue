@@ -103,7 +103,7 @@ watch(
 )
 const priceId = ref('')
 const clientToken = ref('')
-const freeLimit = ref(10)
+const freeLimit = ref(FREE_BOOKS)
 const loading = ref(false)
 
 defineExpose({ freeLimit })
@@ -122,10 +122,6 @@ onMounted(async () => {
 
 function openCheckout() {
   track('upgrade_clicked')
-  if (!priceId.value) {
-    toast.error('Payment not configured')
-    return
-  }
 
   if (!window.Paddle) {
     if (loading.value) return // prevent double-click during script load
@@ -267,6 +263,7 @@ function openCheckout() {
             </div>
 
             <button
+              v-if="priceId"
               v-ripple
               class="btn btn-primary mt-6 w-full justify-center py-3 text-[15px]"
               :disabled="loading"

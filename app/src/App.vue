@@ -311,11 +311,11 @@ onUnmounted(() => {
           <p class="text-[10px] text-(--t3)">{{ t('book.installAppHint') }}</p>
         </div>
         <a
-          href="https://github.com/librevlad/leerio/releases/download/latest-apk/leerio.apk"
+          href="https://play.google.com/apps/testing/com.leerio.app"
           class="shrink-0 rounded-lg border-0 px-3 py-1.5 text-[12px] font-bold text-white no-underline"
           style="background: var(--gradient-accent)"
         >
-          APK
+          Google Play
         </a>
         <button
           class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-0 bg-transparent text-(--t3) hover:text-(--t1)"
