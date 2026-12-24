@@ -341,6 +341,35 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # The tested web build of main, as a one-commit branch. The host pulls it by hand
+  # (deploy/shared-host/install.sh); nothing here connects to a server.
+  web-build:
+    if: github.ref == 'refs/heads/main'
+    needs: [app-build, server-lint, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: src
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-dist
+          path: out/web
+      - name: Push the web-build branch
+        working-directory: out
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp -r ../src/server ../src/deploy .
+          rm -rf server/tests
+          echo "${{ github.sha }}" > REVISION
+          git init -q -b web-build
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Web build of ${{ github.sha }}"
+          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" web-build
+
   # Disabled 2026-11-27: the VPS is shared (car navigator, Point, JARVIS; 1 GB RAM).
   # This job ran `docker compose up` there with its own Caddy on 80/443 and a multi-GB TTS
   # container on every push to main. Deploy by hand, only with the owner's OK.
