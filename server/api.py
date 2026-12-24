@@ -49,11 +49,11 @@ from .core import (
     STATUS_STYLE,
     compute_achievements,
     estimate_personal_duration_hours,
-    personal_audio_files,
     find_similar,
     fmt_duration,
     folder_size_mb,
     normalize,
+    personal_audio_files,
     reading_velocity,
 )
 from .email import send_account_deletion_code, send_reset_code, send_verification_code
@@ -105,6 +105,7 @@ def _resolve_user_book_path(book_id: str, user: dict | None = None) -> Path | No
     if uid != user["user_id"]:
         return None
     from . import core
+
     books_dir = core.USERS_DIR / uid / "books"
     book_dir = books_dir / slug
     # Ensure resolved path stays within books directory

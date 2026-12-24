@@ -38,7 +38,7 @@ def snapshot(source: Path, destination: Path) -> None:
             src.backup(dst, pages=256, sleep=0.1)
             dst.execute("PRAGMA journal_mode=DELETE")
         verify_snapshot(temporary)
-        with temporary.open("rb") as file:
+        with temporary.open("r+b") as file:
             os.fsync(file.fileno())
         # An atomic, no-overwrite publication, on the same filesystem.
         os.link(temporary, destination)
