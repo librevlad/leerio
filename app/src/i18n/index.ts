@@ -5,10 +5,10 @@ import uk from './locales/uk'
 
 export type LocaleCode = 'en' | 'ru' | 'uk'
 
-export const LOCALES: { code: LocaleCode; label: string; flag: string }[] = [
-  { code: 'en', label: 'English', flag: '🇬🇧' },
-  { code: 'ru', label: 'Русский', flag: '🇷🇺' },
-  { code: 'uk', label: 'Українська', flag: '🇺🇦' },
+export const LOCALES: { code: LocaleCode; label: string }[] = [
+  { code: 'en', label: 'English' },
+  { code: 'ru', label: 'Русский' },
+  { code: 'uk', label: 'Українська' },
 ]
 
 /**

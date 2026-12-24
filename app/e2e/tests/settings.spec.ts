@@ -32,4 +32,30 @@ test.describe('Settings', () => {
     await expect(logoutBtn).toBeVisible()
     await takeScreenshot('settings-logout')
   })
+
+  test('fits a 360 px screen in every language', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 })
+    for (const language of ['English', 'Українська', 'Русский']) {
+      await page.locator(`main button:has-text("${language}")`).click()
+      const cut = await page
+        .locator('main, main .settings-group, main .settings-row')
+        .evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent))
+      expect(cut, language).toEqual([])
+    }
+  })
+})
+
+test.describe('Settings of a guest', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  test('the yearly goal stays on the device, there is nothing to sign out of', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('leerio_onboarded', '1'))
+    await page.goto('/settings')
+    const goal = page.locator('main input[type="range"]')
+    await goal.fill('52')
+    await expect(page.locator('text=Произошла ошибка')).toBeHidden()
+    await expect(page.locator('main button:has-text("Выйти")')).toHaveCount(0)
+    await page.reload()
+    await expect(goal).toHaveValue('52')
+  })
 })
