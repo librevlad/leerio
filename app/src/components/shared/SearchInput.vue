@@ -57,7 +57,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
       v-model="local"
       type="text"
       :placeholder="placeholder"
-      class="input-field w-full py-2.5 pr-9 pl-9"
+      class="input-field min-h-11 w-full py-2.5 pr-9 pl-9"
       @focus="focused = true"
       @blur="focused = false"
     />

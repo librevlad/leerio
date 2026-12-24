@@ -7,6 +7,7 @@ import BookCard from '../components/shared/BookCard.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
 import PullIndicator from '../components/shared/PullIndicator.vue'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
+import { matchesQuery } from '../utils/search'
 import type { BookStatusValue } from '../types'
 import AddBookFab from '../components/library/AddBookFab.vue'
 
@@ -31,7 +32,9 @@ const categoryCounts = computed(() => {
   return counts
 })
 
-const hasActiveFilters = computed(() => search.value !== '' || category.value !== '' || statusFilter.value !== '')
+const hasActiveFilters = computed(
+  () => search.value.trim() !== '' || category.value !== '' || statusFilter.value !== '',
+)
 
 onMounted(() => loadBooks())
 
@@ -66,14 +69,7 @@ const filtered = computed(() => {
   if (statusFilter.value) {
     result = result.filter((b) => b.book_status === statusFilter.value)
   }
-  if (search.value) {
-    const q = search.value.toLowerCase()
-    result = result.filter(
-      (b) =>
-        b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || b.folder.toLowerCase().includes(q),
-    )
-  }
-  return result
+  return result.filter((b) => matchesQuery(search.value, b.title, b.author, b.reader, b.folder))
 })
 
 const visibleBooks = computed(() => filtered.value.slice(0, visibleCount.value))

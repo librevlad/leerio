@@ -5,6 +5,7 @@ import { api } from '../api'
 import { STORAGE } from '../constants/storage'
 import { useDownloads } from '../composables/useDownloads'
 import { useLocalBooks } from '../composables/useLocalBooks'
+import { useFileScanner } from '../composables/useFileScanner'
 import { useOfflineCache } from '../composables/useOfflineCache'
 import { useAuth } from '../composables/useAuth'
 import { useUserBooks } from '../composables/useUserBooks'
@@ -25,6 +26,7 @@ const { t } = useI18n()
 const { currentLocale, setLocale, LOCALES } = useLocale()
 const dl = useDownloads()
 const { localBooks } = useLocalBooks()
+const { fsBooks } = useFileScanner()
 const { userBooks, loadUserBooks } = useUserBooks()
 const cache = useOfflineCache()
 const { user, isAdmin, logout, deletionRequest } = useAuth()
@@ -489,7 +491,7 @@ async function handleLogout() {
             </div>
             <div class="settings-row">
               <span class="settings-row-label">{{ t('settings.storageLocal') }}</span>
-              <span class="text-[12px] text-(--t3)">{{ localBooks.length }}</span>
+              <span class="text-[12px] text-(--t3)">{{ localBooks.length + Object.keys(fsBooks).length }}</span>
             </div>
           </div>
         </div>

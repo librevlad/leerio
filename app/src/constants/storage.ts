@@ -16,6 +16,7 @@ export const STORAGE = {
   VOLUME: 'leerio_volume',
   LOCALE: 'leerio_locale',
   OFFLINE_QUEUE: 'leerio_offline_queue',
+  LIBRARY_SORT: 'leerio_library_sort',
   LOCAL_BOOKS: 'leerio_local_books',
   FS_BOOKS: 'leerio_fs_books',
   PWA_DISMISSED: 'pwa-install-dismissed',
