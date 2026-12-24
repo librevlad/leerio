@@ -149,6 +149,12 @@ describe('request (via api methods)', () => {
 
     await expect(api.getBook('1')).rejects.toThrow('500: Internal Server Error')
   })
+
+  it('the caller can tell errors apart by status', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('{"detail":"Book not found"}', { status: 404 }))
+    await expect(api.getBook('1')).rejects.toMatchObject({ name: 'ApiError', status: 404 })
+    await expect(api.cloudSyncBook(new FormData())).rejects.toMatchObject({ name: 'ApiError', status: 404 })
+  })
 })
 
 /* ------------------------------------------------------------------ */

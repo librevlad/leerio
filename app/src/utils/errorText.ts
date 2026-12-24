@@ -1,0 +1,43 @@
+import i18n from '../i18n'
+import { ApiError } from './apiError'
+
+type Causes = Partial<Record<number | 'noServer', string>>
+
+const COMMON: Causes = {
+  noServer: 'errors.noServer',
+  500: 'errors.server',
+  401: 'errors.signIn',
+  403: 'errors.forbidden',
+  404: 'errors.notFound',
+  413: 'errors.tooLarge',
+  429: 'errors.tooMany',
+}
+
+const SIGN_IN: Causes = { noServer: 'login.noServer', 500: 'login.noServer' }
+
+/** The same status means something more exact when it is known what the person was doing */
+const ACTIONS = {
+  signIn: { ...SIGN_IN, 401: 'login.invalidCredentials' },
+  google: { ...SIGN_IN, 401: 'errors.google', 403: 'login.registrationClosed' },
+  register: { ...SIGN_IN, 400: 'errors.registerFields', 409: 'login.emailExists' },
+  code: { ...SIGN_IN, 400: 'errors.wrongCode' },
+  youtube: { 400: 'errors.video', 404: 'errors.video', 413: 'errors.videoTooLong' },
+} satisfies Record<string, Causes>
+
+function causeOf(e: unknown): number | 'noServer' | undefined {
+  if (e instanceof ApiError) return Math.min(e.status, 500)
+  // fetch rejects with a TypeError worded differently in every browser
+  if (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)) return 'noServer'
+  if (e instanceof DOMException && ['AbortError', 'TimeoutError', 'NetworkError'].includes(e.name)) return 'noServer'
+  return undefined
+}
+
+/** What the person reads when something failed: never the words of the server or of the browser */
+export function errorText(e: unknown, action?: keyof typeof ACTIONS): string {
+  const { t } = i18n.global
+  if (e instanceof DOMException && e.name === 'QuotaExceededError') return t('errors.noSpace')
+  const cause = causeOf(e)
+  if (cause === undefined) return t('errors.unknown')
+  const causes: Causes = action ? ACTIONS[action] : {}
+  return t(causes[cause] ?? COMMON[cause] ?? 'errors.unknown')
+}

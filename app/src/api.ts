@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { useNetwork } from './composables/useNetwork'
 import { useOfflineCache } from './composables/useOfflineCache'
 import { useOfflineQueue } from './composables/useOfflineQueue'
+import { ApiError, toApiError } from './utils/apiError'
 import { accountHeader } from './utils/sessionAccount'
 
 const API_BASE = Capacitor.isNativePlatform() ? 'https://app.leerio.app/api' : '/api'
@@ -16,18 +17,12 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     credentials: 'include',
     ...options,
   })
-  if (res.status === 401) {
-    // Don't redirect — guest users can use app without login
-    throw new Error('Not authenticated')
-  }
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText)
-    throw new Error(`${res.status}: ${text}`)
-  }
+  // 401 never redirects: guests use the app without an account
+  if (!res.ok) throw await toApiError(res)
   try {
     return await res.json()
   } catch {
-    throw new Error(`${res.status}: Invalid JSON response`)
+    throw new ApiError(res.status, 'Invalid JSON response')
   }
 }
 
@@ -38,13 +33,7 @@ async function requestFormData<T>(path: string, formData: FormData): Promise<T> 
     credentials: 'include',
     body: formData,
   })
-  if (res.status === 401) {
-    throw new Error('Not authenticated')
-  }
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText)
-    throw new Error(`${res.status}: ${text}`)
-  }
+  if (!res.ok) throw await toApiError(res)
   return res.json()
 }
 
@@ -279,14 +268,5 @@ export const api = {
   youtubeStreamUrl: (videoId: string): string => apiUrl(`/youtube/stream/${videoId}`),
 
   // Cloud sync (local → server)
-  cloudSyncBook: (formData: FormData) => {
-    return fetch(apiUrl('/user/books/cloud-sync'), {
-      method: 'POST',
-      credentials: 'include',
-      body: formData,
-    }).then((r) => {
-      if (!r.ok) throw new Error(`Upload failed: ${r.status}`)
-      return r.json()
-    })
-  },
+  cloudSyncBook: (formData: FormData) => requestFormData<{ id: string }>('/user/books/cloud-sync', formData),
 }

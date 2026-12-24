@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
+import { errorText } from '@/utils/errorText'
 import { useLocalBooks } from '@/composables/useLocalBooks'
 import { usePlayer } from '@/composables/usePlayer'
 import { IconUpload, IconMusic, IconX, IconSmartphone, IconCheck } from '@/components/shared/icons'
@@ -96,7 +97,7 @@ async function handleAddLocal() {
       router.push('/my-library')
     }
   } catch (e: unknown) {
-    toast.error(t('common.errorPrefix', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    toast.error(errorText(e))
   } finally {
     addingLocal.value = false
   }

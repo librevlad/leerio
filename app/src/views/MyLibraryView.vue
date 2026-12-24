@@ -12,6 +12,7 @@ import { useToast } from '@/composables/useToast'
 import { usePlayer, resumePosition } from '@/composables/usePlayer'
 import { api, userBookCoverUrl, coverUrl } from '@/api'
 import { STORAGE } from '@/constants/storage'
+import { errorText } from '@/utils/errorText'
 import { titleInitial } from '@/utils/format'
 import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload } from '@/components/shared/icons'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
@@ -263,7 +264,7 @@ async function uploadToCloud(item: UnifiedItem) {
     toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : t('myLibrary.cloudUploadFailed'))
+    toast.error(errorText(e))
   } finally {
     uploadingToCloud.value = null
   }

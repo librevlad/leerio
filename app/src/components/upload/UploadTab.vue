@@ -6,6 +6,8 @@ import { useToast } from '@/composables/useToast'
 import { useTracking } from '@/composables/useTelemetry'
 import { usePlayer } from '@/composables/usePlayer'
 import { api, apiUrl } from '@/api'
+import { ApiError } from '@/utils/apiError'
+import { errorText } from '@/utils/errorText'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import PaywallModal from '@/components/shared/PaywallModal.vue'
 import { IconUpload, IconMusic, IconX, IconCheck } from '@/components/shared/icons'
@@ -108,8 +110,7 @@ async function handleUpload() {
         if (e.lengthComputable) uploadProgress.value = Math.round((e.loaded / e.total) * 100)
       }
       xhr.onload = () => {
-        if (xhr.status === 403) reject(new Error('limit_reached'))
-        else if (xhr.status >= 400) reject(new Error(xhr.responseText))
+        if (xhr.status >= 400) reject(new ApiError(xhr.status, xhr.responseText))
         else {
           try {
             resolve(JSON.parse(xhr.responseText))
@@ -118,7 +119,7 @@ async function handleUpload() {
           }
         }
       }
-      xhr.onerror = () => reject(new Error('Network error'))
+      xhr.onerror = () => reject(new TypeError('Network error'))
       xhr.send(formData)
     })
 
@@ -138,13 +139,9 @@ async function handleUpload() {
       router.push('/my-library')
     }
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : ''
-    track('upload_failed', { reason: msg || 'unknown' })
-    if (msg.includes('limit_reached') || msg.includes('403')) {
-      showPaywall.value = true
-    } else {
-      toast.error(t('common.errorPrefix', { msg: msg || t('common.unknownError') }))
-    }
+    track('upload_failed', { reason: e instanceof Error ? e.message : 'unknown' })
+    if (e instanceof ApiError && e.status === 403) showPaywall.value = true
+    else toast.error(errorText(e))
   } finally {
     uploading.value = false
     uploadProgress.value = 0

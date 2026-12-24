@@ -44,6 +44,7 @@ vi.mock('@ffmpeg/util', () => ({
 
 import { useYouTubeImport } from './useYouTubeImport'
 import { api } from '../api'
+import { ApiError } from '../utils/apiError'
 
 describe('useYouTubeImport', () => {
   beforeEach(() => {
@@ -81,13 +82,13 @@ describe('useYouTubeImport', () => {
   })
 
   it('resolve handles API errors', async () => {
-    vi.mocked(api.youtubeResolve).mockRejectedValue(new Error('400: Invalid URL'))
+    vi.mocked(api.youtubeResolve).mockRejectedValue(new ApiError(400, 'Invalid YouTube URL'))
 
     const yt = useYouTubeImport()
     await yt.resolve('invalid')
 
     expect(yt.step.value).toBe('error')
-    expect(yt.errorMessage.value).toContain('Invalid URL')
+    expect(yt.errorMessage.value).toBe('This video cannot be used. Check the link')
   })
 
   it('resolve sets step to resolving during fetch', async () => {
@@ -167,7 +168,7 @@ describe('useYouTubeImport', () => {
       const blob = await yt.download()
       expect(blob).toBeNull()
       expect(yt.step.value).toBe('error')
-      expect(yt.errorMessage.value).toContain('No video')
+      expect(yt.errorMessage.value).toBe('This video cannot be used. Check the link')
     })
 
     it('generateChapters returns empty for NaN duration', () => {
@@ -191,7 +192,7 @@ describe('useYouTubeImport', () => {
       const yt = useYouTubeImport()
       await yt.resolve('https://youtube.com/watch?v=abc12345678')
       expect(yt.step.value).toBe('error')
-      expect(yt.errorMessage.value).toContain('Failed to fetch')
+      expect(yt.errorMessage.value).toBe('No connection to the Leerio server. Check the internet')
     })
 
     it('multiple resolve calls use latest result', async () => {
@@ -276,7 +277,7 @@ describe('useYouTubeImport', () => {
 
       expect(blob).toBeNull()
       expect(yt.step.value).toBe('error')
-      expect(yt.errorMessage.value).toContain('500')
+      expect(yt.errorMessage.value).toBe('The Leerio server is not responding. Try again later')
     })
 
     it('handles no content-length (no progress tracking)', async () => {
@@ -327,7 +328,7 @@ describe('useYouTubeImport', () => {
 
       expect(files).toEqual([])
       expect(yt.step.value).toBe('error')
-      expect(yt.errorMessage.value).toContain('WASM load failed')
+      expect(yt.errorMessage.value).toBe('Something went wrong. Try again')
     })
 
     it('always terminates ffmpeg even on error', async () => {
@@ -414,7 +415,7 @@ describe('useYouTubeImport', () => {
       await yt.importFromYouTube()
 
       expect(yt.step.value).toBe('error')
-      expect(yt.errorMessage.value).toContain('No chapters')
+      expect(yt.errorMessage.value).toBe('This video cannot be used. Check the link')
     })
   })
 })

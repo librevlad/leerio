@@ -4,6 +4,9 @@ import { Filesystem, Directory } from '@capacitor/filesystem'
 import { api } from '../api'
 import { useLocalBooks } from './useLocalBooks'
 import { useFileScanner } from './useFileScanner'
+import i18n from '../i18n'
+import { ApiError } from '../utils/apiError'
+import { errorText } from '../utils/errorText'
 import type { YouTubeChapter, YouTubeResolveResult } from '../types'
 
 type Step = 'idle' | 'resolving' | 'resolved' | 'downloading' | 'splitting' | 'saving' | 'done' | 'error'
@@ -37,14 +40,14 @@ export function useYouTubeImport() {
       step.value = 'resolved'
     } catch (e) {
       step.value = 'error'
-      errorMessage.value = e instanceof Error ? e.message : 'Unknown error'
+      errorMessage.value = errorText(e, 'youtube')
     }
   }
 
   async function download(): Promise<Blob | null> {
     if (!videoId.value) {
       step.value = 'error'
-      errorMessage.value = 'No video selected'
+      errorMessage.value = i18n.global.t('errors.video')
       return null
     }
     step.value = 'downloading'
@@ -57,7 +60,7 @@ export function useYouTubeImport() {
         credentials: 'include',
         signal: abortController.signal,
       })
-      if (!res.ok) throw new Error(`Download failed: ${res.status}`)
+      if (!res.ok) throw new ApiError(res.status, 'Download failed')
       if (!res.body) throw new Error('No response body')
 
       const contentLength = Number(res.headers.get('content-length')) || 0
@@ -82,7 +85,7 @@ export function useYouTubeImport() {
         return null
       }
       step.value = 'error'
-      errorMessage.value = e instanceof Error ? e.message : 'Download failed'
+      errorMessage.value = errorText(e, 'youtube')
       return null
     }
   }
@@ -131,7 +134,7 @@ export function useYouTubeImport() {
       return files
     } catch (e) {
       step.value = 'error'
-      errorMessage.value = e instanceof Error ? e.message : 'Audio splitting failed'
+      errorMessage.value = errorText(e)
       return []
     } finally {
       ffmpeg?.terminate()
@@ -161,7 +164,7 @@ export function useYouTubeImport() {
 
     if (!chapterList.length) {
       step.value = 'error'
-      errorMessage.value = 'No chapters to split'
+      errorMessage.value = i18n.global.t('errors.video')
       return
     }
 
@@ -174,7 +177,7 @@ export function useYouTubeImport() {
         // splitAudio already sets error state on failure
         if (step.value !== 'error') {
           step.value = 'error'
-          errorMessage.value = 'No chapters produced'
+          errorMessage.value = i18n.global.t('errors.unknown')
         }
         return
       }
@@ -264,7 +267,7 @@ export function useYouTubeImport() {
       progress.value = 100
     } catch (e) {
       step.value = 'error'
-      errorMessage.value = e instanceof Error ? e.message : 'Import failed'
+      errorMessage.value = errorText(e)
     }
   }
 

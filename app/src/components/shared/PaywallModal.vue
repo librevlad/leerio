@@ -134,7 +134,7 @@ function openCheckout() {
     }
     script.onerror = () => {
       loading.value = false
-      toast.error('Payment system unavailable')
+      toast.error(t('errors.payment'))
     }
     document.head.appendChild(script)
     return

@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api'
 import { useToast } from '@/composables/useToast'
+import { errorText } from '@/utils/errorText'
 import { useUserBooks } from '@/composables/useUserBooks'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import { IconUpload, IconMicrophone, IconX, IconCheck } from '@/components/shared/icons'
@@ -103,12 +104,12 @@ async function handleTTSConvert() {
         toast.success(t('upload.successTts'))
         converting.value = false
       } else if (j.status === 'error') {
-        toast.error(t('common.errorPrefix', { msg: j.error || t('common.unknownError') }))
+        toast.error(t('errors.narration'))
         converting.value = false
       }
     })
   } catch (e: unknown) {
-    toast.error(t('common.errorPrefix', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    toast.error(errorText(e))
     converting.value = false
   }
 }
