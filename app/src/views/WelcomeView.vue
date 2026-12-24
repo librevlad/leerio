@@ -134,7 +134,6 @@ async function finish() {
             🎧
           </div>
           <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.title') }}</h1>
-          <p class="mt-3 text-[14px] leading-relaxed text-(--t2)">{{ t('welcome.subtitle') }}</p>
           <div class="mt-8 space-y-2 text-left">
             <button v-if="isNative" class="btn btn-primary w-full justify-start gap-3 py-3" @click="scanDevice">
               <IconFolder :size="20" />
@@ -153,7 +152,6 @@ async function finish() {
               {{ t('welcome.narrateNow') }}
             </button>
           </div>
-          <p class="mt-4 text-[12px] text-(--t3)">{{ t('welcome.localFirst') }}</p>
           <button class="mt-3 py-2 text-[13px] text-(--t2)" @click="openFirstAction('/my-library')">
             {{ t('welcome.skip') }}
           </button>
@@ -164,10 +162,9 @@ async function finish() {
 
         <!-- Step 2: Add books -->
         <div v-else-if="step === 2" key="step2">
-          <h1 class="font-display mb-1 text-center text-[20px] font-extrabold tracking-tight text-(--t1)">
+          <h1 class="font-display mb-6 text-center text-[20px] font-extrabold tracking-tight text-(--t1)">
             {{ t('welcome.addBooksTitle') }}
           </h1>
-          <p class="mb-6 text-center text-[13px] text-(--t3)">{{ t('welcome.addBooksSubtitle') }}</p>
 
           <!-- Scan device (APK only) -->
           <button
@@ -180,7 +177,6 @@ async function finish() {
             <span class="text-[22px]">📱</span>
             <div>
               <div class="text-[14px] font-semibold">{{ t('welcome.scanDevice') }}</div>
-              <div class="mt-0.5 text-[11px] opacity-80">{{ t('welcome.scanDeviceHint') }}</div>
             </div>
           </button>
 
@@ -221,7 +217,6 @@ async function finish() {
             <span class="text-[22px]">📂</span>
             <div>
               <div class="text-[14px] font-semibold text-(--t1)">{{ t('welcome.chooseFolder') }}</div>
-              <div class="mt-0.5 text-[11px] text-(--t3)">{{ t('welcome.chooseFolderHint') }}</div>
             </div>
           </button>
 
@@ -269,7 +264,6 @@ async function finish() {
             ✨
           </div>
           <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.doneTitle') }}</h1>
-          <p class="mt-3 text-[14px] leading-relaxed text-(--t2)">{{ t('welcome.doneSubtitle') }}</p>
           <p v-if="files.length" class="mt-2 text-[13px] text-(--accent)">
             {{ t('welcome.filesReady', { n: files.length }) }}
           </p>

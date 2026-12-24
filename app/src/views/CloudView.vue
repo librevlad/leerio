@@ -62,7 +62,6 @@ function get(book: CloudBook) {
       </button>
       <div class="min-w-0 flex-1">
         <h1 class="text-[18px] font-bold text-(--t1)">{{ t('cloud.title') }}</h1>
-        <p class="mt-0.5 text-[12px] text-(--t3)">{{ t('cloud.intro') }}</p>
       </div>
     </div>
 

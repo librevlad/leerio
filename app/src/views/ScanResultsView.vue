@@ -145,8 +145,8 @@ function fmtSize(bytes: number): string {
 
     <!-- Book list -->
     <div v-else class="space-y-2 pb-28">
-      <p v-if="scannedBooks.length" class="mb-4 text-[12px] text-(--t3)">
-        {{ pro.limited.value ? t('pro.freeBooks', { n: FREE_BOOKS }) : t('scan.uncheckHint') }}
+      <p v-if="scannedBooks.length && pro.limited.value" class="mb-4 text-[12px] text-(--t3)">
+        {{ t('pro.freeBooks', { n: FREE_BOOKS }) }}
       </p>
 
       <div
@@ -194,7 +194,6 @@ function fmtSize(bytes: number): string {
       >
         {{ t('scan.addN', selectedCount) }}
       </button>
-      <p class="mt-2 text-center text-[11px] text-(--t3)">{{ t('scan.stayOnDevice') }}</p>
     </div>
 
     <PaywallModal :open="showPaywall" reason="books" @close="showPaywall = false" />

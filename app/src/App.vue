@@ -309,7 +309,6 @@ onUnmounted(() => {
         <img src="/logo.png" alt="" class="h-8 w-8 rounded-lg" />
         <div class="min-w-0 flex-1">
           <p class="text-[12px] font-semibold text-(--t1)">{{ t('book.installApp') }}</p>
-          <p class="text-[10px] text-(--t3)">{{ t('book.installAppHint') }}</p>
         </div>
         <a
           :href="APK_URL"

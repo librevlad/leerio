@@ -206,11 +206,11 @@ async function handleDelete(item: UnifiedItem) {
   }
 }
 
-const filters: { key: 'all' | 'downloaded' | 'local' | 'uploaded'; labelKey: string; titleKey?: string }[] = [
+const filters: { key: 'all' | 'downloaded' | 'local' | 'uploaded'; labelKey: string }[] = [
   { key: 'all', labelKey: 'myLibrary.filterAll' },
-  { key: 'downloaded', labelKey: 'myLibrary.filterDownloaded', titleKey: 'myLibrary.filterDownloadedHint' },
-  { key: 'local', labelKey: 'myLibrary.filterLocal', titleKey: 'myLibrary.filterLocalHint' },
-  { key: 'uploaded', labelKey: 'myLibrary.filterUploaded', titleKey: 'myLibrary.filterUploadedHint' },
+  { key: 'downloaded', labelKey: 'myLibrary.filterDownloaded' },
+  { key: 'local', labelKey: 'myLibrary.filterLocal' },
+  { key: 'uploaded', labelKey: 'myLibrary.filterUploaded' },
 ]
 
 const uploadingToCloud = ref<string | null>(null)
@@ -220,7 +220,7 @@ async function uploadToCloud(item: UnifiedItem) {
 
   const book = getLocalBook(item.id)
   if (!book || !book.tracks.length) {
-    toast.error(t('myLibrary.fsNotFound'))
+    toast.error(t('book.fsNotFound'))
     return
   }
 
@@ -237,12 +237,12 @@ async function uploadToCloud(item: UnifiedItem) {
     }
 
     if (!files.length) {
-      toast.error(t('myLibrary.noTracks'))
+      toast.error(t('book.noTracks'))
       return
     }
 
     if (files.length !== book.tracks.length) {
-      toast.error(t('myLibrary.cloudUploadFailed'))
+      toast.error(t('book.cloudUploadFailed'))
       return
     }
 
@@ -257,10 +257,10 @@ async function uploadToCloud(item: UnifiedItem) {
 
     await removeLocalBook(item.id)
 
-    toast.success(t('myLibrary.cloudUploadDone'))
+    toast.success(t('book.cloudUploadDone'))
     await loadUserBooks()
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : t('myLibrary.cloudUploadFailed'))
+    toast.error(e instanceof Error ? e.message : t('book.cloudUploadFailed'))
   } finally {
     uploadingToCloud.value = null
   }
@@ -275,9 +275,7 @@ async function uploadToCloud(item: UnifiedItem) {
         <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
         <router-link to="/memory" class="btn btn-ghost shrink-0 text-[12px]">{{ t('memory.title') }}</router-link>
       </div>
-      <p class="mt-1 text-[13px] text-(--t3)">
-        {{ totalCount > 0 ? `${totalCount} ${t('plural.book', totalCount)}` : t('myLibrary.noBooks') }}
-      </p>
+      <p v-if="totalCount" class="mt-1 text-[13px] text-(--t3)">{{ totalCount }} {{ t('plural.book', totalCount) }}</p>
     </div>
 
     <!-- Active TTS Jobs -->
@@ -306,7 +304,6 @@ async function uploadToCloud(item: UnifiedItem) {
             ? 'border-white/10 bg-white/[0.08] text-(--t1)'
             : 'border-transparent text-(--t3) hover:bg-white/5 hover:text-(--t2)'
         "
-        :title="f.titleKey ? t(f.titleKey) : undefined"
         @click="activeFilter = f.key"
       >
         {{ t(f.labelKey) }}
@@ -327,11 +324,8 @@ async function uploadToCloud(item: UnifiedItem) {
     <!-- Empty state -->
     <div v-else-if="items.length === 0" class="flex flex-col items-center justify-center py-16 text-center">
       <IconFolder :size="48" class="mb-4 text-(--t3)" />
-      <p class="mb-2 text-[14px] font-medium text-(--t2)">
+      <p class="mb-5 text-[14px] font-medium text-(--t2)">
         {{ activeFilter === 'all' ? t('myLibrary.emptyTitle') : t('myLibrary.emptyCategory') }}
-      </p>
-      <p class="mb-5 text-[13px] text-(--t3)">
-        {{ serverActions ? t('myLibrary.emptyDesc') : t('myLibrary.emptyDescDevice') }}
       </p>
       <div v-if="serverActions" class="flex gap-3">
         <router-link to="/library" class="btn btn-secondary flex items-center gap-2 text-[13px]">
@@ -342,7 +336,7 @@ async function uploadToCloud(item: UnifiedItem) {
           {{ t('upload.uploadBtn') }}
         </router-link>
       </div>
-      <!-- APK without the server: the owner's cloud first when its key is here, then the device's own folders -->
+      <!-- APK without the server: the user's cloud first when its key is here, then the device's own folders -->
       <div v-else class="flex gap-3">
         <router-link v-if="cloud.available.value" to="/cloud" class="btn btn-primary text-[13px]">
           {{ t('fab.cloud') }}
@@ -404,12 +398,13 @@ async function uploadToCloud(item: UnifiedItem) {
         <!-- Separate visible actions: touch, keyboard and mouse, without nested links. -->
         <div class="flex flex-shrink-0 items-center gap-1">
           <div v-if="uploadingToCloud === item.id" class="text-[11px] text-(--accent)">
-            {{ t('myLibrary.uploading') }}
+            {{ t('upload.uploadingIndeterminate') }}
           </div>
           <button
             v-else-if="serverActions && item.id.startsWith('lb:')"
             class="flex h-11 w-11 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-white/10 hover:text-(--accent)"
-            :title="t('myLibrary.cloudHint')"
+            :title="t('book.uploadToCloud')"
+            :aria-label="t('book.uploadToCloud')"
             @click.prevent="uploadToCloud(item)"
           >
             <IconUpload :size="14" />

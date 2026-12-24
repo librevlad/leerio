@@ -211,8 +211,7 @@ async function handleUpload() {
         <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-white/[0.06]">
           <IconMusic :size="24" class="text-(--t2)" />
         </div>
-        <p class="mb-1 text-[13px] font-medium text-(--t2)">{{ t('upload.dragDrop') }}</p>
-        <p class="mb-3 text-[12px] text-(--t3)">{{ t('upload.orSelect') }}</p>
+        <p class="mb-3 text-[13px] font-medium text-(--t2)">{{ t('upload.dragDrop') }}</p>
         <label
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-(--accent-soft) px-4 py-2 text-[12px] font-medium text-(--accent) transition-all hover:bg-(--accent)/20"
         >

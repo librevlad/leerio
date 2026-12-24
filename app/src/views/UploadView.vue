@@ -34,7 +34,6 @@ const tabDefs = [
   <div>
     <div class="mb-6">
       <h1 class="page-title">{{ t('upload.title') }}</h1>
-      <p class="mt-1 text-[13px] text-(--t3)">{{ t('upload.subtitle') }}</p>
     </div>
 
     <div class="scrollbar-hide mb-6 flex gap-2 overflow-x-auto">
@@ -57,7 +56,6 @@ const tabDefs = [
     <UploadTab v-if="activeTab === 'upload'" />
     <div v-else-if="activeTab === 'youtube'" class="flex flex-col items-center gap-4 py-12 text-center">
       <div class="text-[40px]">🎥</div>
-      <p class="text-[14px] text-(--t2)">{{ t('upload.youtubeRedirect') }}</p>
       <router-link to="/youtube-import" class="btn btn-primary">{{ t('upload.youtubeGoTo') }}</router-link>
     </div>
     <TTSTab v-else-if="activeTab === 'tts'" />

@@ -89,7 +89,6 @@ onMounted(refresh)
 <template>
   <div class="mx-auto max-w-3xl">
     <h1 class="page-title">{{ t('memory.title') }}</h1>
-    <p class="mt-2 text-[13px] text-(--t3)">{{ t('memory.subtitle') }}</p>
     <input
       v-model="query"
       class="input-field mt-5 w-full px-4 py-3"

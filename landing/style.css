@@ -279,15 +279,6 @@ ul {
   margin-bottom: 8px;
 }
 
-.section-sub {
-  font-size: 16px;
-  color: var(--t2);
-  text-align: center;
-  max-width: 520px;
-  margin: 0 auto;
-  line-height: 1.6;
-}
-
 /* ── Features Grid ───────────────────────────────────────────────────── */
 
 .features-grid {
@@ -337,50 +328,6 @@ ul {
   font-size: 14px;
   color: var(--t2);
   line-height: 1.6;
-}
-
-/* ── Collection Section ──────────────────────────────────────────────── */
-
-.section-collection {
-  padding: 64px 0;
-}
-
-.collection-inner {
-  text-align: center;
-  max-width: 700px;
-  margin: 0 auto;
-  padding: 56px 40px;
-  border-radius: 20px;
-  border: 1px solid var(--border);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0.008) 100%);
-}
-
-.collection-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  background: var(--accent-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto 20px;
-}
-
-.collection-icon svg {
-  color: var(--accent);
-}
-
-.collection-inner h2 {
-  font-size: clamp(22px, 3vw, 28px);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  margin-bottom: 12px;
-}
-
-.collection-inner p {
-  font-size: 15px;
-  color: var(--t2);
-  line-height: 1.7;
 }
 
 /* ── Pricing ──────────────────────────────────────────────────────────── */
@@ -511,13 +458,6 @@ ul {
   margin-bottom: 0;
 }
 
-.cta-note {
-  margin-top: 16px;
-  font-size: 13px;
-  color: var(--t3);
-  position: relative;
-}
-
 /* ── Footer ───────────────────────────────────────────────────────────── */
 
 .site-footer {
@@ -603,10 +543,6 @@ ul {
     gap: 12px;
   }
 
-  .collection-inner {
-    padding: 36px 24px;
-  }
-
   .pricing-grid {
     grid-template-columns: 1fr;
     max-width: 380px;
@@ -631,10 +567,6 @@ ul {
     flex-direction: column;
     gap: 12px;
     text-align: center;
-  }
-
-  .section-collection {
-    padding: 24px 0;
   }
 
   .cta-section {

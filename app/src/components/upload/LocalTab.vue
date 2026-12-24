@@ -105,15 +105,6 @@ async function handleAddLocal() {
 
 <template>
   <div class="max-w-xl space-y-5">
-    <div class="flex items-start gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
-      <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/[0.06]">
-        <IconSmartphone :size="16" class="text-(--t2)" />
-      </div>
-      <p class="text-[12px] leading-relaxed text-(--t2)">
-        {{ t('upload.localOnlyNote') }}
-      </p>
-    </div>
-
     <div class="card space-y-4 px-5 py-5">
       <!-- Title -->
       <div>
@@ -147,8 +138,6 @@ async function handleAddLocal() {
         <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-white/[0.06]">
           <IconMusic :size="24" class="text-(--t2)" />
         </div>
-        <p class="mb-1 text-[13px] font-medium text-(--t2)">{{ t('upload.selectDevice') }}</p>
-        <p class="mb-3 text-[12px] text-(--t3)">{{ t('upload.orSelect') }}</p>
         <label
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-(--accent-soft) px-4 py-2 text-[12px] font-medium text-(--accent) transition-all hover:bg-(--accent)/20"
         >

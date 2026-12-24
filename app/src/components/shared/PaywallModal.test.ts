@@ -67,7 +67,7 @@ describe('PaywallModal in the app (Google Play)', () => {
     const w = await mountPaywall('books')
     const text = w.text()
     expect(text).toContain('Leerio Pro')
-    expect(text).toContain('Бесплатно в библиотеке до 5 книг')
+    expect(text).toContain('Бесплатно — до 5 книг')
     const plans = w.findAll('button').filter((b) => /в (год|месяц)/.test(b.text()))
     expect(plans.map((b) => b.text())).toEqual([
       expect.stringMatching(/Год.*14,99 \$ в год.*7 дней бесплатно/),
@@ -80,7 +80,7 @@ describe('PaywallModal in the app (Google Play)', () => {
   it('buys the chosen plan and closes', async () => {
     cachePlans()
     const w = await mountPaywall('narration')
-    expect(w.text()).toContain('Бесплатно озвучивается первая глава')
+    expect(w.text()).toContain('Бесплатно — первая глава')
     await w
       .findAll('button')
       .find((b) => b.text().startsWith('Месяц'))!

@@ -192,7 +192,7 @@ test.describe('Scan Results View', () => {
     await page.goto('/scan-results')
     await expect(page.locator('text=Найдено 0 книг')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('text=Аудиокниги не найдены')).toBeVisible()
-    await expect(page.locator('text=Попробуйте указать папку вручную')).toBeVisible()
+    await expect(page.locator('text=Скопируйте книги в папку Audiobooks')).toBeVisible()
   })
 
   test('back button works', async ({ page }) => {
@@ -270,7 +270,7 @@ test.describe('fs: Book Detail', () => {
     // Cloud upload button visible
     await expect(page.locator('button:has-text("Загрузить в облако")')).toBeVisible()
     // Hint text
-    await expect(page.locator('text=Sync между устройствами')).toBeVisible()
+    await expect(page.getByText('Premium', { exact: true })).toBeVisible()
   })
 
   test('cloud upload triggers paywall for free user', async ({ page }) => {

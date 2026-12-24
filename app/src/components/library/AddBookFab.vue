@@ -19,7 +19,7 @@ const { serverReachable } = useAuth()
 // Upload and server TTS need the server: hidden in the APK while it is unreachable
 const serverItems = computed(() => !isNative || serverReachable.value)
 const narration = useNarration()
-// The owner's bucket: shown only where its key is on the device
+// The user's bucket: shown only where its key is on the device
 const cloud = useCloud()
 const bookInput = ref<HTMLInputElement | null>(null)
 
@@ -122,11 +122,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </div>
           <div>
             <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.scan') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.scanHint') }}</div>
           </div>
         </button>
 
-        <!-- The owner's cloud bucket (APK with cloud.json) -->
+        <!-- The user's cloud bucket (APK with cloud.json) -->
         <button
           v-if="cloud.available.value"
           role="menuitem"
@@ -136,7 +135,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06] text-[16px]">☁️</div>
           <div>
             <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.cloud') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.cloudHint') }}</div>
           </div>
         </button>
 
@@ -164,7 +162,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06] text-[16px]">📂</div>
           <div>
             <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.local') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.localHint') }}</div>
           </div>
         </button>
 
@@ -214,7 +211,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06] text-[16px]">🗣</div>
           <div>
             <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.tts') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.ttsHint') }}</div>
           </div>
         </button>
       </div>

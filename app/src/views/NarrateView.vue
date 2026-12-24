@@ -314,7 +314,6 @@ function another() {
     <!-- Pick a file -->
     <div v-if="phase === 'pick'" class="card px-5 py-8 text-center">
       <div class="mb-4 text-[40px]">📖</div>
-      <p class="mb-6 text-[14px] text-(--t2)">{{ t('narrate.intro') }}</p>
       <p v-if="parseErrorText" class="mb-4 text-[13px] text-(--error)">{{ parseErrorText }}</p>
       <button v-ripple class="btn btn-primary justify-center px-8 py-3.5 text-[15px]" @click="pick">
         {{ t('narrate.pick') }}
@@ -433,7 +432,6 @@ function another() {
         <div>
           <div class="text-[18px] font-bold text-(--t1)">{{ t('narrate.done') }}</div>
           <div class="mt-1 text-[13px] text-(--t2)">{{ status.title }} · {{ t('narrate.chapters', savedCount) }}</div>
-          <div class="mt-1 text-[12px] text-(--t3)">{{ t('narrate.doneHint') }}</div>
         </div>
       </template>
       <template v-else>

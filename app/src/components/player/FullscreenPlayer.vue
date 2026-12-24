@@ -743,7 +743,6 @@ function closeOverlays() {
               <div class="text-center">
                 <IconBookmark :size="32" class="mx-auto mb-3 text-(--t3) opacity-30" />
                 <p class="text-[13px] text-(--t3)">{{ t('player.noBookmarks') }}</p>
-                <p class="mt-1 text-[11px] text-(--t3) opacity-60">{{ t('player.addBookmarkHint') }}</p>
               </div>
             </div>
             <div v-else class="p-2">

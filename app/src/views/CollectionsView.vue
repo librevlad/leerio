@@ -174,12 +174,8 @@ onMounted(async () => {
     <div class="mb-6 flex items-center justify-between">
       <div>
         <h1 class="page-title">{{ t('collections.title') }}</h1>
-        <p class="mt-1 text-[13px] text-(--t3)">
-          {{
-            collections.length > 0
-              ? `${collections.length} ${t('plural.collection', collections.length)}`
-              : t('collections.groupHint')
-          }}
+        <p v-if="collections.length" class="mt-1 text-[13px] text-(--t3)">
+          {{ collections.length }} {{ t('plural.collection', collections.length) }}
         </p>
       </div>
       <button
@@ -201,7 +197,6 @@ onMounted(async () => {
     <EmptyState
       v-else-if="!collections.length && !showCreate"
       :title="t('collections.emptyTitle')"
-      :description="t('collections.emptyDesc')"
       :action-label="t('collections.emptyAction')"
       @action="openCreate"
     />

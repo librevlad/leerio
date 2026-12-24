@@ -230,6 +230,6 @@ function formatTime(ts: string): string {
       </div>
     </div>
 
-    <EmptyState v-else :title="t('history.emptyTitle')" :description="t('history.emptyDesc')" />
+    <EmptyState v-else :title="t('history.emptyTitle')" />
   </div>
 </template>
