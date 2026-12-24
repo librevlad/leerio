@@ -924,7 +924,7 @@ function closeOverlays() {
             <div class="relative">
               <button
                 class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 transition-colors"
-                :class="playbackRate !== 1 ? 'text-(--accent)' : 'text-(--t3) hover:text-(--t2)'"
+                :class="playbackRate !== 1 ? 'text-(--accent)' : 'text-(--t2) hover:text-(--t1)'"
                 :aria-expanded="showSpeedMenu"
                 @click="showSpeedMenu = !showSpeedMenu"
               >
@@ -952,7 +952,7 @@ function closeOverlays() {
             <div class="relative">
               <button
                 class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 transition-colors"
-                :class="sleepTimer !== null ? 'text-(--accent)' : 'text-(--t3) hover:text-(--t2)'"
+                :class="sleepTimer !== null ? 'text-(--accent)' : 'text-(--t2) hover:text-(--t1)'"
                 :aria-label="t('player.sleepTimer')"
                 :aria-expanded="showSleepMenu"
                 data-testid="sleep-button"
@@ -980,7 +980,7 @@ function closeOverlays() {
 
             <!-- Bookmark -->
             <button
-              class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 text-(--t3) transition-colors hover:text-(--t2)"
+              class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 text-(--t2) transition-colors hover:text-(--t1)"
               :aria-label="t('player.addBookmark')"
               data-testid="add-bookmark"
               @click="addBookmark"
@@ -991,7 +991,7 @@ function closeOverlays() {
 
             <!-- Car mode -->
             <button
-              class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 text-(--t3) transition-colors hover:text-(--t2)"
+              class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 text-(--t2) transition-colors hover:text-(--t1)"
               :aria-label="t('player.carMode')"
               @click="openCarMode"
             >

@@ -12,7 +12,10 @@ test.skip(({ viewport }) => (viewport?.width ?? 0) >= 768, 'phone layout only')
 
 /** Three ten-minute silent chapters in the browser's own storage */
 async function putBookOnDevice(page: Page) {
-  await page.addInitScript(() => localStorage.setItem('leerio_onboarded', '1'))
+  await page.addInitScript(() => {
+    localStorage.setItem('leerio_onboarded', '1')
+    localStorage.setItem('apk-prompt-dismissed', '1')
+  })
   await page.goto('/my-library')
   await page.evaluate(async (id) => {
     const rate = 8000
@@ -75,7 +78,6 @@ test('sleep timer, bookmarks and the right title, all on the phone', async ({ pa
   await takeScreenshot('phone-03-edited')
 
   await page.locator('button.btn-primary').first().click()
-  await page.locator('button:has-text("Кобзар")').last().click()
   const player = page.getByTestId('fullscreen-player')
   await expect(player).toBeVisible()
   await page.waitForTimeout(600)
