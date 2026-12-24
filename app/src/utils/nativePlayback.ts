@@ -44,7 +44,10 @@ export function nativeEnabled(): boolean {
   return nativeAvailable() && localStorage.getItem(STORAGE.NATIVE_PLAYBACK) === 'true'
 }
 
-export function nativeCatalog(books: FsBookMeta[]): Record<string, unknown> {
+export function nativeCatalog(
+  books: FsBookMeta[],
+  chapterTitle: (filename: string, index: number) => string,
+): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const book of books) {
     if (!book.id.startsWith('fs:') || !book.tracks.length) continue
@@ -71,7 +74,11 @@ export function nativeCatalog(books: FsBookMeta[]): Record<string, unknown> {
       author: book.author,
       rate: bookRate(book.id),
       position,
-      tracks: book.tracks.map((track) => ({ path: track.path, filename: track.filename })),
+      tracks: book.tracks.map((track, i) => ({
+        path: track.path,
+        filename: track.filename,
+        title: chapterTitle(track.filename, i),
+      })),
     }
   }
   return result

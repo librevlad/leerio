@@ -1,0 +1,131 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import type { NativePlaybackState } from '../utils/nativePlayback'
+
+const engine = vi.hoisted(() => ({
+  state: vi.fn(),
+  saved: vi.fn(),
+  command: vi.fn(async () => {}),
+  loadBook: vi.fn(async () => {}),
+  publish: vi.fn(async (_options: { books: Record<string, unknown> }) => {}),
+  configure: vi.fn(async () => {}),
+  addListener: vi.fn(async (_event: string, listener: (state: unknown) => void) => {
+    engine.tell = listener
+    return { remove: async () => {} }
+  }),
+  tell: (_state: unknown) => {},
+}))
+vi.mock('../utils/nativePlayback', async (original) => ({
+  ...(await original<object>()),
+  nativeAvailable: () => true,
+  nativeEnabled: () => true,
+  nativePlayback: engine,
+}))
+vi.mock('idb-keyval', async () => await import('../test/idbMemory'))
+vi.mock('../utils/audioEdition', () => ({ validatedEdition: async () => null }))
+
+const id = 'fs:Кобзар'
+const path = (n: number) => `Audiobooks/Кобзар/0${n}.mp3`
+localStorage.setItem(
+  'leerio_fs_books',
+  JSON.stringify({
+    [id]: {
+      id,
+      title: 'Кобзар',
+      author: '',
+      folderPath: 'Audiobooks/Кобзар',
+      tracks: [1, 2].map((n) => ({ index: n - 1, filename: `0${n}.mp3`, path: path(n), duration: 90 })),
+      sizeBytes: 0,
+      synced: false,
+      addedAt: '',
+    },
+  }),
+)
+
+const { usePlayer, savedPosition } = await import('./usePlayer')
+const { useLocalData } = await import('./useLocalData')
+await import('../i18n')
+
+const state = (changes: Partial<NativePlaybackState>): NativePlaybackState => ({
+  bookId: id,
+  trackIndex: 1,
+  trackCount: 2,
+  seconds: 0,
+  duration: 90,
+  playing: true,
+  requestedPlay: true,
+  loading: false,
+  error: false,
+  speed: 1,
+  sleep: null,
+  ...changes,
+})
+const atTheEnd = state({ seconds: 90, playing: false, requestedPlay: false })
+const book = {
+  id,
+  title: 'Кобзар',
+  author: '',
+  folder: '',
+  category: '',
+  reader: '',
+  path: '',
+  progress: 0,
+  tags: [],
+  note: '',
+}
+
+describe('the phone engine', () => {
+  const p = usePlayer()
+  beforeEach(async () => {
+    p.closePlayer()
+    await flushPromises()
+    localStorage.removeItem(`leerio_pos_${id}`)
+    engine.saved.mockResolvedValue({})
+    engine.state.mockResolvedValue(state({}))
+    vi.clearAllMocks()
+  })
+
+  it('a book played to the end is finished; Play starts it over', async () => {
+    await p.loadBook(book, 1)
+    engine.tell(atTheEnd)
+    engine.tell(atTheEnd)
+    await flushPromises()
+    expect(p.bookFinished.value).toBe(true)
+    expect(savedPosition(id)).toEqual({ trackIndex: 1, seekPos: 90, finished: true })
+    expect(await useLocalData().getBookStatus(id)).toMatchObject({ status: 'done' })
+
+    p.togglePlay()
+    await flushPromises()
+    expect(engine.command.mock.calls).toEqual([
+      [{ action: 'seek', value: 0, track: 0 }],
+      [{ action: 'play', value: undefined, track: undefined }],
+    ])
+    engine.tell(state({ trackIndex: 0 }))
+    expect(p.bookFinished.value).toBe(false)
+  })
+
+  it('a book that ended while the app was closed starts over', async () => {
+    engine.saved.mockResolvedValue({ track: 1, ms: 90_000, updated: Date.now() })
+    await p.loadBook(book)
+    expect(engine.loadBook).toHaveBeenCalledWith(expect.objectContaining({ trackIndex: 0, seconds: 0, play: true }))
+  })
+
+  it('stopped by the timer at the end of a chapter, the book is not finished', async () => {
+    await p.loadBook(book, 0)
+    engine.tell({ ...atTheEnd, trackIndex: 0 })
+    expect(p.bookFinished.value).toBe(false)
+    p.togglePlay()
+    await flushPromises()
+    expect(engine.command.mock.calls).toEqual([[{ action: 'play', value: undefined, track: undefined }]])
+  })
+
+  it('gets the chapter names the player shows', async () => {
+    await p.syncNativeLibrary()
+    expect(engine.publish.mock.lastCall![0].books[id]).toMatchObject({
+      tracks: [
+        { filename: '01.mp3', title: 'Chapter 1' },
+        { filename: '02.mp3', title: 'Chapter 2' },
+      ],
+    })
+  })
+})

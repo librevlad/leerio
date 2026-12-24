@@ -1,0 +1,33 @@
+import { coverUrl, userBookCoverUrl } from '../api'
+import { useFileScanner } from '../composables/useFileScanner'
+import { useLocalBooks } from '../composables/useLocalBooks'
+import { STORAGE } from '../constants/storage'
+import type { Book } from '../types'
+
+/** Address of a book's cover wherever the book lives; empty when it has none */
+export function bookCover(book: Book): string {
+  const { id } = book
+  if (id.startsWith('lb:')) return useLocalBooks().getLocalBook(id)?.coverDataUrl ?? ''
+  if (id.startsWith('fs:')) {
+    // Found online: shown only while the owner allows online covers
+    if (localStorage.getItem(STORAGE.ONLINE_COVERS) !== 'true') return ''
+    return useFileScanner().getFsBook(id)?.coverUrl ?? ''
+  }
+  if (!book.has_cover) return ''
+  return id.startsWith('ub:') ? userBookCoverUrl(id.split(':')[2] ?? '') : coverUrl(id)
+}
+
+const ARTWORK_SIZE = 512
+
+/** A photo of any size, small enough for the lock screen: Android decodes it whole on every chapter */
+export async function shrinkCover(src: string): Promise<string> {
+  const image = new Image()
+  image.src = src
+  await image.decode()
+  const scale = Math.min(1, ARTWORK_SIZE / Math.max(image.naturalWidth, image.naturalHeight))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(image.naturalWidth * scale)
+  canvas.height = Math.round(image.naturalHeight * scale)
+  canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg', 0.85)
+}
