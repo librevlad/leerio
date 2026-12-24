@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { Capacitor } from '@capacitor/core'
 import { useAuth } from './composables/useAuth'
+import { installBackLayers } from './composables/useBackLayers'
 import { STORAGE } from './constants/storage'
 
 const router = createRouter({
@@ -113,6 +114,8 @@ const router = createRouter({
     },
   ],
 })
+
+installBackLayers(router)
 
 router.beforeEach(async (to) => {
   const { checkAuth, isLoggedIn } = useAuth()
