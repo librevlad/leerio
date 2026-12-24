@@ -27,6 +27,7 @@ import PaywallModal from '../components/shared/PaywallModal.vue'
 import { usePlayer, resumePosition } from '../composables/usePlayer'
 import { useDownloads } from '../composables/useDownloads'
 import { useAuth } from '../composables/useAuth'
+import { isCatalogBook } from '../composables/useBookmarks'
 import { useCategories } from '../composables/useCategories'
 import { useLocalData } from '../composables/useLocalData'
 import { useToast } from '../composables/useToast'
@@ -76,9 +77,18 @@ const playLabel = computed(() => {
   if (isCurrentBook.value && isPlaying.value) return t('player.pause')
   const pos = resumeAt.value
   if (!pos) return t('book.listen')
+  if (pos.finished) return t('player.startOver')
   const total = book.value?.mp3_count
   return total ? `${t('book.continue')} · ${t('player.trackN', { n: pos.trackIndex + 1, total })}` : t('book.continue')
 })
+
+// Listened to the end while the page is open: the player has marked it, the page follows
+watch(
+  () => isCurrentBook.value && !!resumeAt.value?.finished,
+  (finished) => {
+    if (finished && book.value && isCatalogBook(book.value.id)) book.value.book_status = 'done'
+  },
+)
 
 const isDownloaded = computed(() => (book.value ? dl.isBookDownloaded(book.value.id) : false))
 const isDownloading = computed(() => (book.value ? dl.isBookDownloading(book.value.id) : false))
@@ -218,6 +228,7 @@ async function deleteBook() {
     } else {
       await api.deleteOwnedBook(id)
     }
+    if (isCurrentBook.value) player.closePlayer()
     toast.success(t('book.deleted'))
     router.push('/my-library')
   } catch {
