@@ -38,7 +38,7 @@ jobs:
         run: |
           ruff format --check server/ || { ruff format --diff server/; exit 1; }
       - name: Test
-        run: pytest --cov=server --cov-report=term-missing
+        run: pytest -n auto --cov=server --cov-report=term-missing
 
   app-build:
     runs-on: ubuntu-latest
@@ -81,7 +81,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-24.04  # Playwright 1.58 cannot install Chromium on ubuntu-latest (26.04)
-    needs: [server-lint, app-build]
+    # Собирает всё сам и готовую сборку не берёт, поэтому идёт сразу, а не после остальных.
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
