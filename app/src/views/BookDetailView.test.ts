@@ -2,24 +2,36 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import i18n from '../i18n'
+import { clearAll } from '../test/idbMemory'
+import { ApiError } from '../utils/apiError'
 import BookDetailView from './BookDetailView.vue'
 
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
+
 const route = vi.hoisted(() => ({ params: { id: '' } }))
-vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
+const router = { push: vi.fn(), back: vi.fn() }
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => router }))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => false },
   registerPlugin: () => ({ addListener: vi.fn(async () => ({ remove: vi.fn() })) }),
 }))
-vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(true), user: ref(null) }) }))
-const player = vi.hoisted(() => ({ renameBook: vi.fn() }))
+const loggedIn = ref(true)
+vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn, user: ref(null) }) }))
+const player = vi.hoisted(() => ({ renameBook: vi.fn(), loadBook: vi.fn() }))
 vi.mock('../composables/usePlayer', () => ({
   usePlayer: () => ({ ...player, currentBook: ref(null), isPlaying: ref(false) }),
   resumePosition: () => null,
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('../composables/useToast', () => ({ useToast: () => toast }))
-const api = vi.hoisted(() => ({ getBook: vi.fn(), updateUserBook: vi.fn(), updateOwnedBook: vi.fn() }))
-vi.mock('../api', () => ({ api, coverUrl: () => '' }))
+const api = vi.hoisted(() => ({
+  getBook: vi.fn(),
+  updateUserBook: vi.fn(),
+  updateOwnedBook: vi.fn(),
+  setBookStatus: vi.fn(),
+  removeBookStatus: vi.fn(),
+}))
+vi.mock('../api', () => ({ api, coverUrl: () => '', audioUrl: () => '' }))
 
 const meta = { title: 'track 01', author: '', tracks: [], addedAt: '' }
 
@@ -28,7 +40,7 @@ async function openPage(id: string) {
   const w = mount(BookDetailView, {
     global: {
       plugins: [i18n],
-      stubs: { RouterLink: RouterLinkStub, BookActions: true, BookChapters: true, PaywallModal: true, teleport: true },
+      stubs: { RouterLink: RouterLinkStub, BookChapters: true, PaywallModal: true, teleport: true },
       directives: { ripple: {} },
     },
   })
@@ -46,7 +58,10 @@ async function correct(w: Awaited<ReturnType<typeof openPage>>, title: string, a
 
 beforeEach(() => {
   localStorage.clear()
+  clearAll()
   vi.clearAllMocks()
+  loggedIn.value = true
+  i18n.global.locale.value = 'ru'
   localStorage.setItem('leerio_fs_books', JSON.stringify({ 'fs:a': { ...meta, id: 'fs:a', folderPath: 'Books/a' } }))
   localStorage.setItem('leerio_local_books', JSON.stringify([{ ...meta, id: 'lb:b' }]))
 })
@@ -88,5 +103,93 @@ describe('correcting the title and author', () => {
   it('a book of the public catalog has nothing to correct', async () => {
     api.getBook.mockResolvedValueOnce({ ...meta, id: '8' })
     expect((await openPage('8')).find('[data-testid="edit-book"]').exists()).toBe(false)
+  })
+})
+
+/** A button the phone shows: nothing around it is reserved for wide screens */
+function phoneButton(w: Awaited<ReturnType<typeof openPage>>, label: string) {
+  const found = w.findAll('button').filter((b) => b.text() === label)
+  expect(found.length).toBeLessThanOrEqual(1)
+  for (let el: Element | null = found[0]?.element ?? null; el; el = el.parentElement) {
+    expect(el.classList.contains('hidden')).toBe(false)
+  }
+  return found[0]
+}
+const lit = (w: Awaited<ReturnType<typeof openPage>>) =>
+  w.findAll('button[aria-pressed="true"]').map((button) => button.text())
+
+describe('actions of the book on a phone', () => {
+  const catalog = { ...meta, id: '7', mp3_count: 3 }
+
+  it('a catalog book can be downloaded and put into the library', async () => {
+    api.getBook.mockResolvedValueOnce(catalog)
+    const w = await openPage('7')
+    expect(phoneButton(w, 'Скачать')).toBeDefined()
+    expect(phoneButton(w, 'Удалить')).toBeUndefined()
+    await phoneButton(w, 'В библиотеку')!.trigger('click')
+    await flushPromises()
+    expect(api.setBookStatus).toHaveBeenCalledWith('7', 'want_to_read')
+    expect(phoneButton(w, 'В библиотеку')).toBeUndefined()
+    expect(lit(w)).toEqual(['Хочу прочесть'])
+  })
+
+  it('an own book can be deleted, a book that is already on the device is not downloaded', async () => {
+    const w = await openPage('lb:b')
+    expect(phoneButton(w, 'Удалить')).toBeDefined()
+    expect(phoneButton(w, 'Скачать')).toBeUndefined()
+    expect(phoneButton(w, 'В библиотеку')).toBeUndefined()
+    expect(phoneButton(await openPage('fs:a'), 'Скачать')).toBeUndefined()
+  })
+
+  it.each([
+    ['fs:a', true],
+    ['lb:b', true],
+    ['fs:a', false],
+    ['7', false],
+  ])('the status of %s (signed in: %s) is seen at once and after a restart', async (id, signedIn) => {
+    loggedIn.value = signedIn
+    api.getBook.mockResolvedValue(catalog)
+    const w = await openPage(id)
+    await phoneButton(w, 'На паузе')!.trigger('click')
+    await flushPromises()
+    expect(lit(w)).toEqual(['На паузе'])
+    expect(lit(await openPage(id))).toEqual(['На паузе'])
+    expect(api.setBookStatus).not.toHaveBeenCalled()
+
+    await phoneButton(w, 'На паузе')!.trigger('click')
+    await flushPromises()
+    expect(lit(w)).toEqual([])
+  })
+
+  it('a refused status is explained in human words and is not lit', async () => {
+    api.getBook.mockResolvedValueOnce(catalog)
+    api.setBookStatus.mockRejectedValueOnce(new ApiError(400, '{"detail":"Invalid book ID"}'))
+    const w = await openPage('7')
+    await phoneButton(w, 'Слушаю')!.trigger('click')
+    await flushPromises()
+    expect(toast.error).toHaveBeenCalledWith('Что-то пошло не так. Попробуйте ещё раз')
+    expect(lit(w)).toEqual([])
+  })
+
+  it('starting a book marks it as being listened to, also without an account', async () => {
+    loggedIn.value = false
+    const w = await openPage('fs:a')
+    await w.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(player.loadBook).toHaveBeenCalled()
+    expect(lit(w)).toEqual(['Слушаю'])
+  })
+
+  it('without the server a book seen before still opens, a deleted one does not', async () => {
+    api.getBook.mockResolvedValueOnce({ ...catalog, title: 'Кобзар' })
+    await openPage('7')
+    api.getBook.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    expect((await openPage('7')).find('h1').text()).toBe('Кобзар')
+    expect(toast.error).not.toHaveBeenCalled()
+
+    api.getBook.mockRejectedValueOnce(new ApiError(404, 'Book not found'))
+    await openPage('7')
+    expect(router.push).toHaveBeenCalledWith('/library')
+    expect(toast.error).toHaveBeenCalledWith('Не найдено. Возможно, это уже удалили')
   })
 })

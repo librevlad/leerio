@@ -77,6 +77,12 @@ test('sleep timer, bookmarks and the right title, all on the phone', async ({ pa
   await page.waitForTimeout(400)
   await takeScreenshot('phone-03-edited')
 
+  const paused = page.getByRole('button', { name: 'На паузе', exact: true })
+  await paused.click()
+  await expect(paused).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(paused).toHaveAttribute('aria-pressed', 'true')
+
   await page.locator('button.btn-primary').first().click()
   const player = page.getByTestId('fullscreen-player')
   await expect(player).toBeVisible()

@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Book, Track } from '../types'
+
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => true, convertFileSrc: (uri: string) => uri },
+}))
+vi.mock('../api', () => ({ audioUrl: (id: string, track: number) => `/audio/${id}/${track}` }))
+
+/** Files on the phone, by path */
+const disk = new Map<string, string>()
+const downloadFile = vi.fn<(options: { url: string; path: string }) => Promise<void>>()
+vi.mock('@capacitor/filesystem', () => ({
+  Directory: { Data: 'DATA' },
+  Filesystem: {
+    mkdir: async () => {},
+    writeFile: async ({ path, data }: { path: string; data: string }) => void disk.set(path, data),
+    readFile: async ({ path }: { path: string }) => {
+      if (!disk.has(path)) throw new Error('no file')
+      return { data: disk.get(path) }
+    },
+    rmdir: async ({ path }: { path: string }) => {
+      for (const file of disk.keys()) if (file.startsWith(`${path}/`)) disk.delete(file)
+    },
+    getUri: async ({ path }: { path: string }) => ({ uri: path }),
+    downloadFile: (options: { url: string; path: string }) => downloadFile(options),
+  },
+}))
+
+const book = { id: '7', title: 'Кобзар', author: 'Шевченко', category: '' } as Book
+const tracks = [0, 1, 2, 3].map((index) => ({ index, filename: `${index}.mp3`, size_bytes: 100 }) as unknown as Track)
+
+/** The app started anew on the same phone */
+async function openApp() {
+  vi.resetModules()
+  const { useDownloads } = await import('./useDownloads')
+  const dl = useDownloads()
+  await dl.init()
+  return dl
+}
+const audioFiles = () => [...disk.keys()].filter((path) => path.startsWith('leerio/books/'))
+
+beforeEach(() => {
+  disk.clear()
+  downloadFile.mockReset().mockImplementation(async ({ url, path }) => void disk.set(path, url))
+})
+
+describe('useDownloads', () => {
+  it('downloads the whole book', async () => {
+    const dl = await openApp()
+    expect(await dl.downloadBook(book, tracks)).toBe(true)
+    expect(dl.isBookDownloaded('7')).toBe(true)
+    expect(dl.totalDownloadedSize.value).toBe(400)
+    expect(dl.isBookDownloading('7')).toBe(false)
+  })
+
+  it('a lost connection keeps the finished tracks, says so, and only the rest is downloaded next time', async () => {
+    let dl = await openApp()
+    downloadFile.mockImplementation(async ({ url, path }) => {
+      if (url.endsWith('/2')) throw new Error('Unable to resolve host')
+      disk.set(path, url)
+    })
+    expect(await dl.downloadBook(book, tracks)).toBe(false)
+    expect(dl.isBookDownloaded('7')).toBe(false)
+    expect(dl.downloadedPart('7')).toEqual({ tracks: 2, total: 4 })
+
+    dl = await openApp()
+    expect(dl.downloadedPart('7')).toEqual({ tracks: 2, total: 4 })
+    expect(dl.isTrackDownloaded('7', 1)).toBe(true)
+    expect(dl.isTrackDownloaded('7', 2)).toBe(false)
+    const { useLocalData } = await import('./useLocalData')
+    expect(await useLocalData().getTrackMeta('7')).toHaveLength(4)
+
+    downloadFile.mockClear().mockImplementation(async ({ url, path }) => void disk.set(path, url))
+    expect(await dl.downloadBook(book, tracks)).toBe(true)
+    expect(downloadFile.mock.calls.map(([o]) => o.url)).toEqual(['/audio/7/2', '/audio/7/3'])
+    expect(dl.isBookDownloaded('7')).toBe(true)
+  })
+
+  it('an app killed half-way finds what it had finished', async () => {
+    const dl = await openApp()
+    downloadFile.mockImplementation(({ url, path }) => {
+      if (url.endsWith('/1')) return new Promise(() => {})
+      disk.set(path, url)
+      return Promise.resolve()
+    })
+    void dl.downloadBook(book, tracks)
+    await vi.waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(2))
+    expect((await openApp()).downloadedPart('7')).toEqual({ tracks: 1, total: 4 })
+  })
+
+  it('cancelling is not a failure and keeps what is there', async () => {
+    const dl = await openApp()
+    downloadFile.mockImplementation(async ({ url, path }) => {
+      disk.set(path, url)
+      if (url.endsWith('/1')) dl.cancelDownload('7')
+    })
+    expect(await dl.downloadBook(book, tracks)).toBe(true)
+    expect(dl.downloadedPart('7')).toEqual({ tracks: 2, total: 4 })
+  })
+
+  it('deleting while it downloads leaves nothing behind', async () => {
+    const dl = await openApp()
+    downloadFile.mockImplementation(async ({ url, path }) => {
+      if (url.endsWith('/2')) await dl.deleteBook('7')
+      else disk.set(path, url)
+    })
+    await dl.downloadBook(book, tracks)
+    expect(dl.downloadedPart('7')).toBeNull()
+    expect(audioFiles()).toEqual([])
+    expect((await openApp()).downloadedBooks.value).toEqual([])
+  })
+
+  it('a book downloaded by an earlier version is whole', async () => {
+    const old = { bookId: '7', title: 'Кобзар', tracks: [{ index: 0 }], totalSize: 1 }
+    disk.set('leerio/downloads.json', JSON.stringify({ books: { '7': old } }))
+    expect((await openApp()).isBookDownloaded('7')).toBe(true)
+  })
+})
