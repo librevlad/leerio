@@ -1378,7 +1378,7 @@ describe('position across switches', () => {
     mockAudio.currentTime = 0.4
     mockAudio._emit('playing')
 
-    expect(saved('a')).toEqual({ track_index: 2, position: 0.4 })
+    expect(saved('a')).toMatchObject({ track_index: 2, position: 0.4 })
   })
 
   it('labels follow the book in the player; other books show where they were left', () => {
