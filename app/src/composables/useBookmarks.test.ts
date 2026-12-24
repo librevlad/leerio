@@ -2,22 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { ServerBookmark } from '../types'
 
-// IndexedDB hands out copies; so does this stand-in
-vi.mock('idb-keyval', () => {
-  const stores = new Map<string, Map<string, unknown>>()
-  const read = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))
-  type Store = Map<string, unknown>
-  return {
-    createStore: (name: string) => stores.get(name) ?? stores.set(name, new Map()).get(name),
-    get: async (key: string, store: Store) => read(store.get(key)),
-    set: async (key: string, value: unknown, store: Store) => void store.set(key, read(value)),
-    entries: async (store: Store) => [...store].map(([k, v]) => [k, read(v)]),
-    keys: async (store: Store) => [...store.keys()],
-    del: async (key: string, store: Store) => void store.delete(key),
-    setMany: async () => {},
-    clear: async () => {},
-  }
-})
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
 
 const loggedIn = ref(true)
 const online = ref(true)

@@ -489,7 +489,7 @@ function closeOverlays() {
           </div>
 
           <!-- Secondary controls -->
-          <div class="z-[1] mt-5 flex items-center gap-5">
+          <div class="z-[10] mt-5 flex items-center gap-5">
             <!-- Speed -->
             <div class="relative">
               <button

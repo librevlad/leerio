@@ -191,6 +191,12 @@ export default {
     notFoundBooks: 'Nothing found',
   },
   myLibrary: {
+    cloudHint: 'Upload to the cloud',
+    cloudUploadDone: 'Book uploaded to the cloud',
+    cloudUploadFailed: 'Could not upload to the cloud',
+    fsNotFound: 'Book not found',
+    noTracks: 'The book has no tracks',
+    uploading: 'Uploading…',
     title: 'My Library',
     filterAll: 'All',
     filterDownloaded: 'Downloaded',

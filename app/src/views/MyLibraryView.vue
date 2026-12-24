@@ -257,9 +257,8 @@ async function uploadToCloud(item: UnifiedItem) {
       formData.append('files', file)
     }
 
+    // The copy on the device stays: it is what plays offline, with its place and bookmarks
     await api.uploadBook(formData)
-
-    await removeLocalBook(item.id)
 
     toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
@@ -414,6 +413,7 @@ async function uploadToCloud(item: UnifiedItem) {
             v-else-if="serverActions && item.id.startsWith('lb:')"
             class="flex h-11 w-11 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-white/10 hover:text-(--accent)"
             :title="t('myLibrary.cloudHint')"
+            :aria-label="t('myLibrary.cloudHint')"
             @click.prevent="uploadToCloud(item)"
           >
             <IconUpload :size="14" />

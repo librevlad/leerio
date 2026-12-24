@@ -191,6 +191,12 @@ export default {
     notFoundBooks: 'Нічого не знайдено',
   },
   myLibrary: {
+    cloudHint: 'Завантажити в хмару',
+    cloudUploadDone: 'Книгу завантажено в хмару',
+    cloudUploadFailed: 'Не вдалося завантажити в хмару',
+    fsNotFound: 'Книгу не знайдено',
+    noTracks: 'У книзі немає треків',
+    uploading: 'Завантаження…',
     title: 'Моя бібліотека',
     filterAll: 'Всі',
     filterDownloaded: 'Завантажені',

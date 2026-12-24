@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { useNetwork } from './composables/useNetwork'
 import { useOfflineCache } from './composables/useOfflineCache'
 import { useOfflineQueue } from './composables/useOfflineQueue'
+import { accountHeader } from './utils/sessionAccount'
 
 const API_BASE = Capacitor.isNativePlatform() ? 'https://app.leerio.app/api' : '/api'
 
@@ -11,7 +12,7 @@ export function apiUrl(path: string): string {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...accountHeader() },
     credentials: 'include',
     ...options,
   })
@@ -33,6 +34,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
   const res = await fetch(apiUrl(path), {
     method: 'POST',
+    headers: accountHeader(),
     credentials: 'include',
     body: formData,
   })

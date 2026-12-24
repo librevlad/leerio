@@ -4,7 +4,8 @@ import { useDownloads } from './useDownloads'
 import { useAuth } from './useAuth'
 import { validatedEdition } from '../utils/audioEdition'
 import { useLocalBooks } from './useLocalBooks'
-import { useLocalData } from './useLocalData'
+import { onAccountLeaving } from './useAccountData'
+import { isServerBook, useLocalData } from './useLocalData'
 import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
 import { useFileScanner } from './useFileScanner'
@@ -549,6 +550,11 @@ function startSaveTimer() {
   stopSaveTimer()
   saveTimer = setInterval(savePosition, 1_000)
 }
+
+// The next person must not receive this one's place
+onAccountLeaving(() => {
+  if (currentBook.value && isServerBook(currentBook.value.id)) closePlayer()
+})
 
 // Save position when user closes/refreshes tab — never lose progress
 if (typeof window !== 'undefined') {

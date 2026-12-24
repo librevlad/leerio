@@ -56,7 +56,7 @@ const isActive = (path: string) => {
 
 async function handleLogout() {
   await logout()
-  router.push('/login')
+  window.location.assign('/login')
 }
 </script>
 

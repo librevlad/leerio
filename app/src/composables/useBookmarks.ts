@@ -15,8 +15,8 @@ import { useNetwork } from './useNetwork'
 /** The server stores positions rounded; two marks this close are the same mark */
 const SAME_SPOT_SECONDS = 0.5
 
-/** Only catalog books have bookmarks on the server */
-export function hasServerBookmarks(bookId: string): boolean {
+/** Only catalog books have statuses, progress and bookmarks on the server */
+export function isCatalogBook(bookId: string): boolean {
   return /^\d+$/.test(bookId)
 }
 
@@ -37,7 +37,7 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
   const { isOnline } = useNetwork()
   const bookmarks = ref<Bookmark[]>([])
 
-  const canPush = (id: string) => isLoggedIn.value && isOnline.value && hasServerBookmarks(id)
+  const canPush = (id: string) => isLoggedIn.value && isOnline.value && isCatalogBook(id)
 
   async function load() {
     const id = bookId.value
@@ -104,7 +104,7 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
 export async function reconcileBookmarks(local: ReturnType<typeof useLocalData>): Promise<void> {
   const server = await api.getAllBookmarksMap()
   const mine = await local.getAllBookmarks()
-  const books = new Set([...Object.keys(server), ...Object.keys(mine).filter(hasServerBookmarks)])
+  const books = new Set([...Object.keys(server), ...Object.keys(mine).filter(isCatalogBook)])
 
   for (const bookId of books) {
     const rows = [...(server[bookId] ?? [])]

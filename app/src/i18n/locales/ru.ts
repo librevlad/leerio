@@ -191,6 +191,12 @@ export default {
     notFoundBooks: 'Ничего не найдено',
   },
   myLibrary: {
+    cloudHint: 'Загрузить в облако',
+    cloudUploadDone: 'Книга загружена в облако',
+    cloudUploadFailed: 'Не удалось загрузить в облако',
+    fsNotFound: 'Книга не найдена',
+    noTracks: 'В книге нет треков',
+    uploading: 'Загрузка…',
     title: 'Моя библиотека',
     filterAll: 'Все',
     filterDownloaded: 'Скачанные',

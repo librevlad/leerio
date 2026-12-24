@@ -7,7 +7,7 @@
  */
 import { watch } from 'vue'
 import { useAuth } from './useAuth'
-import { reconcileBookmarks } from './useBookmarks'
+import { isCatalogBook, reconcileBookmarks } from './useBookmarks'
 import { useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
 import { api } from '../api'
@@ -70,6 +70,7 @@ async function syncStatuses(local: ReturnType<typeof useLocalData>) {
   const serverData = await api.getAllBookStatuses()
 
   for (const [bookId, localEntry] of Object.entries(localStatuses)) {
+    if (!isCatalogBook(bookId)) continue
     const serverEntry = serverData[bookId]
     // Push if: server has no status, OR local is newer
     if (
@@ -100,6 +101,7 @@ async function syncProgress(local: ReturnType<typeof useLocalData>) {
   const serverData = await api.getAllProgress()
 
   for (const [bookId, localPct] of Object.entries(localProgress)) {
+    if (!isCatalogBook(bookId)) continue
     const serverEntry = serverData[bookId]
     // Push if local progress is higher (progress only goes up)
     if (!serverEntry || localPct > serverEntry.pct) {

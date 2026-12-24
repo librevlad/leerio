@@ -86,7 +86,7 @@ async function handleLogin() {
   loading.value = true
   try {
     await auth.loginWithPassword(email.value, password.value)
-    router.push('/library')
+    auth.continueTo('/library', router.push)
   } catch (e) {
     error.value = errorText(e)
   } finally {
@@ -113,7 +113,7 @@ async function handleVerify() {
   loading.value = true
   try {
     await auth.verifyEmail(email.value, verifyCode.value)
-    router.push('/library')
+    auth.continueTo('/library', router.push)
   } catch (e) {
     error.value = errorText(e)
   } finally {
@@ -202,7 +202,7 @@ async function handleCredentialResponse(response: { credential: string }) {
   loading.value = true
   try {
     await auth.loginWithGoogle(response.credential)
-    router.push('/library')
+    auth.continueTo('/library', router.push)
   } catch (e) {
     error.value = errorText(e)
   } finally {
