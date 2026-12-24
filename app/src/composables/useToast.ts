@@ -1,18 +1,24 @@
 import { ref } from 'vue'
 
+export interface ToastAction {
+  label: string
+  run: () => void
+}
+
 interface Toast {
   id: number
   message: string
   type: 'success' | 'error' | 'info' | 'warning'
+  action?: ToastAction
 }
 
 const toasts = ref<Toast[]>([])
 let nextId = 0
 
-function add(message: string, type: Toast['type'] = 'info') {
+function add(message: string, type: Toast['type'] = 'info', action?: ToastAction) {
   const id = nextId++
-  toasts.value.push({ id, message, type })
-  setTimeout(() => remove(id), 3000)
+  toasts.value.push(action ? { id, message, type, action } : { id, message, type })
+  setTimeout(() => remove(id), action ? 6000 : 3000)
 }
 
 function remove(id: number) {
@@ -24,7 +30,7 @@ export function useToast() {
     toasts,
     add,
     remove,
-    success: (msg: string) => add(msg, 'success'),
+    success: (msg: string, action?: ToastAction) => add(msg, 'success', action),
     error: (msg: string) => add(msg, 'error'),
     info: (msg: string) => add(msg, 'info'),
     warning: (msg: string) => add(msg, 'warning'),

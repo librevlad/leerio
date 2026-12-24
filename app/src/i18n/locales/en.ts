@@ -542,6 +542,7 @@ export default {
     carModeForward30: 'Forward 30 sec',
   },
   common: {
+    undo: 'Undo',
     cancel: 'Cancel',
     save: 'Save',
     delete: 'Delete',

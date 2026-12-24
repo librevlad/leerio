@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { useToast } from '../../composables/useToast'
+import { usePlayer } from '../../composables/usePlayer'
+import { useToast, type ToastAction } from '../../composables/useToast'
 
 const { toasts, remove } = useToast()
+const { isFullscreen } = usePlayer()
+
+function runAction(id: number, action: ToastAction) {
+  action.run()
+  remove(id)
+}
 
 const colorMap: Record<string, string> = {
   success: 'border-(--success)/20',
@@ -13,13 +20,14 @@ const colorMap: Record<string, string> = {
 
 <template>
   <div
-    class="fixed right-4 bottom-20 left-4 z-50 flex max-w-sm flex-col gap-2.5 md:right-5 md:bottom-5 md:left-auto md:ml-auto"
+    class="pointer-events-none fixed right-4 left-4 z-[210] flex max-w-sm flex-col gap-2.5 md:top-auto md:right-5 md:bottom-5 md:left-auto md:ml-auto"
+    :class="isFullscreen ? 'top-[calc(var(--safe-top)+64px)]' : 'bottom-20'"
   >
     <TransitionGroup name="toast">
       <div
         v-for="toast in toasts"
         :key="toast.id"
-        class="cursor-pointer rounded-2xl border px-4 py-3 backdrop-blur-xl"
+        class="pointer-events-auto flex cursor-pointer items-center rounded-2xl border px-4 py-3 backdrop-blur-xl"
         :class="colorMap[toast.type] || colorMap.info"
         style="
           background: rgba(17, 17, 25, 0.9);
@@ -30,6 +38,13 @@ const colorMap: Record<string, string> = {
         @click="remove(toast.id)"
       >
         <p class="m-0 text-[13px] font-medium text-(--t1)">{{ toast.message }}</p>
+        <button
+          v-if="toast.action"
+          class="-my-2 ml-auto min-h-11 shrink-0 cursor-pointer border-0 bg-transparent px-2 text-[13px] font-bold text-(--accent)"
+          @click.stop="runAction(toast.id, toast.action)"
+        >
+          {{ toast.action.label }}
+        </button>
       </div>
     </TransitionGroup>
   </div>

@@ -91,6 +91,8 @@ test('sleep timer, bookmarks and the right title, all on the phone', async ({ pa
 
   await player.getByTestId('add-bookmark').click()
   await expect(player.getByTestId('open-bookmarks')).toContainText('1')
+  await expect(page.getByText('Закладка добавлена')).toBeInViewport()
+  await page.waitForTimeout(400)
   await takeScreenshot('phone-06-bookmark-added')
 
   await player.locator('input.seek-bar-input').last().fill('300')
@@ -114,7 +116,10 @@ test('sleep timer, bookmarks and the right title, all on the phone', async ({ pa
   await first.getByRole('button', { name: 'Изменить закладку' }).click()
   await first.getByRole('button', { name: 'Удалить' }).click()
   await expect(sheet.getByTestId('bookmark')).toHaveCount(1)
+  await page.waitForTimeout(400)
   await takeScreenshot('phone-10-deleted')
+  await page.getByRole('button', { name: 'Вернуть' }).click()
+  await expect(sheet.getByTestId('bookmark')).toHaveCount(2)
 
   // A bookmark leads to its place and leaves the listener in the player
   await sheet.getByText('Перечитати вдома').click()

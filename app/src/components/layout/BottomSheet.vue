@@ -7,6 +7,11 @@ const emit = defineEmits<{ close: [] }>()
 const sheetRef = ref<HTMLElement>()
 let previousFocus: HTMLElement | null = null
 
+let pullStart = 0
+function endPull(e: TouchEvent) {
+  if ((e.changedTouches[0]?.clientY ?? 0) - pullStart > 60) emit('close')
+}
+
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && props.open) emit('close')
 }
@@ -48,7 +53,11 @@ onUnmounted(() => {
           style="background: var(--card-solid)"
         >
           <!-- Handle -->
-          <div class="flex justify-center py-3">
+          <div
+            class="flex touch-none justify-center py-3"
+            @touchstart="pullStart = $event.touches[0]?.clientY ?? 0"
+            @touchend="endPull"
+          >
             <div class="h-1 w-10 rounded-full bg-white/15" />
           </div>
 

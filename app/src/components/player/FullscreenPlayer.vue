@@ -85,16 +85,23 @@ const desktopTab = ref<'chapters' | 'bookmarks'>('chapters')
 const showBookmarks = ref(false)
 const { bookmarks, add, setNote, remove } = useBookmarks(computed(() => currentBook.value?.id))
 
-async function saveBookmarkChange(change: () => Promise<void>, done?: string) {
+async function saveBookmarkChange(change: () => Promise<void>, done?: string, undo?: () => void) {
   try {
     await change()
-    if (done) toast.success(done)
+    if (done) toast.success(done, undo && { label: t('common.undo'), run: undo })
   } catch {
     toast.error(t('player.bookmarkError'))
   }
 }
 
-const deleteBookmark = (bm: Bookmark) => saveBookmarkChange(() => remove(bm), t('player.bookmarkDeleted'))
+function deleteBookmark(bm: Bookmark) {
+  const bookId = currentBook.value?.id
+  const undo = () => {
+    if (currentBook.value?.id === bookId) void saveBookmarkChange(() => add(bm.track, bm.time, bm.note))
+  }
+  return saveBookmarkChange(() => remove(bm), t('player.bookmarkDeleted'), undo)
+}
+
 const editBookmark = (bm: Bookmark, note: string) => saveBookmarkChange(() => setNote(bm, note))
 
 function seekToBookmark(bm: Bookmark) {
