@@ -1,9 +1,9 @@
-/** idb-keyval over memory. Like IndexedDB, it hands out copies and keeps a key's type. */
+/** idb-keyval over memory. Like IndexedDB, it hands out copies, keeps a key's type and refuses reactive proxies. */
 type Store = Map<IDBValidKey, unknown>
 // On globalThis: a database outlives vi.resetModules(), as it outlives a restart of the app
 const holder = globalThis as { __idbMemory?: Map<string, Store> }
 const stores = (holder.__idbMemory ??= new Map<string, Store>())
-const copy = (value: unknown) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
+const copy = structuredClone
 
 export function createStore(name: string): Store {
   if (!stores.has(name)) stores.set(name, new Map())

@@ -1,6 +1,7 @@
 /** Two people take turns on one device; the server is a stand-in that keeps each account apart. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAll } from '../test/idbMemory'
+import type { Book } from '../types'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 
@@ -95,6 +96,7 @@ async function annaListens() {
     JSON.stringify({ track_index: 2, position: 55, updated: '2026-12-24T10:00:00Z' }),
   )
   localStorage.setItem('leerio_cache_/dashboard', '{}')
+  await app.local.rememberBook({ id: '7', title: 'Кобзар', progress: 40 } as Book)
   // A book kept on the device is the device's
   await app.local.setProgress('fs:Kobzar', 80)
   localStorage.setItem('leerio_pos_fs:Kobzar', '{"track_index":1,"position":9}')
@@ -113,6 +115,7 @@ describe('two people on one device', () => {
     expect(await next.local.getAllProgress()).toEqual({ 'fs:Kobzar': 80 })
     expect(await next.local.getBookmarks('7')).toEqual([])
     expect(await next.local.getAllBookStatuses()).toEqual({})
+    expect(await next.local.getKnownBooks()).toEqual([])
     expect(localStorage.getItem('leerio_pos_7')).toBeNull()
     expect(localStorage.getItem('leerio_cache_/dashboard')).toBeNull()
     expect(localStorage.getItem('leerio_pos_fs:Kobzar')).not.toBeNull()

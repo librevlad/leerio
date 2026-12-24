@@ -1,123 +1,84 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { clearAll } from '../test/idbMemory'
+import type { Book } from '../types'
 
-vi.mock('../api', () => ({
-  api: {
-    getBooks: vi.fn(),
-  },
-}))
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
+vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(false) }) }))
+const api = vi.hoisted(() => ({ getBooks: vi.fn() }))
+vi.mock('../api', () => ({ api }))
 
 import { useBooks } from './useBooks'
-import { api } from '../api'
+import { useLocalData } from './useLocalData'
+
+const make = (id: string, category = '') => ({ id, category, title: `Book ${id}`, author: '' }) as Book
+const down = new TypeError('Failed to fetch')
+
+beforeEach(() => {
+  clearAll()
+  api.getBooks.mockReset()
+  const b = useBooks()
+  b.books.value = []
+  b.error.value = null
+})
 
 describe('useBooks', () => {
-  beforeEach(() => {
-    vi.mocked(api.getBooks).mockReset()
-    // Reset singleton state
+  it('categories are unique and sorted', () => {
     const b = useBooks()
-    b.books.value = []
-  })
-
-  it('categories extracts unique sorted categories', () => {
-    const b = useBooks()
-    b.books.value = [
-      {
-        id: '1',
-        folder: '',
-        category: 'Бизнес',
-        author: '',
-        title: '',
-        reader: '',
-        path: '',
-        progress: 0,
-        tags: [],
-        note: '',
-      },
-      {
-        id: '2',
-        folder: '',
-        category: 'Языки',
-        author: '',
-        title: '',
-        reader: '',
-        path: '',
-        progress: 0,
-        tags: [],
-        note: '',
-      },
-      {
-        id: '3',
-        folder: '',
-        category: 'Бизнес',
-        author: '',
-        title: '',
-        reader: '',
-        path: '',
-        progress: 0,
-        tags: [],
-        note: '',
-      },
-    ]
-    expect(b.categories.value).toEqual(['Бизнес', 'Языки'])
-  })
-
-  it('categories returns empty array when no books', () => {
-    const b = useBooks()
-    b.books.value = []
     expect(b.categories.value).toEqual([])
+    b.books.value = [make('1', 'Языки'), make('2', 'Другое'), make('3', 'Бизнес'), make('4', 'Языки')]
+    expect(b.categories.value).toEqual(['Бизнес', 'Языки', 'Другое'])
   })
 
-  it('load() calls API and populates books', async () => {
-    const mockBooks = [
-      {
-        id: '1',
-        folder: '',
-        category: 'A',
-        author: '',
-        title: '',
-        reader: '',
-        path: '',
-        progress: 0,
-        tags: [],
-        note: '',
-      },
-    ]
-    vi.mocked(api.getBooks).mockResolvedValue(mockBooks as never)
-
+  it('loads the catalog and keeps it on the device', async () => {
+    api.getBooks.mockResolvedValue([make('1')])
     const b = useBooks()
     await b.load()
-    expect(api.getBooks).toHaveBeenCalled()
-    expect(b.books.value).toEqual(mockBooks)
+    expect(b.books.value).toMatchObject([{ id: '1' }])
     expect(b.loading.value).toBe(false)
+    expect(await useLocalData().getBooks()).toMatchObject([{ id: '1', title: 'Book 1' }])
   })
 
-  it('load() preserves existing books on error', async () => {
-    vi.mocked(api.getBooks).mockRejectedValue(new Error('fail'))
+  it('shows a guest the statuses kept on the device', async () => {
+    await useLocalData().setBookStatus('2', 'reading')
+    api.getBooks.mockResolvedValue([make('1'), make('2')])
     const b = useBooks()
-    const existing = [
-      {
-        id: '1',
-        folder: '',
-        category: '',
-        author: '',
-        title: '',
-        reader: '',
-        path: '',
-        progress: 0,
-        tags: [],
-        note: '',
-      },
-    ]
-    b.books.value = existing
     await b.load()
-    // Books should be preserved on error, not wiped
-    expect(b.books.value).toEqual(existing)
+    expect(b.books.value.map((x) => x.book_status)).toEqual([undefined, 'reading'])
   })
 
-  it('load() keeps empty array if no prior data on error', async () => {
-    vi.mocked(api.getBooks).mockRejectedValue(new Error('fail'))
+  it('two loads at once ask the server once', async () => {
+    api.getBooks.mockResolvedValue([make('1')])
     const b = useBooks()
-    b.books.value = []
+    await Promise.all([b.load(), b.load()])
+    expect(api.getBooks).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed refresh leaves the list on the screen', async () => {
+    const b = useBooks()
+    b.books.value = [make('1')]
+    api.getBooks.mockRejectedValue(down)
     await b.load()
-    expect(b.books.value).toEqual([])
+    expect(b.books.value).toMatchObject([{ id: '1' }])
+    expect(b.error.value).toBeNull()
+  })
+
+  it('without the server the kept catalog is shown', async () => {
+    await useLocalData().setBooks([make('1')])
+    api.getBooks.mockRejectedValue(down)
+    const b = useBooks()
+    await b.load()
+    expect(b.books.value).toMatchObject([{ id: '1' }])
+    expect(b.error.value).toBeNull()
+  })
+
+  it('with nothing to show it tells the reason until a load succeeds', async () => {
+    api.getBooks.mockRejectedValueOnce(down)
+    const b = useBooks()
+    await b.load()
+    expect(b.error.value).toBe(down)
+    api.getBooks.mockResolvedValueOnce([])
+    await b.load()
+    expect(b.error.value).toBeNull()
   })
 })

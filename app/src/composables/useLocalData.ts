@@ -26,6 +26,7 @@ const collectionStore = createStore('leerio-collections', 'collections')
 const settingsStore = createStore('leerio-settings', 'settings')
 const trackMetaStore = createStore('leerio-track-meta', 'track-meta')
 const booksStore = createStore('leerio-books-meta', 'books-meta')
+const CATALOG_KEY = 'all_books'
 
 const backupStores = {
   statuses: statusStore,
@@ -131,6 +132,7 @@ export async function clearAccountData(): Promise<void> {
     for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await del(key, store)
   }
   // Answers of the server kept for offline are the leaving person's too
+  for (const key of await keys(booksStore)) await del(key, booksStore)
   const cached = Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.CACHE_PREFIX))
   for (const key of [...accountLocalKeys(), ...cached]) localStorage.removeItem(key)
 }
@@ -367,13 +369,29 @@ export function useLocalData() {
     await set(bookId, tracks, trackMetaStore)
   }
 
-  // ── Books Metadata (for offline browsing/search) ───────────────────
+  // ── Books Metadata (offline browsing, titles in Memory) ─────────────
   async function getBooks(): Promise<Book[]> {
-    return (await get<Book[]>('all_books', booksStore)) ?? []
+    return (await get<Book[]>(CATALOG_KEY, booksStore)) ?? []
   }
 
   async function setBooks(books: Book[]): Promise<void> {
-    await set('all_books', books, booksStore)
+    await set(CATALOG_KEY, books, booksStore)
+  }
+
+  /** A server book that was opened or listened to: it may be missing from the public catalog */
+  async function rememberBook(book: Book): Promise<void> {
+    // A copy without Vue's proxies, which IndexedDB refuses
+    await set(book.id, JSON.parse(JSON.stringify(book)), booksStore)
+  }
+
+  async function getSeenBook(bookId: string): Promise<Book | undefined> {
+    return get<Book>(bookId, booksStore)
+  }
+
+  /** Every server book this device has met */
+  async function getKnownBooks(): Promise<Book[]> {
+    const rows = (await entries(booksStore)) as [IDBValidKey, Book | Book[]][]
+    return rows.flatMap(([, value]) => value)
   }
 
   // ── Settings ─────────────────────────────────────────────────
@@ -458,6 +476,9 @@ export function useLocalData() {
     // Books metadata
     getBooks,
     setBooks,
+    rememberBook,
+    getSeenBook,
+    getKnownBooks,
     // Settings
     getSettings,
     setSettings,
