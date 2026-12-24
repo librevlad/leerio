@@ -130,7 +130,7 @@ Error handling:
 * Основной текст: `text-[13px]`–`text-[14px]`
 * Мелкий: `text-[11px]`–`text-[12px]` `text-(--t3)`
 
-Tailwind v4: переменные — только `text-(--t3)`, `bg-(--card)`, `border-(--border)`. Старое `text-[--t3]` v4 молча игнорирует (так 685 классов были сломаны до 2026-11-27).
+Tailwind v4: переменные — только `text-(--t3)`, `bg-(--card)`, `border-(--border)`. Старое `text-[--t3]` v4 молча игнорирует.
 * Максимум 2–3 размера на экран
 
 ## Colors
@@ -256,6 +256,18 @@ Tailwind v4: переменные — только `text-(--t3)`, `bg-(--card)`,
 
 ---
 
+# БЕЗ СЛОПА И ХАРДКОДА
+
+* На экране — названия, кнопки, значения, состояние. Не объяснять, как устроена функция, не оправдываться («пока», «скоро», «потому что»), не здороваться, не пересказывать кнопку подписью
+* Пустой список — одна короткая строка. Ошибка — что сломалось и что нажать. Последствие удаления и условия подписки оставлять
+* Внутренние слова (плагин, API, TTS, движок Media3) на экран не выводить. Тексты менять сразу в en, ru и uk
+* В комментариях — только «почему так», если без него сломают. Без истории, дат, цитат, номеров карточек и закомментированного кода
+* Личное (имена, почта, адреса, пути, имена машин) — только в `.env`. Адреса продукта — `app/src/config.ts`, `.env`
+* Первый админ — `LEERIO_ADMIN_EMAIL` / `LEERIO_ADMIN_PASSWORD`; E2E — `E2E_EMAIL` / `E2E_PASSWORD`
+* Следит `app/src/__tests__/noSlop.test.ts`; длинный текст — в список разрешённых с причиной
+
+---
+
 # TESTING
 
 Перед завершением:
@@ -326,7 +338,7 @@ E2E стресс-тесты (`player-stress.spec.ts`):
 
 # GSTACK
 
-For all web browsing, use the `/browse` skill from gstack. Exception (owner, 2026-11-27): sites that need the owner's own sign-in — Google Play Console first of all — go through Claude in Chrome (`mcp__claude-in-chrome__*`), where he is already signed in. Passwords, payment details and the payments profile stay with the owner.
+For all web browsing, use the `/browse` skill from gstack. Exception: sites that need the owner's own sign-in — Google Play Console first of all — go through Claude in Chrome (`mcp__claude-in-chrome__*`), where he is already signed in. Passwords, payment details and the payments profile stay with the owner.
 
 Available skills:
 `/office-hours`, `/plan-ceo-review`, `/plan-eng-review`, `/plan-design-review`, `/design-consultation`, `/review`, `/ship`, `/land-and-deploy`, `/canary`, `/benchmark`, `/browse`, `/qa`, `/qa-only`, `/design-review`, `/setup-browser-cookies`, `/setup-deploy`, `/retro`, `/investigate`, `/document-release`, `/codex`, `/cso`, `/autoplan`, `/careful`, `/freeze`, `/guard`, `/unfreeze`, `/gstack-upgrade`
