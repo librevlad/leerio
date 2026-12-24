@@ -1231,8 +1231,8 @@ describe('usePlayer', () => {
   })
 })
 
-// ── Position across book and track switches (live hunt 27.11.2026) ──────────
-// Promise to the listener: a new book never gets the previous book's time, a new chapter never gets
+// ── Position across book and track switches ─────────────────────────────────
+// A new book never gets the previous book's time, a new chapter never gets
 // the old chapter's time — even if the app is closed in the very moment of the switch.
 describe('position across switches', () => {
   const book = (id: string, title: string) => ({

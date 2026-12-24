@@ -1,9 +1,9 @@
 /**
- * Books from the owner's own bucket (Cloudflare R2 / any S3). The list is the bucket's library.json;
+ * Books from the user's own bucket (Cloudflare R2 / any S3). The list is the bucket's library.json;
  * a book downloads into Audiobooks/<folder>/ and joins My Library as an fs: book — offline from then on.
  *
  * The bucket's read key sits in the app's own folder on the device, Android/data/<app>/files/cloud.json
- * ({ endpoint, bucket, accessKey, secretKey }, put there over adb). No file — no cloud: the menu item
+ * ({ endpoint, bucket, accessKey, secretKey }). No file — no cloud: the menu item
  * stays hidden. APK only.
  *
  * Downloads go one book at a time; a file already on the device at its full size is not fetched again,
@@ -23,7 +23,7 @@ export interface CloudFile {
   /** Path inside the book folder: "01.mp3", "CD1/01.mp3" */
   name: string
   size: number
-  /** Optional SHA-256 from the owner's manifest, independent of S3 multipart ETags. */
+  /** Optional SHA-256 from the manifest, independent of S3 multipart ETags. */
   sha256?: string
 }
 

@@ -169,7 +169,7 @@ describe('purchase', () => {
   })
 })
 
-describe('Pro state against late answers (Codex review 27.11.2026)', () => {
+describe('Pro state against late answers', () => {
   it('a late Play answer never undoes a purchase', async () => {
     let answerLate: (v: unknown) => void = () => {}
     play.getEntitlement.mockReturnValue(new Promise((r) => (answerLate = r)))

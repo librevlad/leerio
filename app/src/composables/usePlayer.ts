@@ -272,7 +272,7 @@ function stopPlaybackIntent() {
   }
 }
 
-/** Web autoplay remains synchronous; Android focus is an opt-in until physical acceptance. */
+/** Web autoplay remains synchronous; Android focus is opt-in. */
 function playWithFocus(a: HTMLAudioElement, token: number): Promise<void> {
   if (!playbackIntent.allows(token)) return Promise.resolve()
   if (!focusEnabled()) return a.play()

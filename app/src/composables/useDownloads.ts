@@ -26,7 +26,7 @@ interface DownloadsMeta {
   books: Record<string, BookMeta>
 }
 
-/** Minimal interface for cancelling an in-progress download (replaces fake AbortController cast) */
+/** Minimal interface for cancelling an in-progress download */
 interface Cancellable {
   abort: () => void
 }

@@ -4,8 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
 /**
- * Promise (owner's decision 27.11.2026: "бесплатно — до 5 книг"): the free plan never adds more
- * than 5 books from the scan — also when Play's answer arrives after the books were ticked.
+ * The free plan never adds more than 5 books from the scan — also when Play's answer arrives after the books were ticked.
  */
 
 const limited = ref(false)

@@ -779,7 +779,6 @@ def get_dashboard(user: dict = Depends(get_current_user)):
     uid = user["user_id"]
     year = str(datetime.now().year)
 
-    # Single batched call replaces 7 separate DB queries
     data = db.get_dashboard_data(uid, year)
     hist = data["history"]
     counts = data["counts"]
