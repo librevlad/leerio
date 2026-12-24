@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h, ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import i18n from './i18n'
+import { clearAll } from './test/idbMemory'
+import type { Book } from './types'
+import { useLocalData } from './composables/useLocalData'
+import { useToast } from './composables/useToast'
+
+vi.mock('idb-keyval', () => import('./test/idbMemory'))
+const authLoading = ref(false)
+vi.mock('./composables/useAuth', () => ({ useAuth: () => ({ loading: authLoading, isLoggedIn: ref(false) }) }))
+const currentBook = ref<Book | null>(null)
+vi.mock('./composables/usePlayer', () => ({ usePlayer: () => ({ currentBook, isPlayerVisible: ref(false) }) }))
+vi.mock('./composables/useDownloads', () => ({ useDownloads: () => ({ isNative: ref(false), init: vi.fn() }) }))
+vi.mock('./composables/useCategories', () => ({ useCategories: () => ({ load: vi.fn() }) }))
+vi.mock('./composables/useSync', () => ({ useSync: vi.fn() }))
+vi.mock('./composables/useTelemetry', () => ({ useTracking: () => ({ track: vi.fn() }) }))
+vi.mock('./composables/usePro', () => ({ usePro: () => ({}) }))
+vi.mock('./composables/useFileScanner', () => ({
+  useFileScanner: () => ({ validateFsBooks: vi.fn(), getFsBook: vi.fn(), checkFsBook: vi.fn(), fsBooks: ref({}) }),
+}))
+vi.mock('./components/player/FullscreenPlayer.vue', () => ({ default: { render: () => null } }))
+vi.mock('./components/player/MiniPlayer.vue', () => ({ default: { render: () => null } }))
+vi.mock('./components/layout/AppSidebar.vue', () => ({ default: { render: () => null } }))
+vi.mock('./components/layout/BottomNav.vue', () => ({ default: { render: () => null } }))
+vi.mock('/logo.png', () => ({ default: '/logo.png' }))
+
+import App from './App.vue'
+
+const broken = ref(false)
+const Page = defineComponent({
+  render() {
+    if (broken.value) throw new Error('no')
+    const fail = async () => {
+      throw new TypeError('Failed to fetch')
+    }
+    return h('button', { id: 'page', onClick: fail }, 'page')
+  },
+})
+
+async function openApp() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/library', name: 'library', component: Page, meta: { public: true } }],
+  })
+  await router.push('/library')
+  const w = mount(App, { global: { plugins: [i18n, router], stubs: { transition: false } } })
+  await flushPromises()
+  return w
+}
+
+beforeEach(() => {
+  clearAll()
+  authLoading.value = false
+  broken.value = false
+  currentBook.value = null
+  i18n.global.locale.value = 'ru'
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+describe('App', () => {
+  it('while the auth check waits a public page shows a skeleton, not a black screen', async () => {
+    authLoading.value = true
+    const w = await openApp()
+    expect(w.findAll('[data-testid="app-skeleton"] .skeleton').length).toBeGreaterThan(4)
+    authLoading.value = false
+    await flushPromises()
+    expect(w.find('[data-testid="app-skeleton"]').exists()).toBe(false)
+    expect(w.find('#page').exists()).toBe(true)
+  })
+
+  it('a failed press leaves the page and says what happened', async () => {
+    const w = await openApp()
+    await w.find('#page').trigger('click')
+    await flushPromises()
+    expect(w.find('#page').exists()).toBe(true)
+    expect(w.text()).not.toContain('Произошла ошибка')
+    expect(useToast().toasts.value.slice(-1)[0]).toMatchObject({
+      type: 'error',
+      message: 'Нет связи с сервером Leerio. Проверьте интернет',
+    })
+  })
+
+  it('a page that cannot be drawn is replaced by the error, and the retry brings it back', async () => {
+    const w = await openApp()
+    broken.value = true
+    await flushPromises()
+    expect(w.text()).toBe('Произошла ошибкаПовторить')
+    broken.value = false
+    await w.find('button').trigger('click')
+    await flushPromises()
+    expect(w.find('#page').exists()).toBe(true)
+  })
+
+  it('a book that is listened to is kept for Memory; a book of the device is already there', async () => {
+    await openApp()
+    currentBook.value = { id: '7', title: 'Кобзар' } as Book
+    await flushPromises()
+    currentBook.value = { id: 'lb:1', title: 'Своя' } as Book
+    await flushPromises()
+    expect(await useLocalData().getKnownBooks()).toEqual([{ id: '7', title: 'Кобзар' }])
+  })
+})
