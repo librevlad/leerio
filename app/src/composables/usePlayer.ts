@@ -1425,6 +1425,19 @@ function renameBook(id: string, title: string, author: string) {
   }
 }
 
+/** The chapters of a device book were put in another order (`order[new] = old`): what plays goes on under its new number */
+function reorderTracks(id: string, order: number[]) {
+  if (currentBook.value?.id !== id || tracks.value.length !== order.length) return
+  tracks.value = order.map((from, index) => ({ ...tracks.value[from]!, index }))
+  currentTrackIndex.value = order.indexOf(currentTrackIndex.value)
+  if (pendingPosition) pendingPosition.trackIndex = order.indexOf(pendingPosition.trackIndex)
+  if (manualPause) manualPause.track = order.indexOf(manualPause.track)
+  nextTrackUrl = null
+  nextTrackIndex = null
+  savePosition()
+  void preloadNextTrack()
+}
+
 function closeFullscreen() {
   isFullscreen.value = false
 }
@@ -1492,6 +1505,7 @@ async function preloadNextTrack() {
   preloadInProgress = true
   const bookId = currentBook.value.id
   const currentLoadOp = loadOpId
+  const trackList = tracks.value
   const nextIdx = currentTrackIndex.value + 1
   if (nextIdx >= tracks.value.length) {
     nextTrackUrl = null
@@ -1501,8 +1515,8 @@ async function preloadNextTrack() {
   }
   try {
     const url = await resolveAudioSrc(bookId, nextIdx)
-    // Only apply if book AND load operation haven't changed during async resolve
-    if (currentBook.value?.id === bookId && loadOpId === currentLoadOp && url) {
+    // Only apply if book, load operation and order of chapters haven't changed during async resolve
+    if (currentBook.value?.id === bookId && loadOpId === currentLoadOp && tracks.value === trackList && url) {
       nextTrackUrl = url
       nextTrackIndex = nextIdx
     }
@@ -1593,6 +1607,7 @@ export function usePlayer() {
     openFullscreen,
     closeFullscreen,
     renameBook,
+    reorderTracks,
     closePlayer,
     retryAudio,
     skipErrorTrack,

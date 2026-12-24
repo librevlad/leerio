@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { api } from '../api'
+import { smallCover } from '../utils/cover'
 import { useLocalBooks } from './useLocalBooks'
 import { useFileScanner } from './useFileScanner'
 import type { YouTubeChapter, YouTubeResolveResult } from '../types'
@@ -243,12 +244,7 @@ export function useYouTubeImport() {
         if (thumbnail.value) {
           try {
             const resp = await fetch(thumbnail.value)
-            const blob = await resp.blob()
-            coverDataUrl = await new Promise<string>((resolve) => {
-              const reader = new FileReader()
-              reader.onloadend = () => resolve(reader.result as string)
-              reader.readAsDataURL(blob)
-            })
+            coverDataUrl = await smallCover(await resp.blob())
           } catch {
             /* thumbnail fetch failed — skip cover */
           }
