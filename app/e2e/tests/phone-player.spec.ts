@@ -118,7 +118,7 @@ test('sleep timer, bookmarks and the right title, all on the phone', async ({ pa
   await expect(sheet.getByTestId('bookmark')).toHaveCount(1)
   await page.waitForTimeout(400)
   await takeScreenshot('phone-10-deleted')
-  await page.getByRole('button', { name: 'Вернуть' }).click()
+  await page.getByRole('button', { name: 'Вернуть', exact: true }).click()
   await expect(sheet.getByTestId('bookmark')).toHaveCount(2)
 
   // A bookmark leads to its place and leaves the listener in the player

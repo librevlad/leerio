@@ -291,10 +291,10 @@ test.describe('fs: Book Detail', () => {
     const syncedBook = makeFsBook('Synced Book', 5)
     syncedBook.synced = true
     await page.goto('/library')
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [FS_BOOKS_KEY, { 'fs:Synced Book': syncedBook }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      FS_BOOKS_KEY,
+      { 'fs:Synced Book': syncedBook },
+    ] as const)
 
     await page.goto('/book/fs:Synced Book')
     await expect(page.locator('h1:has-text("Synced Book")')).toBeVisible({ timeout: 10_000 })

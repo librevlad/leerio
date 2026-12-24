@@ -90,9 +90,7 @@ test.describe('Real audio upload and playback', () => {
     await playBtn.first().click()
 
     // Player should open - check for player container or audio controls
-    await expect(
-      page.getByTestId('fullscreen-player'),
-    ).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('fullscreen-player')).toBeVisible({ timeout: 10_000 })
   })
 })
 
@@ -106,17 +104,17 @@ test.describe('Position persistence', () => {
 
     // Inject fs: book
     const book = makeFsBook('Position Test', 5)
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [FS_BOOKS_KEY, { [`fs:Position Test`]: book }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      FS_BOOKS_KEY,
+      { [`fs:Position Test`]: book },
+    ] as const)
 
     // Simulate saved position
     const posKey = `${POS_PREFIX}fs:Position Test`
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [posKey, { track_index: 2, position: 145.5 }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      posKey,
+      { track_index: 2, position: 145.5 },
+    ] as const)
 
     // Verify position was saved
     const pos = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), posKey)
@@ -128,10 +126,10 @@ test.describe('Position persistence', () => {
     await page.goto('/library')
 
     const posKey = `${POS_PREFIX}fs:Reload Test`
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [posKey, { track_index: 3, position: 200 }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      posKey,
+      { track_index: 3, position: 200 },
+    ] as const)
 
     await page.reload()
 
@@ -152,7 +150,7 @@ test.describe('Continue Listening', () => {
     // Inject fs: book and LAST_PLAYED
     const book = makeFsBook('Continue Test', 10)
     await page.evaluate(
-      ([fsKey, fsData, lpKey, lpData]) =>  {
+      ([fsKey, fsData, lpKey, lpData]) => {
         localStorage.setItem(fsKey, JSON.stringify(fsData))
         localStorage.setItem(lpKey, JSON.stringify(lpData))
       },
@@ -200,9 +198,7 @@ test.describe('FAB position', () => {
     await playBtn.first().click()
 
     // Wait for fullscreen player
-    await expect(
-      page.getByTestId('fullscreen-player'),
-    ).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('fullscreen-player')).toBeVisible({ timeout: 10_000 })
 
     // Close fullscreen player (click outside or back)
     await page.keyboard.press('Escape')
@@ -262,10 +258,10 @@ test.describe('Cloud upload paywall interaction', () => {
     await page.goto('/library')
 
     const book = makeFsBook('Paywall Close Test', 3)
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [FS_BOOKS_KEY, { 'fs:Paywall Close Test': book }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      FS_BOOKS_KEY,
+      { 'fs:Paywall Close Test': book },
+    ] as const)
 
     await page.goto('/book/fs:Paywall Close Test')
     await expect(page.locator('h1:has-text("Paywall Close Test")')).toBeVisible({ timeout: 10_000 })

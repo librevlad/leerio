@@ -72,8 +72,12 @@ function save(bm: Bookmark) {
           :aria-label="t('player.bookmarkNote')"
         />
         <div class="mt-2 flex items-center gap-2">
-          <button type="submit" class="btn btn-primary min-h-11 px-4">{{ t('player.save') }}</button>
-          <button type="button" class="btn btn-ghost min-h-11 px-4" @click="emit('share', bm)">
+          <button type="submit" class="btn btn-primary min-h-11">{{ t('player.save') }}</button>
+          <button
+            type="button"
+            class="min-h-11 cursor-pointer border-0 bg-transparent px-3 text-[13px] text-(--t2)"
+            @click="emit('share', bm)"
+          >
             {{ t('book.share') }}
           </button>
           <button
