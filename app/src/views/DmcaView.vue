@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import { DMCA_EMAIL } from '../config'
 
 const router = useRouter()
 </script>
@@ -36,7 +37,7 @@ const router = useRouter()
       <h2 class="dmca-heading">DMCA Agent</h2>
       <p class="dmca-text">
         Send copyright infringement notifications to:
-        <a href="mailto:dmca@leerio.app" class="dmca-link">dmca@leerio.app</a>
+        <a :href="`mailto:${DMCA_EMAIL}`" class="dmca-link">{{ DMCA_EMAIL }}</a>
       </p>
       <p class="dmca-text">Please include "DMCA Notice" in the subject line.</p>
     </section>

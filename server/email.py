@@ -8,7 +8,7 @@ import httpx
 logger = logging.getLogger("leerio.email")
 
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
-FROM_EMAIL = "Leerio <noreply@leerio.app>"
+FROM_EMAIL = os.getenv("LEERIO_FROM_EMAIL") or "Leerio <noreply@leerio.app>"
 
 
 async def send_email(to: str, subject: str, body: str) -> bool:

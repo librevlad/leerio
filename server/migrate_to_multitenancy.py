@@ -5,16 +5,14 @@ Run once after deploying the auth system to migrate existing data to the
 admin user's per-user directory.
 
 Usage:
-    python -m server.migrate_to_multitenancy
+    LEERIO_ADMIN_EMAIL=you@example.com python -m server.migrate_to_multitenancy
 """
 
 import hashlib
 import shutil
 
 from .core import DATA_DIR, USERS_DIR
-
-ADMIN_EMAIL = "librevlad@gmail.com"
-ADMIN_USER_ID = hashlib.sha256(ADMIN_EMAIL.encode()).hexdigest()[:16]
+from .db import ADMIN_EMAIL
 
 # Files that become per-user
 USER_FILES = [
@@ -30,7 +28,10 @@ USER_FILES = [
 
 
 def migrate():
-    user_dir = USERS_DIR / ADMIN_USER_ID
+    if not ADMIN_EMAIL:
+        raise SystemExit("Set LEERIO_ADMIN_EMAIL to the admin account's email")
+    admin_user_id = hashlib.sha256(ADMIN_EMAIL.encode()).hexdigest()[:16]
+    user_dir = USERS_DIR / admin_user_id
     user_dir.mkdir(parents=True, exist_ok=True)
 
     migrated = []
@@ -51,7 +52,7 @@ def migrate():
         shutil.copy2(str(src), str(dst))
         migrated.append(f"  {filename} — copied")
 
-    print(f"Migration to user {ADMIN_USER_ID} ({ADMIN_EMAIL}):")
+    print(f"Migration to user {admin_user_id} ({ADMIN_EMAIL}):")
     print(f"  Target: {user_dir}")
     print()
     if migrated:

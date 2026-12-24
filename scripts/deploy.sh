@@ -24,6 +24,11 @@ err()  { echo -e "${RED}>>>${NC} $*" >&2; }
 deploy_local() {
   cd /opt/leerio
 
+  APP_DOMAIN=$(sed -n 's/^APP_DOMAIN=//p' .env 2>/dev/null | tail -1 || true)
+  APP_DOMAIN="${APP_DOMAIN:-app.leerio.app}"
+  LANDING_DOMAIN=$(sed -n 's/^LANDING_DOMAIN=//p' .env 2>/dev/null | tail -1 || true)
+  LANDING_DOMAIN="${LANDING_DOMAIN:-leerio.app}"
+
   # Save rollback point
   PREV_SHA=$(git rev-parse HEAD)
   log "Current: $PREV_SHA"
@@ -32,7 +37,7 @@ deploy_local() {
   git fetch origin main
   git reset --hard origin/main
 
-  # Ensure data directory exists (no longer tracked in git)
+  # Ensure data directory exists
   mkdir -p data
   NEW_SHA=$(git rev-parse HEAD)
   log "Updated: $NEW_SHA"
@@ -43,8 +48,8 @@ deploy_local() {
 
   # Ensure production config
   rm -f docker-compose.override.yml
-  if grep -q 'CORS_ORIGINS=https://leerio.app' .env 2>/dev/null; then
-    sed -i 's|CORS_ORIGINS=https://leerio.app|CORS_ORIGINS=https://app.leerio.app|' .env
+  if grep -q "CORS_ORIGINS=https://$LANDING_DOMAIN" .env 2>/dev/null; then
+    sed -i "s|CORS_ORIGINS=https://$LANDING_DOMAIN|CORS_ORIGINS=https://$APP_DOMAIN|" .env
   fi
 
   # Verify required env vars exist
@@ -67,7 +72,7 @@ deploy_local() {
   log "Verifying services..."
 
   for i in 1 2 3 4 5; do
-    if curl -sf https://app.leerio.app/api/config/constants > /dev/null 2>&1; then
+    if curl -sf "https://$APP_DOMAIN/api/config/constants" > /dev/null 2>&1; then
       log "Health check passed (attempt $i)"
       log "Deploy complete!"
       docker compose ps

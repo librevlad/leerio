@@ -20,6 +20,7 @@ import { useTracking } from './composables/useTelemetry'
 import { usePro } from './composables/usePro'
 import { IconX } from './components/shared/icons'
 import { STORAGE } from './constants/storage'
+import { APK_URL } from './config'
 import { nativeEnabled } from './utils/nativePlayback'
 import type { Book } from './types'
 
@@ -311,7 +312,7 @@ onUnmounted(() => {
           <p class="text-[10px] text-(--t3)">{{ t('book.installAppHint') }}</p>
         </div>
         <a
-          href="https://github.com/librevlad/leerio/releases/download/latest-apk/leerio.apk"
+          :href="APK_URL"
           class="shrink-0 rounded-lg border-0 px-3 py-1.5 text-[12px] font-bold text-white no-underline"
           style="background: var(--gradient-accent)"
         >

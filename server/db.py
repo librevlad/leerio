@@ -24,8 +24,10 @@ DATA_DIR = Path(os.environ.get("LEERIO_DATA", str(_BASE / "data")))
 
 DB_PATH = DATA_DIR / "leerio.db"
 
-SEED_EMAIL = "librevlad@gmail.com"
-SEED_ROLE = "admin"
+# First admin account: created only when an email is set, never for an account that already exists
+ADMIN_EMAIL = os.environ.get("LEERIO_ADMIN_EMAIL", "").strip()
+ADMIN_PASSWORD = os.environ.get("LEERIO_ADMIN_PASSWORD", "")
+ADMIN_NAME = os.environ.get("LEERIO_ADMIN_NAME", "").strip()
 
 
 _local = threading.local()
@@ -360,7 +362,7 @@ def init_db():
 
 
 # ---------------------------------------------------------------------------
-# Auth helpers (unchanged)
+# Auth helpers
 # ---------------------------------------------------------------------------
 
 
@@ -439,25 +441,23 @@ def _verify_password(password: str, stored: str) -> bool:
 
 
 def _ensure_seed_user(conn: sqlite3.Connection):
-    """Create seed admin user if not exists."""
-    row = conn.execute("SELECT user_id FROM users WHERE email = ?", (SEED_EMAIL,)).fetchone()
+    """Create the configured admin user if not exists."""
+    if not ADMIN_EMAIL:
+        return
+    pw_hash = _hash_password(ADMIN_PASSWORD) if ADMIN_PASSWORD else None
+    row = conn.execute("SELECT password_hash FROM users WHERE email = ?", (ADMIN_EMAIL,)).fetchone()
     if not row:
-        user_id = hashlib.sha256(SEED_EMAIL.encode()).hexdigest()[:16]
-        pw_hash = _hash_password(SEED_EMAIL)
+        user_id = hashlib.sha256(ADMIN_EMAIL.encode()).hexdigest()[:16]
         conn.execute(
             "INSERT INTO users (user_id, email, name, password_hash, role) VALUES (?, ?, ?, ?, ?)",
-            (user_id, SEED_EMAIL, "Vlad", pw_hash, SEED_ROLE),
+            (user_id, ADMIN_EMAIL, ADMIN_NAME or ADMIN_EMAIL.split("@")[0], pw_hash, "admin"),
         )
         conn.commit()
-        logger.info("Seed user created: %s (%s)", SEED_EMAIL, SEED_ROLE)
-    else:
-        # Ensure seed user has a password
-        full = conn.execute("SELECT password_hash FROM users WHERE email = ?", (SEED_EMAIL,)).fetchone()
-        if not full["password_hash"]:
-            pw_hash = _hash_password(SEED_EMAIL)
-            conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (pw_hash, SEED_EMAIL))
-            conn.commit()
-            logger.info("Seed user password set")
+        logger.info("Admin user created")
+    elif pw_hash and not row["password_hash"]:
+        conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (pw_hash, ADMIN_EMAIL))
+        conn.commit()
+        logger.info("Admin user password set")
 
 
 def _seed_allowed_emails(conn: sqlite3.Connection):

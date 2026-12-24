@@ -4,6 +4,8 @@
 
 .DEFAULT_GOAL := help
 
+APP_URL ?= https://app.leerio.app
+
 # ── Help ────────────────────────────────────────────────────────────────────
 
 help: ## Show this help
@@ -92,7 +94,7 @@ e2e-ui: ## Playwright E2E tests (interactive UI)
 	cd app && npx playwright test --ui
 
 e2e-prod: ## Playwright E2E tests (production)
-	cd app && E2E_BASE_URL=https://app.leerio.app npx playwright test
+	cd app && E2E_BASE_URL=$(APP_URL) npx playwright test
 
 # ── Deploy ───────────────────────────────────────────────────────────────────
 

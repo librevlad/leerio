@@ -46,6 +46,10 @@ export default defineConfig({
         webServer: [
           {
             command: 'cd .. && python -m uvicorn server.api:app --host 0.0.0.0 --port 8000',
+            env: {
+              LEERIO_ADMIN_EMAIL: process.env.E2E_EMAIL ?? '',
+              LEERIO_ADMIN_PASSWORD: process.env.E2E_PASSWORD ?? '',
+            },
             port: 8000,
             reuseExistingServer: true,
             timeout: 30_000,

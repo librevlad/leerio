@@ -66,6 +66,9 @@ services:
 
   caddy:
     image: caddy:2-alpine
+    environment:
+      LANDING_DOMAIN: ${LANDING_DOMAIN:-leerio.app}
+      APP_DOMAIN: ${APP_DOMAIN:-app.leerio.app}
     ports:
       - "80:80"
       - "443:443"

@@ -1,9 +1,10 @@
 import { Capacitor } from '@capacitor/core'
+import { APP_URL } from './config'
 import { useNetwork } from './composables/useNetwork'
 import { useOfflineCache } from './composables/useOfflineCache'
 import { useOfflineQueue } from './composables/useOfflineQueue'
 
-const API_BASE = Capacitor.isNativePlatform() ? 'https://app.leerio.app/api' : '/api'
+const API_BASE = Capacitor.isNativePlatform() ? `${APP_URL}/api` : '/api'
 
 export function apiUrl(path: string): string {
   return `${API_BASE}${path}`
