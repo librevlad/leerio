@@ -121,7 +121,8 @@ final class NativeBookCatalog {
         JSONObject track = book.getJSONArray("tracks").getJSONObject(index);
         MediaItem.Builder builder = new MediaItem.Builder().setMediaId(trackId(book.getString("id"), index))
             .setMediaMetadata(new MediaMetadata.Builder()
-                .setTitle(track.optString("filename")).setAlbumTitle(book.optString("title"))
+                .setTitle(track.optString("title", track.optString("filename")))
+                .setAlbumTitle(book.optString("title"))
                 .setArtist(book.optString("author")).setIsBrowsable(false).setIsPlayable(true).build());
         if (playableUri) builder.setUri(Uri.fromFile(resolve(Environment.getExternalStorageDirectory(), track.getString("path"))));
         return builder.build();

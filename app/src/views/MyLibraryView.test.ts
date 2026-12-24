@@ -50,8 +50,10 @@ vi.mock('@/composables/useFileScanner', () => {
     }),
   }
 })
+const current = ref<{ id: string } | null>(null)
+const closePlayer = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/usePlayer', () => ({
-  usePlayer: () => ({ currentBook: ref(null) }),
+  usePlayer: () => ({ currentBook: current, closePlayer }),
   resumePosition: () => null,
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
@@ -103,6 +105,8 @@ describe('My Library: removing a book from the device folders', () => {
     scanner.fail = false
     toast.success.mockClear()
     toast.error.mockClear()
+    closePlayer.mockClear()
+    current.value = null
   })
 
   async function tapTrash(answer: boolean) {
@@ -131,10 +135,22 @@ describe('My Library: removing a book from the device folders', () => {
     expect(w.text()).not.toContain('Харизма')
   })
 
+  it('a removed book stops playing; another one plays on', async () => {
+    current.value = { id: 'fs:other' }
+    await tapTrash(true)
+    expect(closePlayer).not.toHaveBeenCalled()
+    scanner.books[book.id] = book
+    current.value = { id: book.id }
+    await tapTrash(true)
+    expect(closePlayer).toHaveBeenCalledTimes(1)
+  })
+
   it('reports a failed metadata write and leaves the book for retry', async () => {
     scanner.fail = true
+    current.value = { id: book.id }
     const { w } = await tapTrash(true)
     expect(scanner.removed).toEqual([])
+    expect(closePlayer).not.toHaveBeenCalled()
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith('Ошибка удаления')
     expect(w.text()).toContain('Харизма')

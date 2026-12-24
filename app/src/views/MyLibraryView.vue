@@ -148,6 +148,10 @@ const listItems = computed(() =>
   items.value.map((item) => ({ ...item, pos: resumePosition(item.id) })).sort((a, b) => rank(a) - rank(b)),
 )
 
+function stopDeleted(id: string) {
+  if (player.currentBook.value?.id === id) player.closePlayer()
+}
+
 function rank(item: { id: string; pos: unknown }): number {
   if (item.id === currentId.value) return 0
   return item.pos ? 1 : 2
@@ -188,6 +192,7 @@ async function handleDelete(item: UnifiedItem) {
     if (!confirm(t('myLibrary.removeFsConfirm', { title: item.title }))) return
     try {
       removeFsBook(item.id)
+      stopDeleted(item.id)
       toast.success(t('myLibrary.removedFs'))
     } catch {
       toast.error(t('myLibrary.deleteError'))
@@ -205,6 +210,7 @@ async function handleDelete(item: UnifiedItem) {
     } else if (item.source === 'downloaded') {
       await downloads.deleteBook(item.id)
     }
+    stopDeleted(item.id)
     toast.success(t('myLibrary.deleted'))
   } catch {
     toast.error(t('myLibrary.deleteError'))

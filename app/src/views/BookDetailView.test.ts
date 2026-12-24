@@ -17,10 +17,17 @@ vi.mock('@capacitor/core', () => ({
 }))
 const loggedIn = ref(true)
 vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn, user: ref(null) }) }))
-const player = vi.hoisted(() => ({ renameBook: vi.fn(), loadBook: vi.fn() }))
+const player = vi.hoisted(() => ({
+  renameBook: vi.fn(),
+  loadBook: vi.fn(),
+  closePlayer: vi.fn(),
+  togglePlay: vi.fn(),
+}))
+const current = ref<{ id: string } | null>(null)
+const place = ref<{ trackIndex: number; seekPos: number; finished?: boolean } | null>(null)
 vi.mock('../composables/usePlayer', () => ({
-  usePlayer: () => ({ ...player, currentBook: ref(null), isPlaying: ref(false) }),
-  resumePosition: () => null,
+  usePlayer: () => ({ ...player, currentBook: current, isPlaying: ref(false) }),
+  resumePosition: () => place.value,
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('../composables/useToast', () => ({ useToast: () => toast }))
@@ -30,6 +37,7 @@ const api = vi.hoisted(() => ({
   updateOwnedBook: vi.fn(),
   setBookStatus: vi.fn(),
   removeBookStatus: vi.fn(),
+  deleteOwnedBook: vi.fn(),
 }))
 vi.mock('../api', () => ({ api, coverUrl: () => '', audioUrl: () => '' }))
 
@@ -62,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   loggedIn.value = true
   i18n.global.locale.value = 'ru'
+  current.value = place.value = null
   localStorage.setItem('leerio_fs_books', JSON.stringify({ 'fs:a': { ...meta, id: 'fs:a', folderPath: 'Books/a' } }))
   localStorage.setItem('leerio_local_books', JSON.stringify([{ ...meta, id: 'lb:b' }]))
 })
@@ -191,5 +200,41 @@ describe('actions of the book on a phone', () => {
     await openPage('7')
     expect(router.push).toHaveBeenCalledWith('/library')
     expect(toast.error).toHaveBeenCalledWith('Не найдено. Возможно, это уже удалили')
+  })
+})
+
+describe('a finished book', () => {
+  it('offers to start over, and follows the player that finished it', async () => {
+    api.getBook.mockResolvedValueOnce({ ...meta, id: '7', mp3_count: 3, book_status: 'reading' })
+    current.value = { id: '7' }
+    place.value = { trackIndex: 2, seekPos: 50, finished: false }
+    const w = await openPage('7')
+    const play = w.get('button.btn-primary')
+    expect(play.text()).toContain(i18n.global.t('book.continue'))
+
+    place.value = { trackIndex: 2, seekPos: 90, finished: true }
+    await flushPromises()
+    expect(play.text()).toBe(i18n.global.t('player.startOver'))
+    expect(w.getComponent({ name: 'BookActions' }).props('bookStatus')).toBe('done')
+    await play.trigger('click')
+    expect(player.togglePlay).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('deleting a book', () => {
+  it.each([
+    ['in the player: it closes', '7', 1],
+    ['another one plays on', '8', 0],
+  ])('%s', async (_name, playing, closed) => {
+    vi.stubGlobal('confirm', () => true)
+    current.value = { id: playing }
+    api.getBook.mockResolvedValueOnce({ ...meta, id: '7', is_owned: true })
+    const w = await openPage('7')
+    const remove = w.findAll('button').find((b) => b.text() === i18n.global.t('book.delete'))!
+    await remove.trigger('click')
+    await flushPromises()
+    expect(toast.success).toHaveBeenCalled()
+    expect(player.closePlayer).toHaveBeenCalledTimes(closed)
+    vi.unstubAllGlobals()
   })
 })

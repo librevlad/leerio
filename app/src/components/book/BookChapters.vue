@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../../api'
-import { trackDisplayName as _trackDisplayName } from '../../utils/format'
+import { formatTime, trackDisplayName as _trackDisplayName } from '../../utils/format'
 import { usePlayer } from '../../composables/usePlayer'
 import { useLocalBooks } from '../../composables/useLocalBooks'
 import { useFileScanner } from '../../composables/useFileScanner'
@@ -37,13 +37,6 @@ const totalDuration = computed(() => {
   if (hours > 0) return `${hours} ${t('common.unitH')} ${minutes} ${t('common.unitMin')}`
   return `${minutes} ${t('common.unitMin')}`
 })
-
-function formatDuration(sec: number): string {
-  if (!sec || !isFinite(sec)) return '-'
-  const m = Math.floor(sec / 60)
-  const s = Math.floor(sec % 60)
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
 
 function trackName(track: Track, index: number): string {
   return _trackDisplayName(track.filename, index, t)
@@ -175,7 +168,7 @@ watch(
             <span class="min-w-0 flex-1 truncate text-[13px]">{{ trackName(track, track.index) }}</span>
             <!-- Duration -->
             <span v-if="track.duration" class="shrink-0 font-mono text-[12px] text-(--t3)">{{
-              formatDuration(track.duration)
+              formatTime(track.duration)
             }}</span>
           </div>
           <!-- Per-track progress bar (current track only) -->

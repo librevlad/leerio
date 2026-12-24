@@ -80,9 +80,18 @@ const playLabel = computed(() => {
   if (isCurrentBook.value && isPlaying.value) return t('player.pause')
   const pos = resumeAt.value
   if (!pos) return t('book.listen')
+  if (pos.finished) return t('player.startOver')
   const total = book.value?.mp3_count
   return total ? `${t('book.continue')} · ${t('player.trackN', { n: pos.trackIndex + 1, total })}` : t('book.continue')
 })
+
+// Listened to the end while the page is open: the player has marked it, the page follows
+watch(
+  () => isCurrentBook.value && !!resumeAt.value?.finished,
+  (finished) => {
+    if (finished) onStatusChanged('done')
+  },
+)
 
 const lbCoverDataUrl = ref('')
 const coverSrc = computed(() => {
@@ -179,6 +188,7 @@ async function deleteBook() {
     } else {
       await api.deleteOwnedBook(id)
     }
+    if (isCurrentBook.value) player.closePlayer()
     toast.success(t('book.deleted'))
     router.push('/my-library')
   } catch (e) {

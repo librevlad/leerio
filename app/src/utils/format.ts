@@ -32,6 +32,16 @@ export function formatRemaining(totalHours: number, progress: number, t: (key: s
   return m > 0 ? `${h}${t('common.unitH')} ${m}${t('common.unitM')}` : `${h}${t('common.unitH')}`
 }
 
+/** Playback time: 1:05, past an hour 1:01:01. */
+export function formatTime(sec: number): string {
+  if (!isFinite(sec) || sec < 0) return '0:00'
+  const total = Math.floor(sec)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = String(total % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
+}
+
 /**
  * Format track filename to readable chapter name.
  * Numeric-only filenames (e.g. "0101.mp3") → "Глава 1" via i18n.

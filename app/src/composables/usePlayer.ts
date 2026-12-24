@@ -6,6 +6,7 @@ import { validatedEdition } from '../utils/audioEdition'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving } from './useAccountData'
 import { isServerBook, useLocalData } from './useLocalData'
+import { isCatalogBook } from './useBookmarks'
 import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
 import { useFileScanner } from './useFileScanner'
@@ -16,6 +17,8 @@ import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { PlaybackIntent, type AudioInterruption } from '../utils/playbackIntent'
 import { bookRate, saveBookRate, rewindAfterPause } from '../utils/listeningPreferences'
+import { bookCover, shrinkCover } from '../utils/bookCover'
+import { formatTime, trackDisplayName } from '../utils/format'
 import {
   nativeAvailable,
   nativeCatalog,
@@ -29,19 +32,21 @@ import { MediaSession as NativeMediaSession } from '@jofr/capacitor-media-sessio
 // Cached i18n instance (dynamic import avoids a circular dependency in tests).
 // Start loading at module init: loading on first use returned the raw key ("player.loadError")
 // for the very first toast after app start.
-let _i18n: { global: { t: (key: string) => string } } | null = null
+type Translate = (key: string, params?: Record<string, unknown>) => string
+let _i18n: { global: { t: Translate } } | null = null
 void import('../i18n')
   .then((m) => {
     _i18n = m.default
   })
   .catch(() => {})
-function t(key: string): string {
-  return _i18n ? _i18n.global.t(key) : key
-}
+const t: Translate = (key, params = {}) => (_i18n ? _i18n.global.t(key, params) : key)
 
 // ── Singleton state (shared across all components) ──────────────────────────
 
-export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const
+export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const
+
+/** Seconds: a place this close to the end of a chapter is its end */
+const CHAPTER_END = 0.5
 
 const currentBook = ref<Book | null>(null)
 const tracks = ref<Track[]>([])
@@ -59,6 +64,8 @@ const playbackRate = ref(isNaN(_storedRate) || _storedRate <= 0 ? 1 : _storedRat
 const sleepTimer = ref<number | null>(null)
 const isFullscreen = ref(false)
 const audioError = ref(false)
+/** The last chapter has been played to its end */
+const bookFinished = ref(false)
 
 let sleepTimerId: ReturnType<typeof setTimeout> | null = null
 let sleepAtTrackEnd = false
@@ -76,7 +83,7 @@ let isSeeking = false
 let activeSessionBook: string | null = null
 let deviceChangeRegistered = false
 let coverBlobUrl: string | null = null
-let coverMimeType: string | null = null
+let artwork: { src: string; type: string } | null = null
 let nextTrackUrl: string | null = null
 let nextTrackIndex: number | null = null
 let loadOpId = 0
@@ -182,6 +189,10 @@ function adoptNativeState(state: NativePlaybackState) {
   if (Number.isFinite(state.speed) && state.speed >= 0.25 && state.speed <= 4) {
     playbackRate.value = state.speed
   }
+  const stopped = !state.loading && !state.error && !state.playing && !state.requestedPlay
+  const atEnd = state.trackIndex === book.tracks.length - 1 && state.duration > 0
+  if (stopped && atEnd && state.seconds >= state.duration - CHAPTER_END) finishBook()
+  else if (!state.loading) bookFinished.value = false
   if (!state.loading && !state.error) {
     pendingPosition = null
     const track = currentTrack.value
@@ -203,9 +214,11 @@ function watchNative() {
   return nativeListener
 }
 
+const deviceCatalog = () => nativeCatalog(Object.values(useFileScanner().fsBooks.value), chapterTitle)
+
 async function syncNativeLibrary(): Promise<void> {
   if (!nativeEnabled()) return
-  await nativePlayback.publish({ books: nativeCatalog(Object.values(useFileScanner().fsBooks.value)) })
+  await nativePlayback.publish({ books: deviceCatalog() })
 }
 
 async function restoreNative(): Promise<boolean> {
@@ -227,7 +240,7 @@ async function configureNative(enabled: boolean): Promise<void> {
   await nativeQueue
   if (enabled) {
     await watchNative()
-    await nativePlayback.publish({ books: nativeCatalog(Object.values(useFileScanner().fsBooks.value)) })
+    await nativePlayback.publish({ books: deviceCatalog() })
   }
   await nativePlayback.configure({ enabled, external: enabled })
   localStorage.setItem(STORAGE.NATIVE_PLAYBACK, String(enabled))
@@ -308,11 +321,20 @@ const totalElapsed = computed(() => {
   return elapsed + currentTime.value
 })
 
-const overallProgress = computed(() =>
-  totalDuration.value > 0 && tracks.value.every((track) => track.duration > 0)
-    ? Math.min(100, Math.max(0, (totalElapsed.value / totalDuration.value) * 100))
-    : 0,
-)
+/** Device books learn a chapter's length when it is first played */
+const lengthKnown = computed(() => tracks.value.length > 0 && tracks.value.every((track) => track.duration > 0))
+
+const percent = (part: number, whole: number) => (whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0)
+
+const overallProgress = computed(() => (lengthKnown.value ? percent(totalElapsed.value, totalDuration.value) : 0))
+
+/** Time and percent for the screen: of the book, or of the chapter while the book's length is unknown */
+const shownTime = computed(() => {
+  const [elapsed, total] = lengthKnown.value
+    ? [totalElapsed.value, totalDuration.value]
+    : [currentTime.value, duration.value]
+  return { elapsed, total, percent: percent(elapsed, total) }
+})
 
 const playerState = computed<'idle' | 'loading' | 'playing' | 'paused' | 'error'>(() => {
   if (audioError.value) return 'error'
@@ -349,26 +371,30 @@ function ensureAudio(): HTMLAudioElement {
       duration.value = audio!.duration
       const book = currentBook.value
       const track = currentTrack.value
-      if (book?.id.startsWith('fs:') && track && Number.isFinite(duration.value) && duration.value > 0) {
-        track.duration = duration.value
-        useFileScanner().recordDuration(book.id, currentTrackIndex.value, track.path, duration.value)
+      if (book && track && Number.isFinite(duration.value) && duration.value > 0) {
+        if (book.id.startsWith('fs:')) {
+          track.duration = duration.value
+          useFileScanner().recordDuration(book.id, currentTrackIndex.value, track.path, duration.value)
+        } else if (!track.duration) {
+          track.duration = duration.value
+        }
       }
       isLoading.value = false
       updatePositionState()
     })
 
     audio.addEventListener('ended', () => {
-      if (nativeActive.value) return
-      if (sleepAtTrackEnd) {
-        sleepAtTrackEnd = false
-        stopPlaybackIntent()
-        isPlaying.value = false
-        sleepTimer.value = null
-        return
-      }
+      if (nativeActive.value || bookFinished.value) return
+      const asleep = sleepAtTrackEnd
       // Don't auto-advance if a new track/book is already loading
-      if (isLoading.value) return
-      nextTrack()
+      if (isLoading.value && !asleep) return
+      if (asleep) setSleepTimer(null)
+      if (hasNextTrack()) {
+        void openTrack(currentTrackIndex.value + 1, 0, !asleep)
+      } else {
+        stopPlaybackIntent()
+        finishBook()
+      }
     })
 
     audio.addEventListener('play', () => {
@@ -421,7 +447,9 @@ function ensureAudio(): HTMLAudioElement {
       // Ignore errors from stale/empty sources (e.g. after closePlayer or rapid track switch)
       if (!audio?.src || !currentBook.value) return
       isLoading.value = false
+      isPlaying.value = false
       audioError.value = true
+      stopSaveTimer()
       stopPlaybackIntent()
       trackEvent('player_error')
       toast.error(t('player.loadError'))
@@ -498,10 +526,11 @@ function savePosition() {
     track_index: trackIdx,
     position: pos,
     updated: unchanged && previous?.updated ? previous.updated : new Date().toISOString(),
+    ...(bookFinished.value && { finished: true }),
   }
   localData.setPosition(bookId, snapshot).catch(() => {})
 
-  const pct = Math.round(overallProgress.value)
+  const pct = bookFinished.value ? 100 : Math.round(overallProgress.value)
   if (pct > 0) {
     localData.setProgress(bookId, pct).catch(() => {})
   }
@@ -551,6 +580,19 @@ function startSaveTimer() {
   saveTimer = setInterval(savePosition, 1_000)
 }
 
+/** The place at the end of the last chapter stays marked as finished until the listener leaves it */
+function finishBook() {
+  const book = currentBook.value
+  if (!book || bookFinished.value) return
+  bookFinished.value = true
+  isPlaying.value = false
+  currentTime.value = duration.value || currentTime.value
+  if (sleepTimer.value !== null) setSleepTimer(null)
+  savePosition()
+  localData.setBookStatus(book.id, 'done').catch(() => {})
+  if (isCatalogBook(book.id) && useAuth().isLoggedIn.value) api.setBookStatus(book.id, 'done').catch(() => {})
+}
+
 // The next person must not receive this one's place
 onAccountLeaving(() => {
   if (currentBook.value && isServerBook(currentBook.value.id)) closePlayer()
@@ -573,39 +615,44 @@ function stopSaveTimer() {
 
 // ── Media Session ───────────────────────────────────────────────────────────
 
-async function loadCoverBlobUrl(book: Book): Promise<void> {
-  if (coverBlobUrl) {
-    URL.revokeObjectURL(coverBlobUrl)
-    coverBlobUrl = null
-    coverMimeType = null
-  }
+function dropArtwork() {
+  if (coverBlobUrl) URL.revokeObjectURL(coverBlobUrl)
+  coverBlobUrl = null
+  artwork = null
+}
 
+async function loadArtwork(book: Book): Promise<void> {
+  dropArtwork()
   const coverOpId = loadOpId
 
   try {
-    let url: string
-    if (book.id.startsWith('lb:') || book.id.startsWith('fs:')) {
+    if (/^(lb|fs):/.test(book.id)) {
+      const cover = bookCover(book)
+      if (!cover) return
+      // A page may not read pixels of another site's picture: a cover found online goes as its address
+      const src = cover.startsWith('data:') ? await shrinkCover(cover) : cover
+      if (loadOpId === coverOpId) artwork = { src, type: 'image/jpeg' }
       return
-    } else if (book.id.startsWith('ub:')) {
-      const slug = book.id.split(':')[2] ?? ''
-      url = userBookCoverUrl(slug)
-    } else {
-      url = coverUrl(book.id)
     }
-
+    const url = book.id.startsWith('ub:') ? userBookCoverUrl(book.id.split(':')[2] ?? '') : coverUrl(book.id)
     const response = await fetch(url, { credentials: 'include', redirect: 'follow' })
     if (!response.ok || loadOpId !== coverOpId) return
 
-    const contentType = response.headers.get('Content-Type') || 'image/jpeg'
-    if (contentType.includes('svg')) return
+    const type = response.headers.get('Content-Type') || 'image/jpeg'
+    if (type.includes('svg')) return
 
     const blob = await response.blob()
     if (loadOpId !== coverOpId) return // book changed during fetch — discard
     coverBlobUrl = URL.createObjectURL(blob)
-    coverMimeType = contentType
+    artwork = { src: coverBlobUrl, type }
   } catch {
     // Cover fetch failed — skip artwork
   }
+}
+
+/** The chapter's name as the player shows it */
+function chapterTitle(filename: string, index: number): string {
+  return trackDisplayName(filename, index, t)
 }
 
 const isNative = Capacitor.isNativePlatform()
@@ -614,10 +661,8 @@ function updateMediaSession() {
   if (nativeActive.value) return
   if (!currentBook.value) return
 
-  const artwork: MediaImage[] | undefined =
-    coverBlobUrl && coverMimeType ? [{ src: coverBlobUrl, sizes: '512x512', type: coverMimeType }] : undefined
-
-  const title = currentTrack.value?.filename ?? 'Unknown'
+  const images: MediaImage[] = artwork ? [{ ...artwork, sizes: '512x512' }] : []
+  const title = currentTrack.value ? chapterTitle(currentTrack.value.filename, currentTrackIndex.value) : ''
   const artist = currentBook.value.author
   const album = currentBook.value.title
 
@@ -627,7 +672,7 @@ function updateMediaSession() {
       title,
       artist,
       album,
-      ...(artwork && { artwork }),
+      ...(images.length && { artwork: images }),
     })
 
     navigator.mediaSession.setActionHandler('play', play)
@@ -638,7 +683,7 @@ function updateMediaSession() {
       if (details.seekTime != null) seek(details.seekTime)
     })
     navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-      skipBackward(details.seekOffset ?? 10)
+      skipBackward(details.seekOffset)
     })
     navigator.mediaSession.setActionHandler('seekforward', (details) => {
       skipForward(details.seekOffset ?? 30)
@@ -648,13 +693,13 @@ function updateMediaSession() {
   // Native foreground service (Android notification + background playback)
   if (isNative) {
     // Always send an array: the Android plugin calls artwork.toList() and crashes the app on null
-    NativeMediaSession.setMetadata({ title, artist, album, artwork: artwork ?? [] }).catch(() => {})
+    NativeMediaSession.setMetadata({ title, artist, album, artwork: images }).catch(() => {})
     NativeMediaSession.setPlaybackState({ playbackState: isPlaying.value ? 'playing' : 'paused' }).catch(() => {})
     NativeMediaSession.setActionHandler({ action: 'play' }, play).catch(() => {})
     NativeMediaSession.setActionHandler({ action: 'pause' }, pause).catch(() => {})
     NativeMediaSession.setActionHandler({ action: 'previoustrack' }, () => prevTrack()).catch(() => {})
     NativeMediaSession.setActionHandler({ action: 'nexttrack' }, () => nextTrack()).catch(() => {})
-    NativeMediaSession.setActionHandler({ action: 'seekbackward' }, () => skipBackward(10)).catch(() => {})
+    NativeMediaSession.setActionHandler({ action: 'seekbackward' }, () => skipBackward()).catch(() => {})
     NativeMediaSession.setActionHandler({ action: 'seekforward' }, () => skipForward(30)).catch(() => {})
   }
 }
@@ -696,7 +741,8 @@ async function resolveAudioSrc(bookId: string, trackIndex: number): Promise<stri
   // Local book (device-only, stored in IndexedDB)
   if (bookId.startsWith('lb:')) {
     const { getLocalAudioUrl: getLocalUrl } = useLocalBooks()
-    const url = await getLocalUrl(bookId, trackIndex)
+    // Unreadable storage is a file that failed: the player shows Retry instead of loading forever
+    const url = await getLocalUrl(bookId, trackIndex).catch(() => null)
     playingOffline.value = true
     return url || ''
   }
@@ -727,16 +773,25 @@ async function resolveAudioSrc(bookId: string, trackIndex: number): Promise<stri
 
 // ── Actions ─────────────────────────────────────────────────────────────────
 
+export interface ResumePlace {
+  trackIndex: number
+  seekPos: number
+  /** The book was listened to the end */
+  finished?: boolean
+}
+
+const placeOf = (pos: PlaybackPosition): ResumePlace => ({
+  trackIndex: pos.track_index >= 0 ? pos.track_index : 0,
+  seekPos: isFinite(pos.position) && pos.position >= 0 ? pos.position : 0,
+  finished: pos.finished,
+})
+
 /** Saved listening position (localStorage — instant, offline). null if the book was never started. */
-export function savedPosition(bookId: string): { trackIndex: number; seekPos: number } | null {
+export function savedPosition(bookId: string): ResumePlace | null {
   try {
     const saved = localStorage.getItem(`${STORAGE.POSITION_PREFIX}${bookId}`)
     if (!saved) return null
-    const pos = JSON.parse(saved)
-    return {
-      trackIndex: pos.track_index >= 0 ? pos.track_index : 0,
-      seekPos: isFinite(pos.position) && pos.position >= 0 ? pos.position : 0,
-    }
+    return placeOf(JSON.parse(saved))
   } catch {
     return null // corrupted
   }
@@ -747,8 +802,10 @@ export function savedPosition(bookId: string): { trackIndex: number; seekPos: nu
  * a computed over it follows track changes), saved for every other book. localStorage alone is
  * not reactive: a label built on it freezes at the moment the page opened.
  */
-export function resumePosition(bookId: string): { trackIndex: number; seekPos: number } | null {
-  if (currentBook.value?.id === bookId) return { trackIndex: currentTrackIndex.value, seekPos: currentTime.value }
+export function resumePosition(bookId: string): ResumePlace | null {
+  if (currentBook.value?.id === bookId) {
+    return { trackIndex: currentTrackIndex.value, seekPos: currentTime.value, finished: bookFinished.value }
+  }
   return savedPosition(bookId)
 }
 
@@ -766,11 +823,7 @@ function newestPosition(a?: PlaybackPosition, b?: PlaybackPosition): PlaybackPos
   return time(b!) > time(a!) ? b : a
 }
 
-function restorePosition(
-  bookId: string,
-  startTrackIndex?: number,
-  startSeconds = 0,
-): { trackIndex: number; seekPos: number } {
+function restorePosition(bookId: string, startTrackIndex?: number, startSeconds = 0): ResumePlace {
   if (startTrackIndex !== undefined) {
     return {
       trackIndex: startTrackIndex,
@@ -781,15 +834,37 @@ function restorePosition(
 }
 
 /**
+ * Put the player at the place a book opens from; the audio follows.
+ * A finished book starts over when it is played, and stays finished when it is only opened.
+ */
+function openAt(bookId: string, place: ResumePlace, autoplay: boolean): ResumePlace {
+  let start = place.trackIndex < tracks.value.length ? place : { ...place, trackIndex: 0 }
+  if (start.finished && start.trackIndex === tracks.value.length - 1) {
+    if (autoplay) start = { trackIndex: 0, seekPos: 0 }
+    else bookFinished.value = true
+  }
+  currentTrackIndex.value = start.trackIndex
+  pendingPosition = { bookId, trackIndex: start.trackIndex, position: start.seekPos }
+  return start
+}
+
+/**
  * Seek to the saved position once metadata loads, then play if requested.
  * The seek must happen even without autoplay (resume after app restart): otherwise the
  * player sits at 0:00 and the next savePosition() overwrites the real position with 0.
+ * A place at the end of a chapter leads to the next one: played from there, audio replays the chapter.
  */
 function startAt(a: HTMLAudioElement, seekPos: number, autoplay: boolean, opId: number, token: number) {
+  const trackOp = playOpId
   if (seekPos > 0) {
     const onLoaded = () => {
       a.removeEventListener('loadedmetadata', onLoaded)
-      if (loadOpId !== opId) return // stale — don't seek or play
+      if (loadOpId !== opId || playOpId !== trackOp) return // stale — don't seek or play
+      if (a.duration > 0 && seekPos >= a.duration - CHAPTER_END && !bookFinished.value) {
+        if (hasNextTrack()) return void openTrack(currentTrackIndex.value + 1, 0, autoplay)
+        if (autoplay) return void openTrack(0, 0, true)
+        bookFinished.value = true
+      }
       a.currentTime = seekPos
       currentTime.value = seekPos
       if (autoplay) playWithFocus(a, token).catch((e) => console.warn('Auto-play blocked:', e))
@@ -844,6 +919,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   isLoading.value = true
   audioError.value = false
   currentBook.value = book
+  bookFinished.value = false
   manualPause = null
   playbackRate.value = bookRate(book.id)
   if (audio) audio.playbackRate = playbackRate.value
@@ -878,7 +954,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       playingOffline.value = true
       currentTrackIndex.value = 0
 
-      let { trackIndex: rawIdx, seekPos } = restorePosition(book.id, startTrackIndex, startSeconds)
+      let place = restorePosition(book.id, startTrackIndex, startSeconds)
       if (fsMeta.edition) {
         const verified = await validatedEdition(fsMeta)
         if (loadOpId !== opId) return
@@ -898,27 +974,19 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
               /* Ignore damaged cache. */
             }
             const selected = newestPosition(newestPosition(immediate, cached), remote)
-            if (selected && selected.track_index < tracks.value.length) {
-              rawIdx = selected.track_index
-              seekPos = selected.position
-            }
+            if (selected && selected.track_index < tracks.value.length) place = placeOf(selected)
           } finally {
             clearTimeout(timeout)
           }
           if (loadOpId !== opId) return
         }
       }
-      const boundedIdx = rawIdx >= 0 && rawIdx < tracks.value.length ? rawIdx : 0
-      currentTrackIndex.value = boundedIdx
-      pendingPosition = { bookId: book.id, trackIndex: boundedIdx, position: seekPos }
 
       if (nativeEnabled()) {
         await watchNative()
         await nativePlayback.configure({ enabled: true, external: true })
         await syncNativeLibrary()
         if (loadOpId !== opId) return
-        let index = boundedIdx
-        let seconds = seekPos
         if (startTrackIndex === undefined) {
           const saved = await nativePlayback.saved({ bookId: book.id }).catch(() => undefined)
           if (loadOpId !== opId) return
@@ -939,21 +1007,21 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
             Number.isFinite(saved.ms) &&
             saved.ms >= 0
           ) {
-            index = saved.track
-            seconds = saved.ms / 1000
+            const seekPos = saved.ms / 1000
+            const length = tracks.value[saved.track]?.duration || Infinity
+            place = { trackIndex: saved.track, seekPos, finished: seekPos >= length - CHAPTER_END }
           }
         }
+        const start = openAt(book.id, place, autoplay)
         nativeActive.value = true
         nativeExpected = book.id
         nativeRequested = autoplay
         nativePlaylistCount = tracks.value.length
-        currentTrackIndex.value = index
-        currentTime.value = seconds
-        pendingPosition = { bookId: book.id, trackIndex: index, position: seconds }
+        currentTime.value = start.seekPos
         await nativePlayback.loadBook({
           bookId: book.id,
-          trackIndex: index,
-          seconds,
+          trackIndex: start.trackIndex,
+          seconds: start.seekPos,
           speed: playbackRate.value,
           volume: volume.value,
           play: autoplay,
@@ -972,13 +1040,16 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         return
       }
 
+      const start = openAt(book.id, place, autoplay)
       const a = ensureAudio()
-      const fsUrl = await resolveAudioSrc(book.id, boundedIdx)
+      const fsUrl = await resolveAudioSrc(book.id, start.trackIndex)
       if (loadOpId !== opId) return
       a.src = fsUrl || ''
       a.load()
-      startAt(a, seekPos, autoplay, opId, token)
+      startAt(a, start.seekPos, autoplay, opId, token)
 
+      await loadArtwork(book)
+      if (loadOpId !== opId) return
       updateMediaSession()
       preloadNextTrack()
       isLoading.value = false
@@ -999,19 +1070,15 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       playingOffline.value = true
       currentTrackIndex.value = 0
 
-      const { trackIndex: rawIdx, seekPos } = restorePosition(book.id, startTrackIndex, startSeconds)
-      const boundedIdx = rawIdx >= 0 && rawIdx < tracks.value.length ? rawIdx : 0
-      currentTrackIndex.value = boundedIdx
-      pendingPosition = { bookId: book.id, trackIndex: boundedIdx, position: seekPos }
-
+      const start = openAt(book.id, restorePosition(book.id, startTrackIndex, startSeconds), autoplay)
       const a = ensureAudio()
-      const localUrl = await getLocalUrl(book.id, boundedIdx)
+      const localUrl = await getLocalUrl(book.id, start.trackIndex)
       if (loadOpId !== opId) return
       a.src = localUrl || ''
       a.load()
-      startAt(a, seekPos, autoplay, opId, token)
+      startAt(a, start.seekPos, autoplay, opId, token)
 
-      await loadCoverBlobUrl(book)
+      await loadArtwork(book)
       if (loadOpId !== opId) return
       updateMediaSession()
       return
@@ -1076,22 +1143,15 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       }
       pos = newestPosition(newestPosition(immediate, local), remote) ?? pos
     }
-    const { trackIndex: rawIdx, seekPos } = {
-      trackIndex: pos.track_index >= 0 && pos.track_index < tracks.value.length ? pos.track_index : 0,
-      seekPos: isFinite(pos.position) && pos.position >= 0 ? pos.position : 0,
-    }
-    const boundedIdx = rawIdx >= 0 && rawIdx < tracks.value.length ? rawIdx : 0
-    currentTrackIndex.value = boundedIdx
-    pendingPosition = { bookId: book.id, trackIndex: boundedIdx, position: seekPos }
-
+    const start = openAt(book.id, placeOf(pos), autoplay)
     const a = ensureAudio()
-    const src = await resolveAudioSrc(book.id, boundedIdx)
+    const src = await resolveAudioSrc(book.id, start.trackIndex)
     if (loadOpId !== opId) return
     a.src = src
     a.load()
-    startAt(a, seekPos, autoplay, opId, token)
+    startAt(a, start.seekPos, autoplay, opId, token)
 
-    await loadCoverBlobUrl(book)
+    await loadArtwork(book)
     if (loadOpId !== opId) return
     updateMediaSession()
     preloadNextTrack()
@@ -1125,18 +1185,25 @@ async function playTrack(index: number, seekTo?: number) {
     return
   }
 
+  await openTrack(index, seekTo ?? 0, true)
+}
+
+/** Without autoplay the chapter waits at its start: "end of chapter" on the sleep timer leaves the next one ready */
+async function openTrack(index: number, seekTo: number, autoplay: boolean) {
+  if (!currentBook.value) return
   const opId = ++playOpId
   stopPlaybackIntent()
-  const token = playbackIntent.start()
+  const token = autoplay ? playbackIntent.start() : playbackIntent.token
 
   savePosition()
+  bookFinished.value = false
 
   // Stop current audio immediately — no overlap between tracks (AIMP-style)
   const a = ensureAudio()
   a.pause()
 
   // The old track's time stays on screen until the new one loads, but is never saved for it
-  pendingPosition = { bookId: currentBook.value.id, trackIndex: index, position: seekTo ?? 0 }
+  pendingPosition = { bookId: currentBook.value.id, trackIndex: index, position: seekTo }
   currentTrackIndex.value = index
   // Don't reset currentTime visually — keep old position until new track loads (AIMP-style)
   audioError.value = false
@@ -1155,12 +1222,21 @@ async function playTrack(index: number, seekTo?: number) {
   a.load()
 
   // Seek after metadata loads if requested, THEN play
-  if (seekTo !== undefined && seekTo > 0) {
+  if (!autoplay) {
+    isLoading.value = false
+    isPlaying.value = false
+    pendingPosition = null
+    currentTime.value = 0
+    duration.value = tracks.value[index]?.duration ?? 0
+    savePosition()
+  } else if (seekTo > 0) {
     const onLoaded = () => {
       a.removeEventListener('loadedmetadata', onLoaded)
       if (playOpId !== opId) return // stale — don't seek or play
-      a.currentTime = seekTo
-      currentTime.value = seekTo
+      // Played from its very end, audio replays the chapter
+      const place = a.duration > 0 ? Math.max(0, Math.min(seekTo, a.duration - CHAPTER_END)) : seekTo
+      a.currentTime = place
+      currentTime.value = place
       playWithFocus(a, token).catch((e) => {
         if (e instanceof DOMException && e.name === 'AbortError') return
         if (playOpId === opId) toast.error(t('player.playbackError'))
@@ -1178,6 +1254,10 @@ async function playTrack(index: number, seekTo?: number) {
 }
 
 function play() {
+  if (bookFinished.value) {
+    void playTrack(hasNextTrack() ? currentTrackIndex.value + 1 : 0)
+    return
+  }
   if (nativeActive.value) {
     if (!nativeRequested || audioError.value) {
       const paused = manualPause
@@ -1275,7 +1355,10 @@ function seek(sec: number) {
   const a = ensureAudio()
   a.currentTime = Math.max(0, Math.min(sec, a.duration || 0))
   currentTime.value = a.currentTime
+  bookFinished.value = false
   if (!pendingPosition) savePosition()
+  // The chapter is loaded but not played yet: the place the listener chose replaces the one it opened at
+  else if (a.duration > 0 && !isLoading.value) settlePosition()
 }
 
 function startSeek() {
@@ -1288,7 +1371,7 @@ function endSeek(sec: number) {
   isSeeking = false
 }
 
-function nextTrack() {
+function hasNextTrack(): boolean {
   // Narration can publish more chapters while the listener is playing an earlier one.
   if (currentBook.value?.id.startsWith('fs:')) {
     const book = useFileScanner().getFsBook(currentBook.value.id)
@@ -1297,7 +1380,11 @@ function nextTrack() {
       tracks.value = book.tracks.map((track) => ({ ...track }))
     }
   }
-  if (currentTrackIndex.value < tracks.value.length - 1) {
+  return currentTrackIndex.value < tracks.value.length - 1
+}
+
+function nextTrack() {
+  if (hasNextTrack()) {
     playTrack(currentTrackIndex.value + 1)
   } else {
     // End of book
@@ -1340,16 +1427,21 @@ function setPlaybackRate(rate: number) {
 
 function skipForward(seconds = 15) {
   if (nativeActive.value) {
-    if (currentTime.value + seconds >= (duration.value || Infinity)) nextTrack()
+    if (currentTime.value + seconds >= (duration.value || Infinity) && hasNextTrack()) nextTrack()
     else seek(currentTime.value + seconds)
     return
   }
   if (!audio || isLoading.value) return
   const newTime = currentTime.value + seconds
-  if (newTime >= (audio.duration || Infinity)) {
+  if (newTime < (audio.duration || Infinity)) {
+    seek(newTime)
+  } else if (hasNextTrack()) {
     nextTrack()
   } else {
-    seek(newTime)
+    stopPlaybackIntent()
+    audio.pause()
+    seek(audio.duration)
+    finishBook()
   }
 }
 
@@ -1408,6 +1500,13 @@ function setSleepTimer(minutes: number | null) {
   sleepTimerId = setTimeout(tick, 60_000)
 }
 
+/** More minutes on the timer that is already counting down */
+function extendSleepTimer(minutes: number) {
+  if (!sleepTimer.value) return
+  if (nativeActive.value) setSleepTimer(sleepTimer.value + minutes)
+  else sleepTimer.value += minutes
+}
+
 function openFullscreen() {
   isFullscreen.value = true
 }
@@ -1449,12 +1548,8 @@ function closePlayer() {
       })
   }
   pendingPosition = null
-
-  if (coverBlobUrl) {
-    URL.revokeObjectURL(coverBlobUrl)
-    coverBlobUrl = null
-    coverMimeType = null
-  }
+  bookFinished.value = false
+  dropArtwork()
   if (activeSessionBook) {
     api.stopSession(activeSessionBook).catch(() => {})
     activeSessionBook = null
@@ -1540,15 +1635,6 @@ function skipErrorTrack() {
   nextTrack()
 }
 
-// ── Format helpers ──────────────────────────────────────────────────────────
-
-function formatTime(sec: number): string {
-  if (!sec || !isFinite(sec) || sec < 0) return '0:00'
-  const m = Math.floor(sec / 60)
-  const s = Math.floor(sec % 60)
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
-
 // ── Export ───────────────────────────────────────────────────────────────────
 
 export function usePlayer() {
@@ -1568,12 +1654,15 @@ export function usePlayer() {
     sleepTimer,
     isFullscreen,
     audioError,
+    bookFinished,
 
     // Computed
     currentTrack,
     totalDuration,
     totalElapsed,
     overallProgress,
+    lengthKnown,
+    shownTime,
     playerState,
 
     // Actions
@@ -1590,6 +1679,7 @@ export function usePlayer() {
     skipBackward,
     setPlaybackRate,
     setSleepTimer,
+    extendSleepTimer,
     openFullscreen,
     closeFullscreen,
     renameBook,

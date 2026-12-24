@@ -177,6 +177,8 @@ export interface PlaybackPosition {
   position: number
   filename?: string
   updated?: string | null
+  /** The book was listened to the end; kept on this device */
+  finished?: boolean
 }
 
 // ── Bookmark types ─────────────────────────────────────────────────────────
