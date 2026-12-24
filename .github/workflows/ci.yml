@@ -15,6 +15,11 @@ on:
       - ".gitignore"
   # Manual run on any branch: builds the signed APK + AAB (no GitHub release) to test Play builds
   workflow_dispatch:
+    inputs:
+      publish_apk:
+        description: "Publish the signed APK as a public GitHub release (owner's word only, main branch)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -71,6 +76,9 @@ jobs:
         run: npx vue-tsc --noEmit
       - name: Build
         working-directory: app
+        env:
+          # A public identifier: the browser sends it to Google. Empty = no Google button
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
         run: npm run build
       - name: Upload dist
         uses: actions/upload-artifact@v4
@@ -309,7 +317,7 @@ jobs:
         run: |
           cp app/android/app/build/outputs/apk/release/app-release.apk /tmp/leerio.apk
       - name: Create versioned GitHub prerelease
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && inputs.publish_apk == true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
@@ -322,7 +330,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Create/update GitHub release
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && inputs.publish_apk == true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
