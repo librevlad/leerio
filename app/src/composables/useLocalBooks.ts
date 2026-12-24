@@ -160,6 +160,10 @@ export function useLocalBooks() {
     }
   }
 
+  function editLocalBook(id: string, title: string, author: string) {
+    saveMeta(loadMeta().map((b) => (b.id === id ? { ...b, title, author } : b)))
+  }
+
   async function removeLocalBook(id: string) {
     const all = loadMeta().filter((b) => b.id !== id)
     saveMeta(all)
@@ -209,6 +213,7 @@ export function useLocalBooks() {
   return {
     localBooks,
     addLocalBook,
+    editLocalBook,
     removeLocalBook,
     getLocalBook,
     getLocalAudioUrl,

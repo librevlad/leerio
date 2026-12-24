@@ -182,6 +182,36 @@ class TestDeleteOwnedBook:
         assert r.status_code == 404
 
 
+class TestEditOwnedBook:
+    """PUT /api/books/{id}: only the owner corrects title and author."""
+
+    def test_edit_owned_book(self, api_client):
+        _, own_ids = _insert_books_with_owner(TEST_USER["user_id"])
+        r = api_client.put(f"/api/books/{own_ids[0]}", json={"title": "Кобзар", "author": "Шевченко"})
+        assert r.status_code == 200
+        data = api_client.get(f"/api/books/{own_ids[0]}").json()
+        assert (data["title"], data["author"]) == ("Кобзар", "Шевченко")
+
+    def test_public_and_foreign_books_stay(self, api_client):
+        pub_ids, _ = _insert_books_with_owner("someone-else-999")
+        assert api_client.put(f"/api/books/{pub_ids[0]}", json={"title": "X"}).status_code == 404
+
+
+class TestBookmarkNote:
+    """PUT /api/user/bookmarks/{id}: change the note of one's own bookmark."""
+
+    def test_edit_note(self, api_client):
+        pub_ids, _ = _insert_books_with_owner(TEST_USER["user_id"])
+        bm = api_client.post(f"/api/user/bookmarks/{pub_ids[0]}", json={"track": 0, "time": 5}).json()
+        assert api_client.put(f"/api/user/bookmarks/{bm['id']}", json={"note": "важно"}).status_code == 200
+        assert api_client.get(f"/api/user/bookmarks/{pub_ids[0]}").json()[0]["note"] == "важно"
+
+    def test_someone_elses_bookmark(self, api_client):
+        pub_ids, _ = _insert_books_with_owner(TEST_USER["user_id"])
+        bm = db.add_user_bookmark("someone-else-999", pub_ids[0], 0, 5)
+        assert api_client.put(f"/api/user/bookmarks/{bm['id']}", json={"note": "x"}).status_code == 404
+
+
 class TestAnonymousAccess:
     """Anonymous users (no auth) should only see public books."""
 

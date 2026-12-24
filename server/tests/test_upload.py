@@ -138,3 +138,19 @@ class TestUserBooks:
         personal = [b for b in r.json() if b.get("is_personal")]
         assert len(personal) == 1
         assert personal[0]["title"] == "В общем списке"
+
+    def test_edit_user_book_keeps_id_and_reader(self, api_client):
+        r = api_client.post(
+            "/api/user/books",
+            data={"title": "track 01", "author": "", "reader": "Чтец"},
+            files=[("files", ("01.mp3", io.BytesIO(b"\xff\xfb\x90\x00" + b"\x00" * 100), "audio/mpeg"))],
+        )
+        slug = r.json()["slug"]
+        r = api_client.put(f"/api/user/books/{slug}", json={"title": " Кобзар ", "author": "Шевченко"})
+        assert r.status_code == 200
+        data = api_client.get(f"/api/user/books/{slug}").json()
+        assert (data["title"], data["author"], data["reader"], data["slug"]) == ("Кобзар", "Шевченко", "Чтец", slug)
+
+    def test_edit_rejects_empty_title_and_unknown_book(self, api_client):
+        assert api_client.put("/api/user/books/nope", json={"title": "A"}).status_code == 404
+        assert api_client.put("/api/user/books/nope", json={"title": "  "}).status_code == 422

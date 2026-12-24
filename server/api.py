@@ -62,6 +62,7 @@ from .jarvis_api import router as jarvis_router
 from .payments import router as payments_router
 from .storage import get_presigned_url, get_s3_object, s3_object_exists
 from .tts_api import router as tts_router
+from .upload import BookEditRequest
 from .upload import router as upload_router
 from .youtube_api import router as youtube_router
 
@@ -359,6 +360,10 @@ class BookStatusRequest(BaseModel):
 class BookmarkRequest(BaseModel):
     track: int
     time: float
+    note: str = ""
+
+
+class BookmarkNoteRequest(BaseModel):
     note: str = ""
 
 
@@ -1185,6 +1190,15 @@ def get_book(book_id: str, user: dict | None = Depends(get_optional_user)):
     return enriched
 
 
+@app.put("/api/books/{book_id}")
+def update_owned_book(book_id: str, req: BookEditRequest, user: dict = Depends(get_current_user)):
+    """Correct title/author of a book owned by the current user."""
+    bid = _parse_book_id(book_id)
+    if not db.update_owned_book(bid, user["user_id"], req.title, req.author):
+        raise HTTPException(404, "Book not found or not owned by you")
+    return {"ok": True}
+
+
 @app.delete("/api/books/{book_id}")
 def delete_owned_book(book_id: str, user: dict = Depends(get_current_user)):
     """Delete a book owned by the current user."""
@@ -1772,6 +1786,13 @@ def add_bookmark(book_id: str, req: BookmarkRequest, user: dict = Depends(get_cu
     bid = _parse_book_id(book_id)
     entry = db.add_user_bookmark(user["user_id"], bid, req.track, req.time, req.note)
     return entry
+
+
+@app.put("/api/user/bookmarks/{bookmark_id}")
+def update_bookmark(bookmark_id: int, req: BookmarkNoteRequest, user: dict = Depends(get_current_user)):
+    if not db.update_user_bookmark(user["user_id"], bookmark_id, req.note):
+        raise HTTPException(404, "Bookmark not found")
+    return {"ok": True}
 
 
 @app.delete("/api/user/bookmarks/{bookmark_id}")

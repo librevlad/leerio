@@ -244,6 +244,15 @@ export function useFileScanner() {
     persist()
   }
 
+  function editFsBook(id: string, title: string, author: string) {
+    const book = fsBooks.value[id]
+    if (!book) throw new Error('Book not found')
+    // Metadata first, as in removeFsBook. Later scans skip known folders, so the correction stays.
+    const next = { ...fsBooks.value, [id]: { ...book, title, author } }
+    localStorage.setItem(STORAGE.FS_BOOKS, JSON.stringify(next))
+    fsBooks.value = next
+  }
+
   function removeFsBook(id: string) {
     // Commit metadata first; a failed write must leave the visible library intact.
     const next = { ...fsBooks.value }
@@ -311,6 +320,7 @@ export function useFileScanner() {
     validateFsBooks,
     checkFsBook,
     addFsBooks,
+    editFsBook,
     removeFsBook,
     markSynced,
     setEdition,

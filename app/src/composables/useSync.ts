@@ -7,6 +7,7 @@
  */
 import { watch } from 'vue'
 import { useAuth } from './useAuth'
+import { reconcileBookmarks } from './useBookmarks'
 import { useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
 import { api } from '../api'
@@ -150,10 +151,11 @@ async function syncMap<T>(fetch: () => Promise<T>, store: (data: T) => Promise<v
 }
 
 async function syncBookmarks(local: ReturnType<typeof useLocalData>) {
-  await syncMap(
-    () => api.getAllBookmarksMap(),
-    (d) => local.importBookmarks(d),
-  )
+  try {
+    await reconcileBookmarks(local)
+  } catch {
+    // optional — sync failures are non-blocking
+  }
 }
 
 async function syncCollections(local: ReturnType<typeof useLocalData>) {

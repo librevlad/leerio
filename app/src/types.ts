@@ -187,6 +187,21 @@ export interface Bookmark {
   time: number
   note: string
   ts: string
+  /** Row id on the server; absent until the bookmark has been pushed */
+  serverId?: number
+  /** Edited here, not yet confirmed by the server */
+  dirty?: boolean
+  /** Deleted here, waiting for the server to confirm */
+  deleted?: boolean
+}
+
+export interface ServerBookmark {
+  id: number
+  book_id: number
+  track_index: number
+  position: number
+  note: string
+  created_at: string
 }
 
 // ── Other types ─────────────────────────────────────────────────────────────

@@ -10,7 +10,7 @@
  *   const pct = await local.getProgress('book-123')  // 42
  */
 import { createStore, get, set, setMany, del, keys, entries } from 'idb-keyval'
-import type { Bookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
+import type { Bookmark, ServerBookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
 
 // Separate IndexedDB stores for different data domains
 const statusStore = createStore('leerio-status', 'book-status')
@@ -48,7 +48,11 @@ export async function readMemoryData() {
     entries(bookmarkStore),
     entries(quoteStore),
   ])
-  return { notes, bookmarks, quotes }
+  const kept = (bookmarks as [IDBValidKey, StoredBookmark[]][]).map(([id, list]): [IDBValidKey, unknown] => [
+    id,
+    list.map(readBookmark).filter((b) => !b.deleted),
+  ])
+  return { notes, bookmarks: kept, quotes }
 }
 
 export async function exportLocalData(): Promise<BackupData> {
@@ -77,6 +81,14 @@ export async function importLocalData(data: BackupData): Promise<void> {
 export interface LocalBookStatus {
   status: string
   updated: string
+}
+
+/** Earlier versions kept the server's rows as they came: `track_index`/`position` instead of ours */
+type StoredBookmark = Bookmark | ServerBookmark
+
+function readBookmark(b: StoredBookmark): Bookmark {
+  if (!('track_index' in b)) return b
+  return { id: b.id, serverId: b.id, track: b.track_index, time: b.position, note: b.note, ts: b.created_at }
 }
 
 export function useLocalData() {
@@ -126,25 +138,59 @@ export function useLocalData() {
   }
 
   // ── Bookmarks ────────────────────────────────────────────────
+  /** Everything stored, deletions the server has not confirmed included */
+  async function storedBookmarks(bookId: string): Promise<Bookmark[]> {
+    return ((await get<StoredBookmark[]>(bookId, bookmarkStore)) ?? []).map(readBookmark)
+  }
+
   async function getBookmarks(bookId: string): Promise<Bookmark[]> {
-    return (await get<Bookmark[]>(bookId, bookmarkStore)) ?? []
+    return (await storedBookmarks(bookId)).filter((b) => !b.deleted)
+  }
+
+  async function getAllBookmarks(): Promise<Record<string, Bookmark[]>> {
+    const all = (await entries(bookmarkStore)) as [IDBValidKey, StoredBookmark[]][]
+    return Object.fromEntries(all.map(([k, list]) => [String(k), list.map(readBookmark)]))
   }
 
   async function addBookmark(bookId: string, bm: Omit<Bookmark, 'id'>): Promise<Bookmark> {
-    const list = await getBookmarks(bookId)
-    const entry: Bookmark = { ...bm, id: Math.max(Date.now(), ...list.map((b) => b.id + 1)) } as Bookmark
-    list.push(entry)
-    await set(bookId, list, bookmarkStore)
+    const list = await storedBookmarks(bookId)
+    const entry: Bookmark = { ...bm, id: Math.max(Date.now(), ...list.map((b) => b.id + 1)) }
+    await set(bookId, [...list, entry], bookmarkStore)
     return entry
   }
 
+  async function patchBookmark(bookId: string, bookmarkId: number, patch: Partial<Bookmark>): Promise<void> {
+    const list = await storedBookmarks(bookId)
+    await set(
+      bookId,
+      list.map((b) => (b.id === bookmarkId ? { ...b, ...patch } : b)),
+      bookmarkStore,
+    )
+  }
+
   async function removeBookmark(bookId: string, bookmarkId: number): Promise<void> {
-    const list = await getBookmarks(bookId)
+    const list = await storedBookmarks(bookId)
     await set(
       bookId,
       list.filter((b) => b.id !== bookmarkId),
       bookmarkStore,
     )
+  }
+
+  /** Store the synced list; what the listener changed while it was being built wins. */
+  async function mergeBookmarks(bookId: string, before: Bookmark[], synced: Bookmark[]): Promise<void> {
+    const was = new Map(before.map((b) => [b.id, JSON.stringify(b)]))
+    const now = await storedBookmarks(bookId)
+    const nowIds = new Set(now.map((b) => b.id))
+    const touched = new Map(now.filter((b) => was.get(b.id) !== JSON.stringify(b)).map((b) => [b.id, b]))
+    const result = synced
+      .filter((b) => nowIds.has(b.id) || !was.has(b.id))
+      .map((b) => {
+        const mine = touched.get(b.id)
+        return mine ? { ...mine, serverId: mine.serverId ?? b.serverId } : b
+      })
+    const resultIds = new Set(result.map((b) => b.id))
+    await set(bookId, [...result, ...[...touched.values()].filter((b) => !resultIds.has(b.id))], bookmarkStore)
   }
 
   // ── Notes ────────────────────────────────────────────────────
@@ -253,7 +299,6 @@ export function useLocalData() {
 
   const importStatuses = (data: Record<string, LocalBookStatus>) => bulkImport(data, statusStore)
   const importProgress = (data: Record<string, number>) => bulkImport(data, progressStore)
-  const importBookmarks = (data: Record<string, unknown[]>) => bulkImport(data, bookmarkStore)
   const importNotes = (data: Record<string, string>) => bulkImport(data, noteStore)
   const importTags = (data: Record<string, string[]>) => bulkImport(data, tagStore)
 
@@ -279,7 +324,6 @@ export function useLocalData() {
     getAllProgress,
     importProgress,
     // Bulk imports (for sync)
-    importBookmarks,
     importNotes,
     importTags,
     // Position
@@ -287,8 +331,11 @@ export function useLocalData() {
     setPosition,
     // Bookmarks
     getBookmarks,
+    getAllBookmarks,
     addBookmark,
+    patchBookmark,
     removeBookmark,
+    mergeBookmarks,
     bookmarkCount,
     // Notes
     getNote,

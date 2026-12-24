@@ -5,12 +5,13 @@ import { useRouter } from 'vue-router'
 import { usePlayer } from '../../composables/usePlayer'
 import { useDownloads } from '../../composables/useDownloads'
 import { useToast } from '../../composables/useToast'
-import { api, coverUrl, userBookCoverUrl } from '../../api'
+import { coverUrl, userBookCoverUrl } from '../../api'
 import { trackDisplayName as _trackDisplayName } from '../../utils/format'
-import { useLocalData } from '../../composables/useLocalData'
-import { useAuth } from '../../composables/useAuth'
+import { useBookmarks } from '../../composables/useBookmarks'
 import type { Bookmark } from '../../types'
 import { shareListening } from '../../utils/shareListening'
+import BottomSheet from '../layout/BottomSheet.vue'
+import BookmarkList from './BookmarkList.vue'
 import {
   IconChevronDown,
   IconChevronUp,
@@ -23,6 +24,8 @@ import {
   IconSpeed,
   IconMoon,
   IconBookmark,
+  IconBookmarks,
+  IconPlus,
   IconVolume,
   IconVolumeMute,
   IconList,
@@ -79,37 +82,20 @@ const seekPreview = ref<number | null>(null)
 const isSeeking = ref(false)
 const coverError = ref(false)
 const desktopTab = ref<'chapters' | 'bookmarks'>('chapters')
-const bookmarks = ref<Bookmark[]>([])
+const showBookmarks = ref(false)
+const { bookmarks, add, setNote, remove } = useBookmarks(computed(() => currentBook.value?.id))
 
-async function loadBookmarks() {
-  if (!currentBook.value) {
-    bookmarks.value = []
-    return
-  }
+async function saveBookmarkChange(change: () => Promise<void>, done?: string) {
   try {
-    const bms = await local.getBookmarks(currentBook.value.id)
-    bookmarks.value = (bms ?? []).sort((a: Bookmark, b: Bookmark) => {
-      if (a.track !== b.track) return a.track - b.track
-      return a.time - b.time
-    })
-  } catch {
-    bookmarks.value = []
-  }
-}
-
-async function deleteBookmark(bm: Bookmark) {
-  if (!currentBook.value) return
-  try {
-    await local.removeBookmark(currentBook.value.id, bm.id)
-    if (isLoggedIn.value && bm.id && !/^(fs|lb):/.test(currentBook.value.id)) {
-      await api.removeBookmark(bm.id).catch(() => {})
-    }
-    await loadBookmarks()
-    toast.success(t('player.bookmarkDeleted'))
+    await change()
+    if (done) toast.success(done)
   } catch {
     toast.error(t('player.bookmarkError'))
   }
 }
+
+const deleteBookmark = (bm: Bookmark) => saveBookmarkChange(() => remove(bm), t('player.bookmarkDeleted'))
+const editBookmark = (bm: Bookmark, note: string) => saveBookmarkChange(() => setNote(bm, note))
 
 function seekToBookmark(bm: Bookmark) {
   if (bm.track !== currentTrackIndex.value) {
@@ -117,10 +103,8 @@ function seekToBookmark(bm: Bookmark) {
   } else {
     endSeek(bm.time)
   }
-  closeFullscreen()
+  showBookmarks.value = false
 }
-
-watch(currentBook, () => loadBookmarks(), { immediate: true })
 
 function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600)
@@ -137,6 +121,8 @@ function openCarMode() {
 function trackDisplayName(filename: string, index: number): string {
   return _trackDisplayName(filename, index, t)
 }
+
+const trackNameAt = (index: number) => trackDisplayName(tracks.value[index]?.filename ?? '', index)
 
 const coverSrc = computed(() => {
   if (!currentBook.value) return ''
@@ -212,6 +198,14 @@ const sleepOptions = computed(() => [
   { label: t('player.off'), value: null },
 ])
 
+/** The running timer counts down, so only "off" and "end of track" can match an option */
+const isSleepChosen = (value: number | null) => sleepTimer.value === (value === -1 ? 0 : value)
+
+const sleepLabel = computed(() => {
+  if (sleepTimer.value === null) return t('player.sleepLabel')
+  return sleepTimer.value === 0 ? t('player.endOfTrack') : t('player.sleepMin', { n: sleepTimer.value })
+})
+
 function selectSleep(val: number | null) {
   setSleepTimer(val)
   showSleepMenu.value = false
@@ -223,9 +217,6 @@ function isTrackDownloaded(index: number) {
 }
 
 const bookmarkPop = ref(false)
-
-const local = useLocalData()
-const { isLoggedIn } = useAuth()
 
 async function shareBookmark(bm?: Bookmark) {
   const book = currentBook.value
@@ -247,20 +238,9 @@ async function shareBookmark(bm?: Bookmark) {
 }
 
 async function addBookmark() {
-  if (!currentBook.value) return
-  try {
-    const bm = { track: currentTrackIndex.value, time: currentTime.value, note: '', ts: new Date().toISOString() }
-    await local.addBookmark(currentBook.value.id, bm)
-    if (isLoggedIn.value && !/^(fs|lb):/.test(currentBook.value.id)) {
-      await api.addBookmark(currentBook.value.id, currentTrackIndex.value, currentTime.value).catch(() => {})
-    }
-    bookmarkPop.value = true
-    setTimeout(() => (bookmarkPop.value = false), 400)
-    toast.success(t('player.bookmarkAdded'))
-    await loadBookmarks()
-  } catch {
-    toast.error(t('player.bookmarkError'))
-  }
+  await saveBookmarkChange(() => add(currentTrackIndex.value, currentTime.value), t('player.bookmarkAdded'))
+  bookmarkPop.value = true
+  setTimeout(() => (bookmarkPop.value = false), 400)
 }
 
 let swipeStartY = 0
@@ -551,11 +531,7 @@ function closeOverlays() {
                   v-for="opt in sleepOptions"
                   :key="String(opt.value)"
                   class="block w-full cursor-pointer rounded-lg border-0 bg-transparent px-4 py-2 text-left text-[12px] whitespace-nowrap transition-colors"
-                  :class="
-                    (opt.value === null && sleepTimer === null) || sleepTimer === opt.value
-                      ? 'text-(--accent)'
-                      : 'text-(--t2) hover:bg-white/5'
-                  "
+                  :class="isSleepChosen(opt.value) ? 'text-(--accent)' : 'text-(--t2) hover:bg-white/5'"
                   @click="selectSleep(opt.value)"
                 >
                   {{ opt.label }}
@@ -746,37 +722,17 @@ function closeOverlays() {
                 <p class="mt-1 text-[11px] text-(--t3) opacity-60">{{ t('player.addBookmarkHint') }}</p>
               </div>
             </div>
-            <div v-else class="p-2">
-              <div
-                v-for="bm in bookmarks"
-                :key="`${bm.track}-${bm.time}`"
-                class="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/[0.03]"
-                @click="seekToBookmark(bm)"
-              >
-                <IconBookmark :size="14" class="shrink-0 text-(--accent)" />
-                <div class="min-w-0 flex-1">
-                  <p class="text-[13px] text-(--t2)">
-                    {{ trackDisplayName(tracks[bm.track]?.filename ?? '', bm.track) }}
-                    · {{ formatTime(bm.time) }}
-                  </p>
-                  <p v-if="bm.note" class="mt-0.5 truncate text-[11px] text-(--t3)">{{ bm.note }}</p>
-                </div>
-                <button
-                  class="shrink-0 rounded-md border-0 bg-transparent p-2 text-(--t3)"
-                  :aria-label="t('player.sharePosition')"
-                  @click.stop="shareBookmark(bm)"
-                >
-                  ↗
-                </button>
-                <button
-                  class="shrink-0 rounded-md border-0 bg-transparent p-1 text-(--t3) opacity-0 transition-opacity group-hover:opacity-100 hover:text-red-400"
-                  style="opacity: 0.4"
-                  @click.stop="deleteBookmark(bm)"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
+            <BookmarkList
+              v-else
+              class="p-2"
+              :bookmarks="bookmarks"
+              :track-name="trackNameAt"
+              :format-time="formatTime"
+              @open="seekToBookmark"
+              @note="editBookmark"
+              @share="shareBookmark"
+              @remove="deleteBookmark"
+            />
           </div>
         </div>
       </div>
@@ -799,7 +755,20 @@ function closeOverlays() {
               {{ t('nav.nowPlaying') }}
             </p>
           </div>
-          <div class="h-10 w-10" />
+          <button
+            class="relative flex h-10 w-10 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1)"
+            :aria-label="t('player.bookmarksN', { n: bookmarks.length })"
+            data-testid="open-bookmarks"
+            @click="showBookmarks = true"
+          >
+            <IconBookmarks :size="22" />
+            <span
+              v-if="bookmarks.length"
+              class="absolute top-0.5 right-0 min-w-4 rounded-full bg-(--accent) px-1 text-center text-[10px] leading-4 font-bold text-(--bg)"
+            >
+              {{ bookmarks.length }}
+            </span>
+          </button>
         </div>
 
         <!-- ═══════════════════════════════════════ -->
@@ -949,12 +918,12 @@ function closeOverlays() {
             </button>
           </div>
 
-          <!-- Secondary controls: speed + car mode -->
-          <div class="flex items-center justify-center gap-8 px-8 pb-2">
+          <!-- Secondary controls: speed, sleep, bookmark, car mode -->
+          <div class="flex items-center justify-center gap-2 px-4 pb-2">
             <!-- Speed -->
             <div class="relative">
               <button
-                class="flex flex-col items-center gap-0.5 border-0 bg-transparent px-3 py-1 transition-colors"
+                class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 transition-colors"
                 :class="playbackRate !== 1 ? 'text-(--accent)' : 'text-(--t3) hover:text-(--t2)'"
                 :aria-expanded="showSpeedMenu"
                 @click="showSpeedMenu = !showSpeedMenu"
@@ -979,9 +948,50 @@ function closeOverlays() {
               </div>
             </div>
 
+            <!-- Sleep timer -->
+            <div class="relative">
+              <button
+                class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 transition-colors"
+                :class="sleepTimer !== null ? 'text-(--accent)' : 'text-(--t3) hover:text-(--t2)'"
+                :aria-label="t('player.sleepTimer')"
+                :aria-expanded="showSleepMenu"
+                data-testid="sleep-button"
+                @click="showSleepMenu = !showSleepMenu"
+              >
+                <IconMoon :size="18" />
+                <span class="text-[10px] font-semibold">{{ sleepLabel }}</span>
+              </button>
+              <div
+                v-if="showSleepMenu"
+                class="absolute bottom-12 left-1/2 z-10 -translate-x-1/2 rounded-xl border border-(--border) p-1"
+                style="background: var(--card-solid)"
+              >
+                <button
+                  v-for="opt in sleepOptions"
+                  :key="String(opt.value)"
+                  class="block min-h-11 w-full cursor-pointer rounded-lg border-0 bg-transparent px-4 text-left text-[13px] whitespace-nowrap transition-colors"
+                  :class="isSleepChosen(opt.value) ? 'text-(--accent)' : 'text-(--t2) hover:bg-white/5'"
+                  @click="selectSleep(opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Bookmark -->
+            <button
+              class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 text-(--t3) transition-colors hover:text-(--t2)"
+              :aria-label="t('player.addBookmark')"
+              data-testid="add-bookmark"
+              @click="addBookmark"
+            >
+              <IconBookmark :size="18" :class="{ 'icon-pop': bookmarkPop }" />
+              <span class="text-[10px] font-semibold">{{ t('player.bookmarkLabel') }}</span>
+            </button>
+
             <!-- Car mode -->
             <button
-              class="flex flex-col items-center gap-0.5 border-0 bg-transparent px-3 py-1 text-(--t3) transition-colors hover:text-(--t2)"
+              class="flex min-w-16 flex-col items-center gap-0.5 border-0 bg-transparent px-2 py-1 text-(--t3) transition-colors hover:text-(--t2)"
               :aria-label="t('player.carMode')"
               @click="openCarMode"
             >
@@ -1023,6 +1033,34 @@ function closeOverlays() {
           </div>
         </div>
       </div>
+
+      <BottomSheet :open="showBookmarks" :label="t('player.bookmarksTab')" @close="showBookmarks = false">
+        <div class="flex items-center justify-between px-3 pb-2">
+          <h2 class="m-0 text-[16px] font-bold text-(--t1)">{{ t('player.bookmarksTab') }}</h2>
+          <button
+            class="btn btn-ghost min-h-11 tabular-nums"
+            :aria-label="t('player.addBookmark')"
+            @click="addBookmark"
+          >
+            <IconPlus :size="16" />
+            {{ formatTime(currentTime) }}
+          </button>
+        </div>
+        <p v-if="!bookmarks.length" class="px-3 py-8 text-center text-[13px] text-(--t3)">
+          {{ t('player.noBookmarks') }}
+        </p>
+        <BookmarkList
+          v-else
+          class="max-h-[60vh] overflow-y-auto"
+          :bookmarks="bookmarks"
+          :track-name="trackNameAt"
+          :format-time="formatTime"
+          @open="seekToBookmark"
+          @note="editBookmark"
+          @share="shareBookmark"
+          @remove="deleteBookmark"
+        />
+      </BottomSheet>
 
       <!-- Close overlays on background click -->
       <div

@@ -1406,6 +1406,19 @@ function openFullscreen() {
   isFullscreen.value = true
 }
 
+/** The listener corrected the title/author of a book: the player and its notification follow */
+function renameBook(id: string, title: string, author: string) {
+  const book = currentBook.value
+  if (book?.id !== id) return
+  currentBook.value = { ...book, title, author }
+  updateMediaSession()
+  try {
+    localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id, title, author }))
+  } catch {
+    /* Full storage must not interrupt playback. */
+  }
+}
+
 function closeFullscreen() {
   isFullscreen.value = false
 }
@@ -1573,6 +1586,7 @@ export function usePlayer() {
     setSleepTimer,
     openFullscreen,
     closeFullscreen,
+    renameBook,
     closePlayer,
     retryAudio,
     skipErrorTrack,

@@ -5,7 +5,7 @@ import os
 # ── Upload limits ─────────────────────────────────────────────────────
 MAX_UPLOAD_SIZE = 500 * 1024 * 1024  # 500 MB (matches nginx client_max_body_size)
 MAX_COVER_SIZE = 50 * 1024 * 1024  # 50 MB
-FREE_BOOK_LIMIT = int(os.environ.get("FREE_BOOK_LIMIT", "10"))
+FREE_BOOK_LIMIT = int(os.environ.get("FREE_BOOK_LIMIT", "5"))
 
 # ── Cryptography ──────────────────────────────────────────────────────
 PBKDF2_ITERATIONS = 100_000
