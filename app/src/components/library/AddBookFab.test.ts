@@ -1,0 +1,54 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { ref } from 'vue'
+import i18n from '../../i18n'
+import AddBookFab from './AddBookFab.vue'
+
+const env = vi.hoisted(() => ({ native: true, server: false }))
+const push = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => env.native } }))
+vi.mock('../../composables/usePlayer', () => ({ usePlayer: () => ({ isPlayerVisible: ref(false) }) }))
+vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ serverReachable: ref(env.server) }) }))
+vi.mock('../../composables/useNarration', () => ({
+  useNarration: () => ({ status: ref({ state: 'idle' }), pickedFile: ref(null) }),
+}))
+vi.mock('../../composables/useCloud', () => ({ useCloud: () => ({ available: ref(false), init: vi.fn() }) }))
+
+async function menu() {
+  const w = mount(AddBookFab, { global: { plugins: [i18n], stubs: { teleport: true } } })
+  await w.get('button[aria-label="Добавить книгу"]').trigger('click')
+  const items = () => w.findAll('[role="menuitem"]')
+  return {
+    texts: items().map((i) => i.text().replace(/^\S+?(?=[А-ЯA-Z\s])\s*/u, '')),
+    choose: (text: string) =>
+      items()
+        .find((i) => i.text().includes(text))!
+        .trigger('click'),
+  }
+}
+
+beforeEach(() => {
+  i18n.global.locale.value = 'ru'
+  Object.assign(env, { native: true, server: false })
+})
+afterEach(() => push.mockClear())
+
+it('APK without the server: files of the device can be added, nothing explains itself', async () => {
+  const { texts, choose } = await menu()
+  expect(texts).toEqual([
+    'Найти книги на устройстве',
+    'Выбрать файлы',
+    'Озвучить книгуEPUB, FB2, TXT, DOCX или Markdown',
+  ])
+  await choose('Выбрать файлы')
+  expect(push).toHaveBeenCalledWith('/upload?tab=local')
+})
+
+it('the entry that names ZIP leads to the tab that takes it', async () => {
+  Object.assign(env, { native: false, server: true })
+  const { texts, choose } = await menu()
+  expect(texts[0]).toContain('ZIP')
+  await choose('ZIP')
+  expect(push).toHaveBeenCalledWith('/upload?tab=upload')
+})
