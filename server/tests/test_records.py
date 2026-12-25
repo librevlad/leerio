@@ -64,10 +64,19 @@ def test_rating(client):
     client.put("/api/user/rating/1", json={"rating": 4})
     client.put("/api/user/rating/1", json={"rating": 5})
     db.add_user_history(TEST_USER["user_id"], "done", 2, "Книга 2", rating=3)
-    assert client.get("/api/user/ratings/all").json() == {"1": 5, "2": 3}
+    ratings = client.get("/api/user/ratings/all").json()
+    assert {book: r["rating"] for book, r in ratings.items()} == {"1": 5, "2": 3}
+    assert ratings["1"]["updated"]
     client.put("/api/user/rating/1", json={"rating": 0})
     client.put("/api/user/rating/2", json={"rating": 0})
     assert client.get("/api/user/ratings/all").json() == {}
+
+
+def test_status_said_twice_is_one_entry_of_the_history(client):
+    for status in ("reading", "reading", "done", "done"):
+        client.put("/api/user/book-status/1", json={"status": status})
+    assert [e["action"] for e in client.get("/api/history").json()].count("listen") == 1
+    assert [e["action"] for e in client.get("/api/history").json()].count("done") == 1
 
 
 def test_history(client):
@@ -86,7 +95,7 @@ def test_history(client):
     client.delete("/api/history")
     assert client.get("/api/history").json() == []
     # The book keeps its stars
-    assert client.get("/api/user/ratings/all").json() == {"1": 4}
+    assert client.get("/api/user/ratings/all").json()["1"]["rating"] == 4
 
 
 @pytest.fixture()
@@ -116,10 +125,13 @@ def test_database_of_an_earlier_version(client):
     conn = db._get_conn()
     conn.execute("ALTER TABLE user_quotes DROP COLUMN book_id")
     conn.execute("ALTER TABLE user_history DROP COLUMN hidden")
+    conn.execute("ALTER TABLE user_collections DROP COLUMN updated")
     conn.commit()
     db.init_db()
     assert client.post("/api/quotes", json={"text": "Рядок", "book": "Книга"}).status_code == 200
     assert client.get("/api/history").status_code == 200
+    assert client.post("/api/collections", json={"name": "Дорога"}).status_code == 200
+    assert client.get("/api/collections").json()[0]["updated"]
 
 
 def test_reset_password_signs_in(anon_client):
@@ -159,3 +171,14 @@ def test_a_window_without_an_account_is_a_guest_whatever_the_cookie(anon_client)
 def test_book_deleted_meanwhile(client, method, path, body):
     """The device drops what gets 404; anything else it would send forever."""
     assert getattr(client, method)(path, json=body).status_code == 404
+
+
+def test_only_covers_for_everyone_may_be_kept_by_the_browser(client):
+    db._get_conn().execute("UPDATE books SET owner_user_id = ? WHERE id = 2", (TEST_USER["user_id"],))
+    db._get_conn().commit()
+    from server.auth import get_optional_user
+
+    client.app.dependency_overrides[get_optional_user] = lambda: TEST_USER
+    kept, personal = (client.get(f"/api/books/{i}/cover").headers for i in (1, 2))
+    assert kept["X-Leerio-Shared"] == "1"
+    assert "X-Leerio-Shared" not in personal and personal["Cache-Control"] == "private, no-store"

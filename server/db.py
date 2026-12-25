@@ -415,6 +415,7 @@ def _migrate_columns(conn: sqlite3.Connection):
     for table, column, kind in (
         ("user_quotes", "book_id", "INTEGER"),
         ("user_history", "hidden", "INTEGER DEFAULT 0"),
+        ("user_collections", "updated", "TEXT"),
     ):
         if column not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -1589,7 +1590,7 @@ def create_user_collection(user_id: str, name: str, book_ids: list[int] | None =
     """Create a collection and return its id."""
     conn = _get_conn()
     cur = conn.execute(
-        "INSERT INTO user_collections (user_id, name, description) VALUES (?, ?, ?)",
+        "INSERT INTO user_collections (user_id, name, description, updated) VALUES (?, ?, ?, datetime('now'))",
         (user_id, name, description),
     )
     coll_id = cur.lastrowid
@@ -1610,7 +1611,7 @@ def _put_collection_books(conn: sqlite3.Connection, collection_id: int, book_ids
 def update_user_collection(user_id: str, collection_id: int, name: str, book_ids: list[int], description: str) -> bool:
     conn = _get_conn()
     cur = conn.execute(
-        "UPDATE user_collections SET name = ?, description = ? WHERE id = ? AND user_id = ?",
+        "UPDATE user_collections SET name = ?, description = ?, updated = datetime('now') WHERE id = ? AND user_id = ?",
         (name, description, collection_id, user_id),
     )
     if not cur.rowcount:
@@ -1673,14 +1674,14 @@ def get_user_rating(user_id: str, book_id: int) -> int:
     return row["rating"] if row else 0
 
 
-def get_all_user_ratings_map(user_id: str) -> dict[int, int]:
-    """Return {book_id: rating}: as in get_user_rating, the latest one counts."""
+def get_all_user_ratings_map(user_id: str) -> dict[int, dict]:
+    """Return {book_id: {rating, updated}}: as in get_user_rating, the latest one counts."""
     rows = _get_conn().execute(
-        "SELECT book_id, rating FROM user_history WHERE user_id = ? AND book_id IS NOT NULL"
+        "SELECT book_id, rating, ts FROM user_history WHERE user_id = ? AND book_id IS NOT NULL"
         " AND action IN ('rated', 'done') AND rating > 0 ORDER BY ts",
         (user_id,),
     )
-    return {r["book_id"]: r["rating"] for r in rows}
+    return {r["book_id"]: {"rating": r["rating"], "updated": r["ts"]} for r in rows}
 
 
 def set_user_rating(user_id: str, book_id: int, rating: int) -> None:

@@ -4,6 +4,9 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+/** Said by the server of covers and sound that are the same for everyone */
+const SHARED = { statuses: [200], headers: { 'X-Leerio-Shared': '1' } }
+
 export default defineConfig({
   plugins: [
     vue(),
@@ -12,6 +15,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: false, // registered in main.ts — web only, never inside the APK
       workbox: {
+        // A new build takes over at once: the page moves to it by itself (utils/appUpdate)
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
           // Answers about a person are not kept here: the worker does not know whose they are
@@ -19,6 +25,7 @@ export default defineConfig({
             urlPattern: /\/api\/books\/\d+\/cover/,
             handler: 'CacheFirst',
             options: {
+              cacheableResponse: SHARED,
               cacheName: 'cover-cache',
               expiration: { maxEntries: 300, maxAgeSeconds: 604800 },
             },
@@ -30,7 +37,7 @@ export default defineConfig({
               cacheName: 'audio-cache',
               expiration: { maxEntries: 50, maxAgeSeconds: 604800 },
               networkTimeoutSeconds: 5,
-              cacheableResponse: { statuses: [0, 200] },
+              cacheableResponse: SHARED,
             },
           },
         ],

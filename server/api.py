@@ -1361,6 +1361,15 @@ def _cover_placeholder(title: str = "", category: str = "") -> Response:
     )
 
 
+def _for_everyone(book: dict, response: Response) -> Response:
+    """The app's service worker keeps only what is marked here: it does not know whose a personal book is."""
+    if book["owner_user_id"] is None:
+        response.headers["X-Leerio-Shared"] = "1"
+    else:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @app.get("/api/books/{book_id}/cover")
 def get_book_cover(book_id: str, user: dict | None = Depends(get_optional_user)):
     uid = user["user_id"] if user else None
@@ -1389,11 +1398,12 @@ def get_book_cover(book_id: str, user: dict | None = Depends(get_optional_user))
     for ext in ("jpg", "jpeg", "png", "webp"):
         cover = book_path / f"cover.{ext}"
         if cover.exists():
-            return FileResponse(
+            image = FileResponse(
                 str(cover),
                 media_type=f"image/{ext}",
                 headers={"Cache-Control": "public, max-age=604800"},
             )
+            return _for_everyone(b, image)
 
     # Fallback to S3 — redirect to presigned URL
     s3_prefix = b.get("s3_prefix", "")
@@ -1405,7 +1415,7 @@ def get_book_cover(book_id: str, user: dict | None = Depends(get_optional_user))
                 if url:
                     return RedirectResponse(url)
 
-    return _cover_placeholder(b.get("title", ""), b.get("category", ""))
+    return _for_everyone(b, _cover_placeholder(b.get("title", ""), b.get("category", "")))
 
 
 def _s3_stream(body, chunk_size=64 * 1024):
@@ -1428,7 +1438,8 @@ def stream_audio(book_id: str, track_index: int, request: Request, user: dict | 
     # Catalog books — try S3, fallback to filesystem
     bid = _parse_book_id(book_id)
     uid = user["user_id"] if user else None
-    if not db.get_book_by_id(bid, viewer_user_id=uid):
+    b = db.get_book_by_id(bid, viewer_user_id=uid)
+    if not b:
         raise HTTPException(404, "Book not found")
     db_tracks = db.get_book_tracks(bid)
     if track_index < 0 or track_index >= len(db_tracks):
@@ -1451,17 +1462,15 @@ def stream_audio(book_id: str, track_index: int, request: Request, user: dict | 
             if s3_resp["content_length"]:
                 headers["Content-Length"] = str(s3_resp["content_length"])
             status = 206 if range_header and s3_resp["status"] == 206 else 200
-            return StreamingResponse(
+            stream = StreamingResponse(
                 _s3_stream(s3_resp["body"]),
                 status_code=status,
                 headers=headers,
             )
+            return _for_everyone(b, stream)
 
     # Fallback to filesystem
-    b = db.get_book_by_id(bid, viewer_user_id=uid if user else None)
-    if not b:
-        raise HTTPException(404, "Book not found")
-    return _stream_from_filesystem(_book_path(b), track_index, request)
+    return _for_everyone(b, _stream_from_filesystem(_book_path(b), track_index, request))
 
 
 def _playback_book_id(book_id: str, user: dict) -> int | str:
@@ -1762,6 +1771,9 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
 
     uid = user["user_id"]
     bid = _known_book_id(book_id, user)
+    known = db.get_user_book_status(uid, bid)
+    if known and known["status"] == req.status:
+        return {"ok": True}
     db.set_user_book_status(uid, bid, req.status)
 
     # Log to user's history
@@ -2017,7 +2029,7 @@ def get_user_book_cover(slug: str, user: dict = Depends(get_current_user)):
     return FileResponse(
         str(cover),
         media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=604800"},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
