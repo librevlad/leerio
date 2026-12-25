@@ -245,7 +245,7 @@ const reload = () => Promise.all([loadUserBooks(), loadCatalog(), loadSeen().cat
 onReconnect(() => void reload())
 /** What the server has of this listener did not come: the books of the device are not all there is */
 const serverError = computed(() => (isLoggedIn.value && (userBooksError.value ?? catalogError.value)) || null)
-const serverErrorText = computed(() => (saidByBar() ? undefined : errorText(serverError.value)))
+const serverErrorText = computed(() => (!serverError.value || saidByBar() ? undefined : errorText(serverError.value)))
 
 onMounted(async () => {
   await Promise.all([reload(), loadTTSJobs()])
@@ -391,7 +391,7 @@ async function uploadToCloud(item: UnifiedItem) {
       @update:model-value="chosenTag = $event === activeTag ? '' : $event"
     />
 
-    <div v-if="serverError && items.length" class="card mb-5 flex items-center gap-3 py-1.5 pr-2 pl-4">
+    <div v-if="serverErrorText && items.length" class="card mb-5 flex items-center gap-3 py-1.5 pr-2 pl-4">
       <p class="min-w-0 flex-1 text-[13px] text-(--t2)">{{ serverErrorText }}</p>
       <button class="btn btn-ghost min-h-11 shrink-0" @click="reload">{{ t('common.retry') }}</button>
     </div>
