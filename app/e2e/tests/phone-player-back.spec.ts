@@ -53,6 +53,7 @@ test('car mode: chapters, one bookmark for two presses, and Back to the book', a
   const player = await openPlayer(page)
   await player.getByTestId('car-mode').click()
   await expect(page).toHaveURL(/\/car/)
+  await expect(player).toBeHidden()
   await page.getByRole('button', { name: 'Следующий трек' }).click()
   await expect(page.getByText('02 Дитинство')).toBeVisible()
 
