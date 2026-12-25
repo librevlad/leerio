@@ -13,7 +13,7 @@ vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true },
   registerPlugin: () => play,
 }))
-vi.mock('../../api', () => ({ api: { getPaymentPlan: vi.fn() } }))
+vi.mock('../../api', () => ({ apiUrl: (path: string) => path, api: { getPaymentPlan: vi.fn() } }))
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: { value: null } }) }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() }
 vi.mock('../../composables/useToast', () => ({ useToast: () => toast }))

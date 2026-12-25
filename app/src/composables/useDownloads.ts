@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { audioUrl } from '../api'
 import type { Book, Track } from '../types'
+import { useLocalData } from './useLocalData'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -18,17 +19,14 @@ interface BookMeta {
   author: string
   category: string
   tracks: DownloadedTrack[]
+  /** How many tracks the book has. Missing in records of earlier versions, which kept only whole books */
+  totalTracks?: number
   totalSize: number
   downloadedAt: string
 }
 
 interface DownloadsMeta {
   books: Record<string, BookMeta>
-}
-
-/** Minimal interface for cancelling an in-progress download */
-interface Cancellable {
-  abort: () => void
 }
 
 interface DownloadProgress {
@@ -48,7 +46,7 @@ const BOOKS_DIR = 'leerio/books'
 const isNative = ref(Capacitor.isNativePlatform())
 const meta = ref<DownloadsMeta>({ books: {} })
 const downloading = ref<Record<string, DownloadProgress>>({})
-const abortControllers = new Map<string, Cancellable>()
+const jobs = new Map<string, { cancelled: boolean }>()
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -88,129 +86,102 @@ async function init(): Promise<void> {
   if (!isNative.value) return
 
   await loadMeta()
-
-  // Reset any stale "downloading" states from interrupted downloads
-  // (downloading map is ephemeral, so nothing to clean there)
 }
 
 // ── Download book ──────────────────────────────────────────────────────────
 
-async function downloadBook(book: Book, trackList: Track[]): Promise<void> {
-  if (!isNative.value) return
-  if (downloading.value[book.id]) return // already in progress
+/**
+ * Download the tracks that are not on the phone yet. What is finished is recorded track by track, so a
+ * lost connection, a cancel or a killed app leaves a part that plays offline and can be continued.
+ * Resolves to false when the download broke off by itself.
+ */
+async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
+  if (!isNative.value || jobs.has(book.id)) return true
+  const job = { cancelled: false }
+  jobs.set(book.id, job)
 
-  let cancelled = false
-  abortControllers.set(book.id, {
-    abort: () => {
-      cancelled = true
-    },
-  })
-
-  const totalBytes = trackList.reduce((s, t) => s + (t.size_bytes || 0), 0)
-  downloading.value[book.id] = {
-    currentTrack: 0,
-    totalTracks: trackList.length,
-    bytesDownloaded: 0,
-    bytesTotal: totalBytes,
+  const known = new Set(trackList.map((track) => track.index))
+  const done = (meta.value.books[book.id]?.tracks ?? []).filter((track) => known.has(track.index))
+  const bytesTotal = trackList.reduce((sum, track) => sum + (track.size_bytes || 0), 0)
+  const showProgress = () => {
+    downloading.value[book.id] = {
+      currentTrack: done.length,
+      totalTracks: trackList.length,
+      bytesDownloaded: done.reduce((sum, track) => sum + track.size, 0),
+      bytesTotal,
+    }
   }
-
-  const downloadedTracks: DownloadedTrack[] = []
-  let bytesDownloaded = 0
+  showProgress()
 
   try {
-    // Ensure book directory exists
-    try {
-      await Filesystem.mkdir({
-        path: `${BOOKS_DIR}/${book.id}`,
-        directory: Directory.Data,
-        recursive: true,
-      })
-    } catch {
-      // directory may already exist
-    }
+    // The track list lets an unfinished book open without a network
+    await useLocalData()
+      .setTrackMeta(book.id, trackList)
+      .catch(() => {})
+    await Filesystem.mkdir({
+      path: `${BOOKS_DIR}/${book.id}`,
+      directory: Directory.Data,
+      recursive: true,
+    }).catch(() => {
+      /* already there */
+    })
 
-    for (let i = 0; i < trackList.length; i++) {
-      if (cancelled) break
+    const have = new Set(done.map((track) => track.index))
+    for (const track of trackList) {
+      if (have.has(track.index)) continue
+      if (job.cancelled) break
 
-      const track = trackList[i]!
-      downloading.value[book.id] = {
-        currentTrack: i,
-        totalTracks: trackList.length,
-        bytesDownloaded,
-        bytesTotal: totalBytes,
-      }
-
-      const url = audioUrl(book.id, track.index)
-
-      // Download directly to disk — no JS memory pressure
+      // Straight to disk: the audio never passes through the WebView's memory
       await Filesystem.downloadFile({
-        url,
+        url: audioUrl(book.id, track.index),
         path: `${BOOKS_DIR}/${book.id}/${trackFileName(track.index)}`,
         directory: Directory.Data,
       })
+      if (jobs.get(book.id) !== job) return true // deleted meanwhile
 
-      if (cancelled) break
-
-      const trackSize = track.size_bytes || 0
-      bytesDownloaded += trackSize
-      downloadedTracks.push({
-        index: track.index,
-        filename: track.filename,
-        size: trackSize,
-      })
-    }
-
-    if (!cancelled) {
-      // Save meta
+      done.push({ index: track.index, filename: track.filename, size: track.size_bytes || 0 })
+      done.sort((a, b) => a.index - b.index)
       meta.value.books[book.id] = {
         bookId: book.id,
         title: book.title,
         author: book.author,
         category: book.category,
-        tracks: downloadedTracks,
-        totalSize: bytesDownloaded,
+        tracks: [...done],
+        totalTracks: trackList.length,
+        totalSize: done.reduce((sum, saved) => sum + saved.size, 0),
         downloadedAt: new Date().toISOString(),
       }
       await saveMeta()
-    } else {
-      // Cancelled — clean up partial download
-      try {
-        await Filesystem.rmdir({
-          path: `${BOOKS_DIR}/${book.id}`,
-          directory: Directory.Data,
-          recursive: true,
-        })
-      } catch {
-        /* ignore */
-      }
+      showProgress()
     }
-  } catch {
-    // Download error — clean up partial files
-    try {
-      await Filesystem.rmdir({
-        path: `${BOOKS_DIR}/${book.id}`,
-        directory: Directory.Data,
-        recursive: true,
-      })
-    } catch {
-      /* ignore */
-    }
+    return true
+  } catch (e) {
+    console.warn('[downloads] broke off:', e)
+    return job.cancelled
   } finally {
-    delete downloading.value[book.id]
-    abortControllers.delete(book.id)
+    if (jobs.get(book.id) === job) {
+      jobs.delete(book.id)
+      delete downloading.value[book.id]
+    }
   }
 }
 
-// ── Cancel download ────────────────────────────────────────────────────────
-
 function cancelDownload(bookId: string): void {
-  const handle = abortControllers.get(bookId)
-  if (handle) handle.abort()
+  const job = jobs.get(bookId)
+  if (job) job.cancelled = true
+}
+
+/** Forget a download that is still running: whatever it brings later is not recorded */
+function abandonDownload(bookId: string): void {
+  cancelDownload(bookId)
+  jobs.delete(bookId)
+  delete downloading.value[bookId]
 }
 
 // ── Delete book ────────────────────────────────────────────────────────────
 
 async function deleteBook(bookId: string): Promise<void> {
+  abandonDownload(bookId)
   try {
     await Filesystem.rmdir({
       path: `${BOOKS_DIR}/${bookId}`,
@@ -226,6 +197,7 @@ async function deleteBook(bookId: string): Promise<void> {
 
 async function deleteAllBooks(): Promise<void> {
   for (const bookId of Object.keys(meta.value.books)) {
+    abandonDownload(bookId)
     try {
       await Filesystem.rmdir({
         path: `${BOOKS_DIR}/${bookId}`,
@@ -259,8 +231,15 @@ async function getLocalAudioUrl(bookId: string, trackIndex: number): Promise<str
 
 // ── Query helpers ──────────────────────────────────────────────────────────
 
+function downloadedPart(bookId: string): { tracks: number; total: number } | null {
+  const book = meta.value.books[bookId]
+  return book ? { tracks: book.tracks.length, total: book.totalTracks ?? book.tracks.length } : null
+}
+
+/** The whole book is on the phone */
 function isBookDownloaded(bookId: string): boolean {
-  return !!meta.value.books[bookId]
+  const part = downloadedPart(bookId)
+  return !!part && part.tracks >= part.total
 }
 
 function isBookDownloading(bookId: string): boolean {
@@ -298,6 +277,7 @@ export function useDownloads() {
     deleteAllBooks,
     getLocalAudioUrl,
 
+    downloadedPart,
     isBookDownloaded,
     isBookDownloading,
     bookDownloadProgress,

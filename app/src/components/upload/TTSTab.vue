@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api'
 import { useToast } from '@/composables/useToast'
+import { errorText } from '@/utils/errorText'
 import { useUserBooks } from '@/composables/useUserBooks'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import { IconUpload, IconMicrophone, IconX, IconCheck } from '@/components/shared/icons'
@@ -27,6 +28,11 @@ const conversionStarted = ref(false)
 const currentJobId = ref('')
 const jobProgress = ref(0)
 const jobStatus = ref('')
+
+/** Something is entered and the conversion has not started */
+const dirty = defineModel<boolean>('dirty', { default: false })
+const entered = computed(() => !!(ttsTitle.value || ttsAuthor.value || ttsFile.value))
+watch([entered, conversionStarted], () => (dirty.value = entered.value && !conversionStarted.value), { flush: 'sync' })
 
 const rateOptions = [
   { label: '0.75x', value: '-25%' },
@@ -103,12 +109,12 @@ async function handleTTSConvert() {
         toast.success(t('upload.successTts'))
         converting.value = false
       } else if (j.status === 'error') {
-        toast.error(t('common.errorPrefix', { msg: j.error || t('common.unknownError') }))
+        toast.error(t('errors.narration'))
         converting.value = false
       }
     })
   } catch (e: unknown) {
-    toast.error(t('common.errorPrefix', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    toast.error(errorText(e))
     converting.value = false
   }
 }

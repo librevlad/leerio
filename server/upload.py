@@ -9,9 +9,11 @@ import logging
 import re
 import zipfile
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, StringConstraints
 
 from . import db
 from .auth import get_current_user
@@ -33,6 +35,13 @@ def _sanitize_filename(name: str) -> str:
     name = Path(name).name  # strip directory components
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)  # replace unsafe chars
     return name or "track.mp3"
+
+
+class BookEditRequest(BaseModel):
+    """Title and author as the listener wants to see them."""
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    author: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
 
 
 router = APIRouter(prefix="/api/user/books", tags=["user-books"])
@@ -157,9 +166,11 @@ async def _save_book(
 
     book_dir = ud.user_book_create(slug, title, author, reader, source=source)
 
+    # Tracks are played in the order of their names
+    digits = max(2, len(str(len(audio_files))))
     for i, (name, content) in enumerate(audio_files, 1):
         safe_name = _sanitize_filename(name)
-        filename = f"{i:02d}. {safe_name}"
+        filename = f"{i:0{digits}d}. {safe_name}"
         (book_dir / filename).write_bytes(content)
         logger.info("Saved track: %s (%d bytes)", filename, len(content))
 
@@ -250,6 +261,13 @@ def get_user_book(slug: str, user: dict = Depends(get_current_user)):
         "size_mb": round(folder_size_mb(book_dir), 1),
         "duration_hours": dur,
     }
+
+
+@router.put("/{slug}")
+def update_user_book(slug: str, req: BookEditRequest, user: dict = Depends(get_current_user)):
+    if not _user_data(user).user_book_update(slug, req.title, req.author):
+        raise HTTPException(404, "Book not found")
+    return {"ok": True}
 
 
 @router.delete("/{slug}")

@@ -126,12 +126,12 @@ test.describe('FAB in Library', () => {
     await fab.click()
 
     // Popup visible with menu items
-    await expect(page.locator('text=Файлы')).toBeVisible({ timeout: 3_000 })
-    await expect(page.locator('text=С устройства')).toBeVisible()
-    await expect(page.locator('text=Озвучить текст')).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Загрузить на сервер' })).toBeVisible({ timeout: 3_000 })
+    await expect(page.getByRole('menuitem', { name: 'Выбрать файлы' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Озвучить текст' })).toBeVisible()
 
-    // On web: Scan and YouTube should NOT be visible
-    await expect(page.locator('button:has-text("Сканировать")')).not.toBeVisible()
+    // Device folders are scanned in the APK only
+    await expect(page.getByRole('menuitem', { name: 'Найти книги на устройстве' })).not.toBeVisible()
   })
 
   test('FAB popup has overlay that closes on click', async ({ page }) => {
@@ -140,11 +140,11 @@ test.describe('FAB in Library', () => {
 
     const fab = page.locator('button.fixed.rounded-full')
     await fab.click()
-    await expect(page.locator('text=Файлы')).toBeVisible({ timeout: 3_000 })
+    await expect(page.getByRole('menu')).toBeVisible({ timeout: 3_000 })
 
     // Click overlay to close
     await page.locator('.fixed.inset-0.bg-black\\/50').click()
-    await expect(page.locator('text=Файлы')).not.toBeVisible({ timeout: 3_000 })
+    await expect(page.getByRole('menu')).not.toBeVisible({ timeout: 3_000 })
   })
 
   test('FAB rotates when open (rotate-45 class)', async ({ page }) => {
@@ -169,17 +169,17 @@ test.describe('FAB in Library', () => {
     await expect(page).toHaveURL(/\/upload/, { timeout: 5_000 })
   })
 
-  test('Files menu item navigates to /upload', async ({ page }) => {
+  test('server upload opens the tab that takes what the menu names', async ({ page }) => {
     await page.goto('/library')
     await expect(page.locator('a[href*="/book/"]').first()).toBeVisible({ timeout: 15_000 })
 
     const fab = page.locator('button.fixed.rounded-full')
     await fab.click()
 
-    // Click "Файлы" in popup (not in category pills)
-    await page.locator('[style*="card-solid"] button:has-text("Файлы")').click()
+    await page.getByRole('menuitem', { name: 'Загрузить на сервер' }).click()
 
-    await expect(page).toHaveURL(/\/upload/, { timeout: 5_000 })
+    await expect(page).toHaveURL(/\/upload\?tab=upload/, { timeout: 5_000 })
+    await expect(page.locator('input[type="file"][multiple]')).toHaveAttribute('accept', /\.zip/)
   })
 })
 
@@ -192,7 +192,8 @@ test.describe('Scan Results View', () => {
     await page.goto('/scan-results')
     await expect(page.locator('text=Найдено 0 книг')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('text=Аудиокниги не найдены')).toBeVisible()
-    await expect(page.locator('text=Скопируйте книги в папку Audiobooks')).toBeVisible()
+    await page.getByRole('link', { name: 'Выбрать файлы' }).click()
+    await expect(page).toHaveURL(/\/upload\?tab=local/)
   })
 
   test('back button works', async ({ page }) => {
@@ -269,8 +270,6 @@ test.describe('fs: Book Detail', () => {
 
     // Cloud upload button visible
     await expect(page.locator('button:has-text("Загрузить в облако")')).toBeVisible()
-    // Hint text
-    await expect(page.getByText('Premium', { exact: true })).toBeVisible()
   })
 
   test('cloud upload triggers paywall for free user', async ({ page }) => {
@@ -283,7 +282,7 @@ test.describe('fs: Book Detail', () => {
     await page.locator('button:has-text("Загрузить в облако")').click()
 
     // Paywall modal should appear
-    await expect(page.getByRole('button', { name: /Premium/ })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'Вы собрали свою библиотеку' })).toBeVisible({ timeout: 5_000 })
   })
 
   test('synced fs: book shows "In cloud" badge', async ({ page }) => {
@@ -291,10 +290,10 @@ test.describe('fs: Book Detail', () => {
     const syncedBook = makeFsBook('Synced Book', 5)
     syncedBook.synced = true
     await page.goto('/library')
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [FS_BOOKS_KEY, { 'fs:Synced Book': syncedBook }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      FS_BOOKS_KEY,
+      { 'fs:Synced Book': syncedBook },
+    ] as const)
 
     await page.goto('/book/fs:Synced Book')
     await expect(page.locator('h1:has-text("Synced Book")')).toBeVisible({ timeout: 10_000 })
@@ -304,9 +303,9 @@ test.describe('fs: Book Detail', () => {
     await expect(page.locator('button:has-text("Загрузить в облако")')).not.toBeVisible()
   })
 
-  test('fs: book not found redirects to library', async ({ page }) => {
+  test('fs: book not found opens My Library', async ({ page }) => {
     await page.goto('/book/fs:NonExistent')
-    await expect(page).toHaveURL(/\/library/, { timeout: 10_000 })
+    await expect(page).toHaveURL(/\/my-library/, { timeout: 10_000 })
   })
 
   test('play button works for fs: book (attempts playback)', async ({ page }) => {

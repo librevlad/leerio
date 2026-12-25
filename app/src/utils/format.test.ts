@@ -111,6 +111,12 @@ describe('trackDisplayName', () => {
     expect(trackDisplayName('05.mp3', 4, tChapter)).toBe('Глава 5')
   })
 
+  it('names the file that plays, not its place in the list', () => {
+    expect(trackDisplayName('03.mp3', 0, tChapter)).toBe('Глава 3')
+    expect(trackDisplayName('20240115.mp3', 0, tChapter)).toBe('20240115')
+    expect(trackDisplayName('', 2, tChapter)).toBe('Глава 3')
+  })
+
   it('preserves non-numeric filenames', () => {
     expect(trackDisplayName('My Chapter.mp3', 0, tChapter)).toBe('My Chapter')
   })

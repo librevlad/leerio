@@ -29,7 +29,8 @@ const mockLocal = {
   setSettings: vi.fn().mockResolvedValue(undefined),
   getQuotes: vi.fn().mockResolvedValue([]),
   addQuote: vi.fn().mockResolvedValue(undefined),
-  importBookmarks: vi.fn().mockResolvedValue(undefined),
+  getAllBookmarks: vi.fn().mockResolvedValue({}),
+  mergeBookmarks: vi.fn().mockResolvedValue(undefined),
   getCollections: vi.fn().mockResolvedValue([]),
   saveCollection: vi.fn().mockResolvedValue(undefined),
   importNotes: vi.fn().mockResolvedValue(undefined),
@@ -59,6 +60,7 @@ const mockApi = {
 }
 
 vi.mock('../api', () => ({
+  apiUrl: (path: string) => path,
   api: mockApi,
 }))
 

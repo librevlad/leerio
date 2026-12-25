@@ -16,11 +16,16 @@ import { useCategories } from './composables/useCategories'
 import { useSync } from './composables/useSync'
 import { useFileScanner } from './composables/useFileScanner'
 import { useLocalBooks } from './composables/useLocalBooks'
+import { isServerBook, useLocalData } from './composables/useLocalData'
+import { useToast } from './composables/useToast'
 import { useTracking } from './composables/useTelemetry'
 import { usePro } from './composables/usePro'
 import { IconX } from './components/shared/icons'
 import { STORAGE } from './constants/storage'
-import { APK_URL } from './config'
+import { ApiError } from './utils/apiError'
+import { deviceBook } from './utils/deviceBook'
+import { errorText } from './utils/errorText'
+import { breaksScreen, isActionError } from './utils/screenError'
 import { nativeEnabled } from './utils/nativePlayback'
 import type { Book } from './types'
 
@@ -48,13 +53,11 @@ const isLoginPage = computed(() => route.name === 'login')
 const isWelcomePage = computed(() => route.name === 'welcome')
 const isLandingPage = computed(() => route.name === 'landing')
 const isCarMode = computed(() => route.name === 'car')
-const isPublicPage = computed(() => !!route.meta.public)
 const isStandalonePage = computed(
   () => isLoginPage.value || isWelcomePage.value || isLandingPage.value || isCarMode.value,
 )
 // APK: device books need no server — never hold the whole UI on the auth check (offline-first)
 const holdForAuth = computed(() => authLoading.value && !downloads.isNative.value)
-const showApp = computed(() => !holdForAuth.value && !isStandalonePage.value)
 
 function onKeydown(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName
@@ -84,16 +87,12 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 const appError = ref(false)
-const appKey = ref(0)
+const toast = useToast()
 
-function retryApp() {
-  appError.value = false
-  appKey.value++
-}
-
-onErrorCaptured((err) => {
+onErrorCaptured((err, _instance, info) => {
   console.error('[App] Uncaught component error:', err)
-  appError.value = true
+  if (breaksScreen(info)) appError.value = true
+  else if (isActionError(info)) toast.error(errorText(err))
   return false
 })
 
@@ -116,6 +115,12 @@ function resumeBook(book: Book) {
   player.loadBook(book, undefined, false) // resume position but don't autoplay
   player.closeFullscreen() // show MiniPlayer, not fullscreen
 }
+
+// Memory names the books that were listened to, also when they are not in the public catalog
+const { rememberBook } = useLocalData()
+watch(player.currentBook, (book) => {
+  if (book && isServerBook(book.id)) rememberBook(book).catch(() => {})
+})
 
 function forgetLastPlayed() {
   try {
@@ -141,19 +146,7 @@ async function autoResume() {
     if (id.startsWith('fs:') || id.startsWith('lb:')) {
       const local = id.startsWith('fs:') ? getFsBook(id) : getLocalBook(id)
       if (!local) return
-      const book: Book = {
-        id: local.id,
-        title: local.title,
-        author: local.author,
-        folder: '',
-        category: '',
-        reader: '',
-        path: '',
-        progress: 0,
-        tags: [],
-        note: '',
-        mp3_count: local.tracks.length,
-      }
+      const book = deviceBook(local)
       // The folder may have been deleted in a file manager: no dead "Retry" for a book that is gone
       if (id.startsWith('fs:')) void checkFsBook(id).then((exists) => (exists ? resumeBook(book) : forgetLastPlayed()))
       else resumeBook(book)
@@ -165,7 +158,7 @@ async function autoResume() {
         .then(resumeBook)
         .catch((e: unknown) => {
           // Only a deleted book clears "last played" — being offline must not lose Continue Listening
-          if (e instanceof Error && e.message.startsWith('404')) forgetLastPlayed()
+          if (e instanceof ApiError && e.status === 404) forgetLastPlayed()
         })
     })
   } catch {
@@ -238,32 +231,31 @@ onUnmounted(() => {
     style="background: var(--bg)"
   >
     <p class="text-[16px] font-semibold text-(--t1)">{{ t('common.errorOccurred') }}</p>
-    <button
-      class="rounded-lg px-4 py-2 text-[13px] font-semibold text-white"
-      style="background: var(--gradient-accent)"
-      @click="retryApp"
-    >
+    <button class="btn btn-primary min-h-11" @click="appError = false">
       {{ t('common.retry') }}
     </button>
-  </div>
-
-  <!-- Auth loading spinner (skip for public pages) -->
-  <div
-    v-if="holdForAuth && !isLoginPage && !isPublicPage"
-    class="flex min-h-dvh min-h-screen items-center justify-center"
-    style="background: var(--bg)"
-  >
-    <div class="text-center">
-      <div class="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-(--t3) border-t-(--accent)" />
-      <p class="text-[13px] text-(--t3)">{{ t('common.loading') }}</p>
-    </div>
   </div>
 
   <!-- Standalone pages: Login / Welcome / Landing / Car Mode (no sidebar/nav) -->
   <router-view v-else-if="isStandalonePage" />
 
+  <!-- Waiting for the auth check -->
+  <div
+    v-else-if="holdForAuth"
+    class="mobile-top-pad mx-auto px-4 py-5 md:px-8 md:py-8"
+    style="max-width: 1400px"
+    role="status"
+    :aria-label="t('common.loading')"
+    data-testid="app-skeleton"
+  >
+    <div class="skeleton mb-6 h-7 w-40" />
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div v-for="i in 8" :key="i" class="skeleton h-72" />
+    </div>
+  </div>
+
   <!-- App layout -->
-  <div v-else-if="showApp" :key="appKey" class="flex min-h-dvh min-h-screen">
+  <div v-else class="flex min-h-dvh min-h-screen">
     <AppSidebar v-model:collapsed="sidebarCollapsed" class="hidden md:flex" />
     <main
       class="flex-1 overflow-y-auto scroll-smooth transition-all duration-300"
@@ -311,11 +303,11 @@ onUnmounted(() => {
           <p class="text-[12px] font-semibold text-(--t1)">{{ t('book.installApp') }}</p>
         </div>
         <a
-          :href="APK_URL"
+          href="https://play.google.com/apps/testing/com.leerio.app"
           class="shrink-0 rounded-lg border-0 px-3 py-1.5 text-[12px] font-bold text-white no-underline"
           style="background: var(--gradient-accent)"
         >
-          APK
+          Google Play
         </a>
         <button
           class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-0 bg-transparent text-(--t3) hover:text-(--t1)"

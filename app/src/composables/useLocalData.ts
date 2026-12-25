@@ -9,8 +9,9 @@
  *   await local.setProgress('book-123', 42)
  *   const pct = await local.getProgress('book-123')  // 42
  */
+import { STORAGE } from '../constants/storage'
 import { createStore, get, set, setMany, del, keys, entries } from 'idb-keyval'
-import type { Bookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
+import type { Bookmark, ServerBookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
 
 // Separate IndexedDB stores for different data domains
 const statusStore = createStore('leerio-status', 'book-status')
@@ -25,6 +26,7 @@ const collectionStore = createStore('leerio-collections', 'collections')
 const settingsStore = createStore('leerio-settings', 'settings')
 const trackMetaStore = createStore('leerio-track-meta', 'track-meta')
 const booksStore = createStore('leerio-books-meta', 'books-meta')
+const CATALOG_KEY = 'all_books'
 
 const backupStores = {
   statuses: statusStore,
@@ -48,7 +50,11 @@ export async function readMemoryData() {
     entries(bookmarkStore),
     entries(quoteStore),
   ])
-  return { notes, bookmarks, quotes }
+  const kept = (bookmarks as [IDBValidKey, StoredBookmark[]][]).map(([id, list]): [IDBValidKey, unknown] => [
+    id,
+    list.map(readBookmark).filter((b) => !b.deleted),
+  ])
+  return { notes, bookmarks: kept, quotes }
 }
 
 export async function exportLocalData(): Promise<BackupData> {
@@ -74,9 +80,112 @@ export async function importLocalData(data: BackupData): Promise<void> {
   }
 }
 
+// ── Data of one account ──────────────────────────────────────────
+
+const stashStore = createStore('leerio-account-stash', 'stash')
+
+/** Places of books, whatever store they are in: kept under `localStorage` in the dump */
+const LOCAL = 'localStorage'
+
+/** Stores keyed by book. The rest hold one person's lists and settings as a whole. */
+const byBook = new Set(['statuses', 'progress', 'positions', 'bookmarks', 'notes', 'tags', 'ratings'])
+
+/** Catalog and uploaded books live on the server; fs: and lb: books live on the device */
+export function isServerBook(bookId: string): boolean {
+  return /^(\d+$|ub:)/.test(bookId)
+}
+
+const belongsToAccount = (store: string, key: string) => !byBook.has(store) || isServerBook(key)
+
+function accountLocalKeys(): string[] {
+  const last = localStorage.getItem(STORAGE.LAST_PLAYED)
+  const lastId = String((readJson(last) as { id?: string } | null)?.id ?? '')
+  return Object.keys(localStorage).filter((key) =>
+    key === STORAGE.LAST_PLAYED
+      ? isServerBook(lastId)
+      : key.startsWith(STORAGE.POSITION_PREFIX) && isServerBook(key.slice(STORAGE.POSITION_PREFIX.length)),
+  )
+}
+
+function readJson(raw: string | null | undefined): unknown {
+  try {
+    return JSON.parse(raw || 'null')
+  } catch {
+    return null
+  }
+}
+
+/** Unlike a backup file, keys keep their type: quotes are found by number */
+export type AccountData = Record<string, [IDBValidKey, unknown][]>
+
+export async function readAccountData(): Promise<AccountData> {
+  const data: AccountData = {}
+  for (const [name, store] of Object.entries(backupStores)) {
+    data[name] = (await entries(store)).filter(([key]) => belongsToAccount(name, String(key)))
+  }
+  data[LOCAL] = accountLocalKeys().map((key) => [key, localStorage.getItem(key)])
+  return data
+}
+
+export async function clearAccountData(): Promise<void> {
+  for (const [name, store] of Object.entries(backupStores)) {
+    for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await del(key, store)
+  }
+  // Answers of the server kept for offline are the leaving person's too
+  for (const key of await keys(booksStore)) await del(key, booksStore)
+  const cached = Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.CACHE_PREFIX))
+  for (const key of [...accountLocalKeys(), ...cached]) localStorage.removeItem(key)
+}
+
+const updatedAt = (value: unknown) => Date.parse((value as { updated?: string } | null)?.updated ?? '') || 0
+
+function mergeValue(store: string, mine: unknown, saved: unknown): unknown {
+  if (store === 'progress') return Math.max(Number(mine) || 0, Number(saved) || 0)
+  if (store === 'bookmarks') {
+    const list = (mine as StoredBookmark[]).map(readBookmark)
+    const known = new Set(list.map((b) => `${b.track}:${b.time}`))
+    const ids = new Set(list.map((b) => b.id))
+    for (const b of (saved as StoredBookmark[]).map(readBookmark)) {
+      if (known.has(`${b.track}:${b.time}`)) continue
+      list.push(ids.has(b.id) ? { ...b, id: Math.max(...list.map((x) => x.id)) + 1 } : b)
+    }
+    return list
+  }
+  return updatedAt(saved) > updatedAt(mine) ? saved : mine
+}
+
+/** Put saved data next to what is here. Repeating it changes nothing. */
+export async function addAccountData(data: AccountData): Promise<void> {
+  for (const [name, store] of Object.entries(backupStores)) {
+    for (const [key, saved] of data[name] ?? []) {
+      const mine = await get(key, store)
+      await set(key, mine === undefined ? saved : mergeValue(name, mine, saved), store)
+    }
+  }
+  for (const [name, saved] of data[LOCAL] ?? []) {
+    const key = String(name)
+    const mine = localStorage.getItem(key)
+    if (mine === null || updatedAt(readJson(saved as string)) > updatedAt(readJson(mine))) {
+      localStorage.setItem(key, saved as string)
+    }
+  }
+}
+
+export const readAccountStash = (account: string) => get<AccountData>(account, stashStore)
+export const writeAccountStash = (account: string, data: AccountData) => set(account, data, stashStore)
+export const deleteAccountStash = (account: string) => del(account, stashStore)
+
 export interface LocalBookStatus {
   status: string
   updated: string
+}
+
+/** Earlier versions kept the server's rows as they came: `track_index`/`position` instead of ours */
+type StoredBookmark = Bookmark | ServerBookmark
+
+function readBookmark(b: StoredBookmark): Bookmark {
+  if (!('track_index' in b)) return b
+  return { id: b.id, serverId: b.id, track: b.track_index, time: b.position, note: b.note, ts: b.created_at }
 }
 
 export function useLocalData() {
@@ -126,25 +235,97 @@ export function useLocalData() {
   }
 
   // ── Bookmarks ────────────────────────────────────────────────
+  /** Everything stored, deletions the server has not confirmed included */
+  async function storedBookmarks(bookId: string): Promise<Bookmark[]> {
+    return ((await get<StoredBookmark[]>(bookId, bookmarkStore)) ?? []).map(readBookmark)
+  }
+
   async function getBookmarks(bookId: string): Promise<Bookmark[]> {
-    return (await get<Bookmark[]>(bookId, bookmarkStore)) ?? []
+    return (await storedBookmarks(bookId)).filter((b) => !b.deleted)
+  }
+
+  async function getAllBookmarks(): Promise<Record<string, Bookmark[]>> {
+    const all = (await entries(bookmarkStore)) as [IDBValidKey, StoredBookmark[]][]
+    return Object.fromEntries(all.map(([k, list]) => [String(k), list.map(readBookmark)]))
   }
 
   async function addBookmark(bookId: string, bm: Omit<Bookmark, 'id'>): Promise<Bookmark> {
-    const list = await getBookmarks(bookId)
-    const entry: Bookmark = { ...bm, id: Math.max(Date.now(), ...list.map((b) => b.id + 1)) } as Bookmark
-    list.push(entry)
-    await set(bookId, list, bookmarkStore)
+    const list = await storedBookmarks(bookId)
+    const entry: Bookmark = { ...bm, id: Math.max(Date.now(), ...list.map((b) => b.id + 1)) }
+    await set(bookId, [...list, entry], bookmarkStore)
     return entry
   }
 
+  async function patchBookmark(bookId: string, bookmarkId: number, patch: Partial<Bookmark>): Promise<void> {
+    const list = await storedBookmarks(bookId)
+    await set(
+      bookId,
+      list.map((b) => (b.id === bookmarkId ? { ...b, ...patch } : b)),
+      bookmarkStore,
+    )
+  }
+
   async function removeBookmark(bookId: string, bookmarkId: number): Promise<void> {
-    const list = await getBookmarks(bookId)
+    const list = await storedBookmarks(bookId)
     await set(
       bookId,
       list.filter((b) => b.id !== bookmarkId),
       bookmarkStore,
     )
+  }
+
+  /** Store the synced list; what the listener changed while it was being built wins. */
+  async function mergeBookmarks(bookId: string, before: Bookmark[], synced: Bookmark[]): Promise<void> {
+    const was = new Map(before.map((b) => [b.id, JSON.stringify(b)]))
+    const now = await storedBookmarks(bookId)
+    const nowIds = new Set(now.map((b) => b.id))
+    const touched = new Map(now.filter((b) => was.get(b.id) !== JSON.stringify(b)).map((b) => [b.id, b]))
+    const result = synced
+      .filter((b) => nowIds.has(b.id) || !was.has(b.id))
+      .map((b) => {
+        const mine = touched.get(b.id)
+        return mine ? { ...mine, serverId: mine.serverId ?? b.serverId } : b
+      })
+    const resultIds = new Set(result.map((b) => b.id))
+    await set(bookId, [...result, ...[...touched.values()].filter((b) => !resultIds.has(b.id))], bookmarkStore)
+  }
+
+  // ── Order of chapters ────────────────────────────────────────
+  /**
+   * The chapters of a book were put in another order (`order[new] = old`): the saved place and the
+   * bookmarks stay with their file. Returns the way back.
+   */
+  async function moveChapters(bookId: string, order: number[]): Promise<() => Promise<void>> {
+    const placeOf = new Map(order.map((from, to) => [from, to]))
+    const moved = (index: number) => placeOf.get(index) ?? index
+    const key = `${STORAGE.POSITION_PREFIX}${bookId}`
+    const bookmarks = await storedBookmarks(bookId)
+    const position = await getPosition(bookId)
+    let instant: string | null = null
+
+    const undo = async () => {
+      if (instant) localStorage.setItem(key, instant)
+      if (bookmarks.length) await set(bookId, bookmarks, bookmarkStore)
+      if (position) await setPosition(bookId, position)
+    }
+    try {
+      if (bookmarks.length) {
+        await set(
+          bookId,
+          bookmarks.map((b) => ({ ...b, track: moved(b.track) })),
+          bookmarkStore,
+        )
+      }
+      if (position) await setPosition(bookId, { ...position, track_index: moved(position.track_index) })
+      // Last and without a pause before the caller goes on: the player saves its place every second
+      instant = localStorage.getItem(key)
+      const place = readJson(instant) as PlaybackPosition | null
+      if (place) localStorage.setItem(key, JSON.stringify({ ...place, track_index: moved(place.track_index) }))
+      return undo
+    } catch (error) {
+      await undo().catch(() => {})
+      throw error
+    }
   }
 
   // ── Notes ────────────────────────────────────────────────────
@@ -226,13 +407,29 @@ export function useLocalData() {
     await set(bookId, tracks, trackMetaStore)
   }
 
-  // ── Books Metadata (for offline browsing/search) ───────────────────
+  // ── Books Metadata (offline browsing, titles in Memory) ─────────────
   async function getBooks(): Promise<Book[]> {
-    return (await get<Book[]>('all_books', booksStore)) ?? []
+    return (await get<Book[]>(CATALOG_KEY, booksStore)) ?? []
   }
 
   async function setBooks(books: Book[]): Promise<void> {
-    await set('all_books', books, booksStore)
+    await set(CATALOG_KEY, books, booksStore)
+  }
+
+  /** A server book that was opened or listened to: it may be missing from the public catalog */
+  async function rememberBook(book: Book): Promise<void> {
+    // A copy without Vue's proxies, which IndexedDB refuses
+    await set(book.id, JSON.parse(JSON.stringify(book)), booksStore)
+  }
+
+  async function getSeenBook(bookId: string): Promise<Book | undefined> {
+    return get<Book>(bookId, booksStore)
+  }
+
+  /** Every server book this device has met */
+  async function getKnownBooks(): Promise<Book[]> {
+    const rows = (await entries(booksStore)) as [IDBValidKey, Book | Book[]][]
+    return rows.flatMap(([, value]) => value)
   }
 
   // ── Settings ─────────────────────────────────────────────────
@@ -253,7 +450,6 @@ export function useLocalData() {
 
   const importStatuses = (data: Record<string, LocalBookStatus>) => bulkImport(data, statusStore)
   const importProgress = (data: Record<string, number>) => bulkImport(data, progressStore)
-  const importBookmarks = (data: Record<string, unknown[]>) => bulkImport(data, bookmarkStore)
   const importNotes = (data: Record<string, string>) => bulkImport(data, noteStore)
   const importTags = (data: Record<string, string[]>) => bulkImport(data, tagStore)
 
@@ -279,7 +475,6 @@ export function useLocalData() {
     getAllProgress,
     importProgress,
     // Bulk imports (for sync)
-    importBookmarks,
     importNotes,
     importTags,
     // Position
@@ -287,8 +482,12 @@ export function useLocalData() {
     setPosition,
     // Bookmarks
     getBookmarks,
+    getAllBookmarks,
     addBookmark,
+    patchBookmark,
     removeBookmark,
+    mergeBookmarks,
+    moveChapters,
     bookmarkCount,
     // Notes
     getNote,
@@ -316,6 +515,9 @@ export function useLocalData() {
     // Books metadata
     getBooks,
     setBooks,
+    rememberBook,
+    getSeenBook,
+    getKnownBooks,
     // Settings
     getSettings,
     setSettings,

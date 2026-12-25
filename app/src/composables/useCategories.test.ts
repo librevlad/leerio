@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('../api', () => ({
+  apiUrl: (path: string) => path,
   api: { getCategories: vi.fn() },
 }))
 

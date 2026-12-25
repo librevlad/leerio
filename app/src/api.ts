@@ -3,6 +3,8 @@ import { APP_URL } from './config'
 import { useNetwork } from './composables/useNetwork'
 import { useOfflineCache } from './composables/useOfflineCache'
 import { useOfflineQueue } from './composables/useOfflineQueue'
+import { ApiError, toApiError } from './utils/apiError'
+import { accountHeader } from './utils/sessionAccount'
 
 const API_BASE = Capacitor.isNativePlatform() ? `${APP_URL}/api` : '/api'
 
@@ -12,38 +14,27 @@ export function apiUrl(path: string): string {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...accountHeader() },
     credentials: 'include',
     ...options,
   })
-  if (res.status === 401) {
-    // Don't redirect — guest users can use app without login
-    throw new Error('Not authenticated')
-  }
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText)
-    throw new Error(`${res.status}: ${text}`)
-  }
+  // 401 never redirects: guests use the app without an account
+  if (!res.ok) throw await toApiError(res)
   try {
     return await res.json()
   } catch {
-    throw new Error(`${res.status}: Invalid JSON response`)
+    throw new ApiError(res.status, 'Invalid JSON response')
   }
 }
 
 async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
   const res = await fetch(apiUrl(path), {
     method: 'POST',
+    headers: accountHeader(),
     credentials: 'include',
     body: formData,
   })
-  if (res.status === 401) {
-    throw new Error('Not authenticated')
-  }
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText)
-    throw new Error(`${res.status}: ${text}`)
-  }
+  if (!res.ok) throw await toApiError(res)
   return res.json()
 }
 
@@ -127,7 +118,7 @@ import type {
   DashboardData,
   Book,
   SimilarBook,
-  Bookmark,
+  ServerBookmark,
   HistoryEntry,
   AnalyticsData,
   Achievement,
@@ -199,7 +190,7 @@ export const api = {
   deleteQuote: (quoteId: number) => del<{ ok: boolean }>(`/quotes/${quoteId}`),
 
   // Bulk sync endpoints
-  getAllBookmarksMap: () => get<Record<string, unknown[]>>('/user/bookmarks/all'),
+  getAllBookmarksMap: () => get<Record<string, ServerBookmark[]>>('/user/bookmarks/all'),
   getAllNotesMap: () => get<Record<string, string>>('/user/notes/all'),
   getAllTagsMap: () => get<Record<string, string[]>>('/user/tags/all'),
 
@@ -227,9 +218,9 @@ export const api = {
   getAchievements: () => get<Achievement[]>('/analytics/achievements'),
 
   // Bookmarks
-  getBookmarks: (bookId: string) => get<Bookmark[]>(`/user/bookmarks/${bookId}`),
   addBookmark: (bookId: string, track: number, time: number, note = '') =>
-    post<Bookmark>(`/user/bookmarks/${bookId}`, { track, time, note }),
+    post<ServerBookmark>(`/user/bookmarks/${bookId}`, { track, time, note }),
+  updateBookmark: (bookmarkId: number, note: string) => put<{ ok: boolean }>(`/user/bookmarks/${bookmarkId}`, { note }),
   removeBookmark: (bookmarkId: number) => del<{ ok: boolean }>(`/user/bookmarks/${bookmarkId}`),
 
   // Book Status (per-user)
@@ -258,6 +249,10 @@ export const api = {
 
   uploadBook: (formData: FormData) => requestFormData<UserBook>('/user/books', formData),
   getUserBook: (slug: string) => get<UserBook>(`/user/books/${slug}`),
+  updateUserBook: (slug: string, title: string, author: string) =>
+    put<{ ok: boolean }>(`/user/books/${slug}`, { title, author }),
+  updateOwnedBook: (bookId: string, title: string, author: string) =>
+    put<{ ok: boolean }>(`/books/${bookId}`, { title, author }),
   deleteUserBook: (slug: string) => del<{ ok: boolean }>(`/user/books/${slug}`),
   deleteOwnedBook: (bookId: string) => del<{ ok: boolean }>(`/books/${bookId}`),
   getUserBookTracks: (slug: string) => get<TrackList>(`/user/books/${slug}/tracks`),
@@ -274,14 +269,5 @@ export const api = {
   youtubeStreamUrl: (videoId: string): string => apiUrl(`/youtube/stream/${videoId}`),
 
   // Cloud sync (local → server)
-  cloudSyncBook: (formData: FormData) => {
-    return fetch(apiUrl('/user/books/cloud-sync'), {
-      method: 'POST',
-      credentials: 'include',
-      body: formData,
-    }).then((r) => {
-      if (!r.ok) throw new Error(`Upload failed: ${r.status}`)
-      return r.json()
-    })
-  },
+  cloudSyncBook: (formData: FormData) => requestFormData<{ id: string }>('/user/books/cloud-sync', formData),
 }

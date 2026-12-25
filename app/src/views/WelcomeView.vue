@@ -5,9 +5,11 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
-import { useLocalBooks } from '../composables/useLocalBooks'
-import { formatSize } from '../utils/format'
+import { saveErrorText, useLocalBooks } from '../composables/useLocalBooks'
+import { useChapterFiles } from '../composables/useChapterFiles'
+import { AUDIO_ACCEPT, AUDIO_FORMATS, guessBookMeta, isAudioFile } from '../utils/audioFiles'
 import { STORAGE } from '../constants/storage'
+import FileList from '../components/upload/FileList.vue'
 import { IconFolder, IconMicrophone, IconUpload } from '../components/shared/icons'
 
 const router = useRouter()
@@ -21,7 +23,7 @@ onMounted(() => track('onboarding_started'))
 const isNative = Capacitor.isNativePlatform()
 
 const step = ref(1)
-const files = ref<File[]>([])
+const { files, add: addFiles, move: moveFile, remove: removeFile } = useChapterFiles(isAudioFile)
 const uploading = ref(false)
 
 function next() {
@@ -38,26 +40,12 @@ function handleFileInput(e: Event) {
   input.value = ''
 }
 
-function addFiles(fileList: FileList) {
-  const validExts = /\.(mp3|m4a|m4b|ogg|opus|flac|wav)$/i
-  for (const f of fileList) {
-    if (validExts.test(f.name) && !files.value.some((x) => x.name === f.name)) {
-      files.value.push(f)
-    }
-  }
-}
-
-function removeFile(idx: number) {
-  files.value.splice(idx, 1)
-}
-
 function pickFolder() {
   const input = document.createElement('input')
   input.type = 'file'
   input.setAttribute('webkitdirectory', '')
   input.setAttribute('directory', '')
   input.multiple = true
-  input.accept = '.mp3,.m4a,.m4b,.ogg,.opus,.flac,.wav'
   input.onchange = () => {
     if (input.files) addFiles(input.files)
   }
@@ -78,30 +66,24 @@ function openFirstAction(path: '/upload' | '/narrate' | '/my-library') {
   router.push(path === '/upload' ? { path, query: { tab: 'local' } } : path)
 }
 
-function fmtSize(bytes: number): string {
-  return formatSize(bytes, t)
-}
-
 async function finish() {
-  track('onboarding_completed', { files: files.value.length })
-  localStorage.setItem(STORAGE.ONBOARDED, '1')
-
-  // Keep all onboarding imports on this device. Cloud upload is a separate action.
-  if (files.value.length > 0) {
+  const [first] = files.value
+  if (first) {
     uploading.value = true
     try {
-      const title = files.value[0]?.name.replace(/\.[^.]+$/, '') ?? 'Audiobook'
-      await addLocalBook(files.value, { title, author: '' })
+      await addLocalBook(files.value, guessBookMeta(first))
       toast.success(t('upload.successLocal'))
-    } catch {
-      toast.error(t('welcome.uploadFailed'))
+    } catch (e) {
+      toast.error(saveErrorText(e, t, 'upload.errAddFailed'))
       return
     } finally {
       uploading.value = false
     }
   }
 
-  router.push(isNative ? '/my-library' : '/library')
+  track('onboarding_completed', { files: files.value.length })
+  localStorage.setItem(STORAGE.ONBOARDED, '1')
+  router.push(first || isNative ? '/my-library' : '/library')
 }
 </script>
 
@@ -152,10 +134,10 @@ async function finish() {
               {{ t('welcome.narrateNow') }}
             </button>
           </div>
-          <button class="mt-3 py-2 text-[13px] text-(--t2)" @click="openFirstAction('/my-library')">
+          <button class="mt-3 min-h-11 px-4 text-[13px] text-(--t2)" @click="openFirstAction('/my-library')">
             {{ t('welcome.skip') }}
           </button>
-          <button class="mt-2 block w-full py-2 text-[12px] text-(--t3)" @click="next">
+          <button class="block min-h-11 w-full text-[12px] text-(--t3)" @click="next">
             {{ t('welcome.continue') }}
           </button>
         </div>
@@ -175,9 +157,7 @@ async function finish() {
             @click="scanDevice"
           >
             <span class="text-[22px]">📱</span>
-            <div>
-              <div class="text-[14px] font-semibold">{{ t('welcome.scanDevice') }}</div>
-            </div>
+            <div class="text-[14px] font-semibold">{{ t('welcome.scanDevice') }}</div>
           </button>
 
           <!-- Choose files -->
@@ -188,21 +168,14 @@ async function finish() {
             :style="!isNative ? 'background: var(--gradient-accent); color: white' : ''"
             @click="($refs.fileInput as HTMLInputElement)?.click()"
           >
-            <input
-              ref="fileInput"
-              type="file"
-              accept=".mp3,.m4a,.m4b,.ogg,.opus,.flac,.wav"
-              multiple
-              hidden
-              @change="handleFileInput"
-            />
+            <input ref="fileInput" type="file" :accept="AUDIO_ACCEPT" multiple hidden @change="handleFileInput" />
             <span class="text-[22px]">📄</span>
             <div>
               <div class="text-[14px] font-semibold" :class="isNative ? 'text-(--t1)' : ''">
                 {{ t('welcome.chooseFiles') }}
               </div>
               <div class="mt-0.5 text-[11px]" :class="isNative ? 'text-(--t3)' : 'opacity-80'">
-                MP3, M4A, M4B, OGG, FLAC, WAV
+                {{ AUDIO_FORMATS }}
               </div>
             </div>
           </button>
@@ -215,26 +188,16 @@ async function finish() {
             @click="pickFolder"
           >
             <span class="text-[22px]">📂</span>
-            <div>
-              <div class="text-[14px] font-semibold text-(--t1)">{{ t('welcome.chooseFolder') }}</div>
-            </div>
+            <div class="text-[14px] font-semibold text-(--t1)">{{ t('welcome.chooseFolder') }}</div>
           </button>
 
-          <!-- File list (if files selected) -->
-          <div v-if="files.length" class="mb-4 max-h-[160px] space-y-1.5 overflow-y-auto">
-            <div
-              v-for="(f, i) in files"
-              :key="f.name"
-              class="stagger-item flex items-center gap-2 rounded-lg px-3 py-2 text-[12px]"
-              style="background: var(--card)"
-              :style="{ animationDelay: `${i * 40}ms` }"
-            >
-              <span class="text-[14px]">🎵</span>
-              <span class="min-w-0 flex-1 truncate text-(--t2)">{{ f.name }}</span>
-              <span class="shrink-0 text-(--t3)">{{ fmtSize(f.size) }}</span>
-              <button class="shrink-0 text-(--t3) hover:text-red-400" @click.stop="removeFile(i)">✕</button>
-            </div>
-          </div>
+          <FileList
+            v-if="files.length"
+            class="mb-4 max-h-[40vh] overflow-y-auto"
+            :files="files"
+            @move="moveFile"
+            @remove="removeFile"
+          />
 
           <button
             v-if="files.length"
@@ -246,10 +209,10 @@ async function finish() {
           </button>
 
           <div class="mt-3 flex justify-center gap-4">
-            <button class="py-2 text-[12px] text-(--t3) hover:text-(--t2)" @click="prev">
+            <button class="min-h-11 px-3 text-[12px] text-(--t3) hover:text-(--t2)" @click="prev">
               {{ t('common.back') }}
             </button>
-            <button class="py-2 text-[12px] text-(--t3) hover:text-(--t2)" @click="next">
+            <button class="min-h-11 px-3 text-[12px] text-(--t3) hover:text-(--t2)" @click="next">
               {{ t('welcome.skip') }} →
             </button>
           </div>
@@ -273,9 +236,9 @@ async function finish() {
             :disabled="uploading"
             @click="finish"
           >
-            {{ uploading ? t('welcome.uploading') : t('welcome.start') }}
+            {{ uploading ? t('upload.addingLocal') : t('welcome.start') }}
           </button>
-          <button class="mt-2 w-full py-2 text-center text-[12px] text-(--t3) hover:text-(--t2)" @click="prev">
+          <button class="mt-2 min-h-11 w-full text-center text-[12px] text-(--t3) hover:text-(--t2)" @click="prev">
             {{ t('common.back') }}
           </button>
         </div>

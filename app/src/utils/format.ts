@@ -32,10 +32,19 @@ export function formatRemaining(totalHours: number, progress: number, t: (key: s
   return m > 0 ? `${h}${t('common.unitH')} ${m}${t('common.unitM')}` : `${h}${t('common.unitH')}`
 }
 
+/** Playback time: 1:05, past an hour 1:01:01. */
+export function formatTime(sec: number): string {
+  if (!isFinite(sec) || sec < 0) return '0:00'
+  const total = Math.floor(sec)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = String(total % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
+}
+
 /**
- * Format track filename to readable chapter name.
- * Numeric-only filenames (e.g. "0101.mp3") → "Глава 1" via i18n.
- * Other filenames → strip extension.
+ * Chapter name for a track's file: the number in "05.mp3" is the chapter's own number, wherever
+ * the file stands in the list; any other name is shown without its extension.
  */
 export function trackDisplayName(
   filename: string,
@@ -43,8 +52,8 @@ export function trackDisplayName(
   t: (key: string, params?: Record<string, unknown>) => string,
 ): string {
   const name = filename.replace(/\.\w+$/, '')
-  if (/^\d+$/.test(name)) return t('book.chapterN', { n: index + 1 })
-  return name
+  if (!name) return t('book.chapterN', { n: index + 1 })
+  return /^\d{1,4}$/.test(name) ? t('book.chapterN', { n: Number(name) }) : name
 }
 
 /** First letter or digit of a title, upper-cased — the placeholder cover for books without art. */

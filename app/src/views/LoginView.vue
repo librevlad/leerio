@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../composables/useAuth'
+import { errorText } from '../utils/errorText'
 import { version } from '../../package.json'
 
 const router = useRouter()
@@ -54,15 +55,6 @@ function strengthColor(index: number) {
   return 'bg-(--success)'
 }
 
-/** What the person reads when a request fails: never a raw "Failed to fetch" or a proxy's error page */
-function errorText(e: unknown): string {
-  // fetch rejects with a TypeError when there is no network or the server does not answer
-  if (e instanceof TypeError) return t('login.noServer')
-  const msg = e instanceof Error ? e.message : String(e)
-  if (Number(/^(\d{3}):/.exec(msg)?.[1]) >= 500) return t('login.noServer')
-  return msg.replace(/^\d+:\s*/, '')
-}
-
 function switchTo(v: AuthView) {
   view.value = v
   error.value = ''
@@ -86,9 +78,9 @@ async function handleLogin() {
   loading.value = true
   try {
     await auth.loginWithPassword(email.value, password.value)
-    router.push('/library')
+    auth.continueTo('/library', router.push)
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorText(e, 'signIn')
   } finally {
     loading.value = false
   }
@@ -102,7 +94,7 @@ async function handleRegister() {
     view.value = 'verify-email'
     startResendCooldown()
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorText(e, 'register')
   } finally {
     loading.value = false
   }
@@ -113,9 +105,9 @@ async function handleVerify() {
   loading.value = true
   try {
     await auth.verifyEmail(email.value, verifyCode.value)
-    router.push('/library')
+    auth.continueTo('/library', router.push)
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorText(e, 'code')
   } finally {
     loading.value = false
   }
@@ -127,7 +119,7 @@ async function handleResend() {
     startResendCooldown()
     error.value = ''
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorText(e, 'register')
   }
 }
 
@@ -138,7 +130,7 @@ async function handleForgotSend() {
     await auth.forgotPassword(email.value)
     view.value = 'forgot-step2'
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorText(e, 'code')
   } finally {
     loading.value = false
   }
@@ -155,7 +147,7 @@ async function handleResetPassword() {
     await auth.resetPassword(email.value, forgotCode.value, newPassword.value)
     router.push('/library')
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorText(e, 'code')
   } finally {
     loading.value = false
   }
@@ -202,9 +194,9 @@ async function handleCredentialResponse(response: { credential: string }) {
   loading.value = true
   try {
     await auth.loginWithGoogle(response.credential)
-    router.push('/library')
+    auth.continueTo('/library', router.push)
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorText(e, 'google')
   } finally {
     loading.value = false
   }
@@ -215,6 +207,9 @@ onMounted(() => {
     initializeGsi()
     return
   }
+  setTimeout(() => {
+    if (!window.google?.accounts?.id) googleFailed.value = true
+  }, 5000)
   const existing = document.querySelector('script[src*="accounts.google.com/gsi/client"]')
   if (existing) {
     existing.addEventListener('load', initializeGsi, { once: true })
@@ -228,10 +223,6 @@ onMounted(() => {
     googleFailed.value = true
   }
   document.head.appendChild(script)
-  // Timeout fallback: if script doesn't load in 5s, show fallback
-  setTimeout(() => {
-    if (!window.google?.accounts?.id) googleFailed.value = true
-  }, 5000)
 })
 </script>
 
@@ -243,7 +234,7 @@ onMounted(() => {
     <div class="w-full max-w-sm">
       <!-- Back button -->
       <button
-        class="mb-4 flex items-center gap-1 text-[13px] text-(--t3) transition-colors hover:text-(--t2)"
+        class="mb-2 flex min-h-11 items-center gap-1 text-[13px] text-(--t3) transition-colors hover:text-(--t2)"
         @click="$router.back()"
       >
         ← {{ t('common.back') }}
@@ -267,14 +258,14 @@ onMounted(() => {
           style="background: rgba(255, 255, 255, 0.04)"
         >
           <button
-            class="flex-1 rounded-md py-2 text-[13px] font-medium transition-all"
+            class="min-h-11 flex-1 rounded-md text-[13px] font-medium transition-all"
             :class="view === 'login' ? 'bg-white/[0.08] text-(--t1)' : 'text-(--t3)'"
             @click="switchTo('login')"
           >
             {{ t('login.tabLogin') }}
           </button>
           <button
-            class="flex-1 rounded-md py-2 text-[13px] font-medium transition-all"
+            class="min-h-11 flex-1 rounded-md text-[13px] font-medium transition-all"
             :class="view === 'register' ? 'bg-white/[0.08] text-(--t1)' : 'text-(--t3)'"
             @click="switchTo('register')"
           >
@@ -295,7 +286,7 @@ onMounted(() => {
               type="email"
               :placeholder="t('login.email')"
               autocomplete="email"
-              class="input-field w-full px-3.5 py-2.5"
+              class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
           </div>
           <div>
@@ -304,17 +295,17 @@ onMounted(() => {
               type="password"
               :placeholder="t('login.password')"
               autocomplete="current-password"
-              class="input-field w-full px-3.5 py-2.5"
+              class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
             <button
               type="button"
-              class="mt-1.5 cursor-pointer border-0 bg-transparent p-0 text-[11px] text-(--accent)"
+              class="min-h-11 cursor-pointer border-0 bg-transparent p-0 text-[12px] text-(--accent)"
               @click="switchTo('forgot-step1')"
             >
               {{ t('login.forgotPassword') }}
             </button>
           </div>
-          <button type="submit" class="btn-primary w-full py-2.5" :disabled="!email || !password || loading">
+          <button type="submit" class="btn-primary min-h-11 w-full py-2.5" :disabled="!email || !password || loading">
             {{ loading ? t('login.loading') : t('login.signIn') }}
           </button>
         </form>
@@ -327,7 +318,7 @@ onMounted(() => {
               type="text"
               :placeholder="t('login.namePlaceholder')"
               autocomplete="name"
-              class="input-field w-full px-3.5 py-2.5"
+              class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
             <p v-if="name.length > 0 && !name.trim()" class="mt-1 text-[11px] text-red-400">
               {{ t('login.nameRequired') }}
@@ -339,7 +330,7 @@ onMounted(() => {
               type="email"
               :placeholder="t('login.email')"
               autocomplete="email"
-              class="input-field w-full px-3.5 py-2.5"
+              class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
           </div>
           <div>
@@ -348,7 +339,7 @@ onMounted(() => {
               type="password"
               :placeholder="t('login.password')"
               autocomplete="new-password"
-              class="input-field w-full px-3.5 py-2.5"
+              class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
             <!-- Strength bar -->
             <div v-if="password.length > 0" class="mt-1.5 flex items-center gap-2">
@@ -366,7 +357,7 @@ onMounted(() => {
               type="password"
               :placeholder="t('login.confirmPassword')"
               autocomplete="new-password"
-              class="input-field w-full px-3.5 py-2.5"
+              class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
             <p v-if="confirmPassword && password !== confirmPassword" class="mt-1 text-[11px] text-red-400">
               {{ t('login.passwordsDoNotMatch') }}
@@ -374,7 +365,7 @@ onMounted(() => {
           </div>
           <button
             type="submit"
-            class="btn-primary w-full py-2.5"
+            class="btn-primary min-h-11 w-full py-2.5"
             :disabled="!name.trim() || !email || password.length < 8 || password !== confirmPassword || loading"
           >
             {{ loading ? t('login.registering') : t('login.register') }}
@@ -394,11 +385,11 @@ onMounted(() => {
             inputmode="numeric"
             maxlength="6"
             :placeholder="t('login.verifyCodePlaceholder')"
-            class="input-field w-full px-3.5 py-2.5 text-center text-[18px] tracking-[0.3em]"
+            class="input-field min-h-11 w-full px-3.5 py-2.5 text-center text-[18px] tracking-[0.3em]"
             @keydown.enter="handleVerify"
           />
           <button
-            class="btn-primary w-full py-2.5"
+            class="btn-primary min-h-11 w-full py-2.5"
             :disabled="verifyCode.length !== 6 || loading"
             @click="handleVerify"
           >
@@ -407,7 +398,7 @@ onMounted(() => {
           <div class="text-center">
             <button
               v-if="resendCooldown <= 0"
-              class="cursor-pointer border-0 bg-transparent text-[12px] text-(--accent)"
+              class="min-h-11 cursor-pointer border-0 bg-transparent text-[12px] text-(--accent)"
               @click="handleResend"
             >
               {{ t('login.resendCode') }}
@@ -415,7 +406,7 @@ onMounted(() => {
             <span v-else class="text-[12px] text-(--t3)">{{ t('login.resendCooldown', { n: resendCooldown }) }}</span>
           </div>
           <button
-            class="w-full cursor-pointer border-0 bg-transparent text-center text-[12px] text-(--t3) hover:text-(--t2)"
+            class="min-h-11 w-full cursor-pointer border-0 bg-transparent text-center text-[12px] text-(--t3) hover:text-(--t2)"
             @click="switchTo('login')"
           >
             {{ t('login.backToLogin') }}
@@ -432,14 +423,14 @@ onMounted(() => {
             v-model="email"
             type="email"
             :placeholder="t('login.email')"
-            class="input-field w-full px-3.5 py-2.5"
+            class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
-          <button type="submit" class="btn-primary w-full py-2.5" :disabled="!email || loading">
+          <button type="submit" class="btn-primary min-h-11 w-full py-2.5" :disabled="!email || loading">
             {{ loading ? '...' : t('login.sendCode') }}
           </button>
           <button
             type="button"
-            class="w-full cursor-pointer border-0 bg-transparent text-center text-[12px] text-(--t3) hover:text-(--t2)"
+            class="min-h-11 w-full cursor-pointer border-0 bg-transparent text-center text-[12px] text-(--t3) hover:text-(--t2)"
             @click="switchTo('login')"
           >
             {{ t('login.backToLogin') }}
@@ -458,14 +449,18 @@ onMounted(() => {
             inputmode="numeric"
             maxlength="6"
             :placeholder="t('login.verifyCodePlaceholder')"
-            class="input-field w-full px-3.5 py-2.5 text-center text-[18px] tracking-[0.3em]"
+            class="input-field min-h-11 w-full px-3.5 py-2.5 text-center text-[18px] tracking-[0.3em]"
           />
-          <button type="submit" class="btn-primary w-full py-2.5" :disabled="forgotCode.length !== 6 || loading">
+          <button
+            type="submit"
+            class="btn-primary min-h-11 w-full py-2.5"
+            :disabled="forgotCode.length !== 6 || loading"
+          >
             {{ loading ? '...' : t('login.verify') }}
           </button>
           <button
             type="button"
-            class="w-full cursor-pointer border-0 bg-transparent text-center text-[12px] text-(--t3) hover:text-(--t2)"
+            class="min-h-11 w-full cursor-pointer border-0 bg-transparent text-center text-[12px] text-(--t3) hover:text-(--t2)"
             @click="switchTo('forgot-step1')"
           >
             {{ t('login.backToLogin') }}
@@ -481,20 +476,20 @@ onMounted(() => {
             v-model="newPassword"
             type="password"
             :placeholder="t('login.newPassword')"
-            class="input-field w-full px-3.5 py-2.5"
+            class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
           <input
             v-model="confirmNewPassword"
             type="password"
             :placeholder="t('login.confirmNewPassword')"
-            class="input-field w-full px-3.5 py-2.5"
+            class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
           <p v-if="confirmNewPassword && newPassword !== confirmNewPassword" class="text-[11px] text-red-400">
             {{ t('login.passwordsDoNotMatch') }}
           </p>
           <button
             type="submit"
-            class="btn-primary w-full py-2.5"
+            class="btn-primary min-h-11 w-full py-2.5"
             :disabled="newPassword.length < 8 || newPassword !== confirmNewPassword || loading"
           >
             {{ loading ? '...' : t('login.resetPassword') }}
@@ -503,21 +498,19 @@ onMounted(() => {
 
         <!-- Google OAuth divider + button (show in login and register) -->
         <template v-if="view === 'login' || view === 'register'">
-          <div class="my-5 flex items-center gap-3">
-            <div class="h-px flex-1 bg-white/[0.06]" />
-            <span class="text-[11px] text-(--t3)">{{ t('login.or') }}</span>
-            <div class="h-px flex-1 bg-white/[0.06]" />
-          </div>
-          <div v-if="!googleFailed" id="google-signin-btn" ref="googleBtnRef" />
-          <p v-else class="text-center text-[12px] text-(--t3)">
-            {{ t('login.googleUnavailable') }}
-          </p>
-          <!-- Toggle text -->
+          <template v-if="!googleFailed">
+            <div class="my-5 flex items-center gap-3">
+              <div class="h-px flex-1 bg-white/[0.06]" />
+              <span class="text-[11px] text-(--t3)">{{ t('login.or') }}</span>
+              <div class="h-px flex-1 bg-white/[0.06]" />
+            </div>
+            <div id="google-signin-btn" ref="googleBtnRef" />
+          </template>
           <p class="mt-4 text-center text-[12px] text-(--t3)">
             <template v-if="view === 'login'">
               {{ t('login.noAccount') }}
               <button
-                class="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent)"
+                class="min-h-11 cursor-pointer border-0 bg-transparent px-2 font-semibold text-(--accent)"
                 @click="switchTo('register')"
               >
                 {{ t('login.tabRegister') }}
@@ -526,7 +519,7 @@ onMounted(() => {
             <template v-else>
               {{ t('login.hasAccount') }}
               <button
-                class="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent)"
+                class="min-h-11 cursor-pointer border-0 bg-transparent px-2 font-semibold text-(--accent)"
                 @click="switchTo('login')"
               >
                 {{ t('login.tabLogin') }}
@@ -537,7 +530,7 @@ onMounted(() => {
       </div>
 
       <!-- Version -->
-      <p class="mt-6 text-center text-[11px] text-(--t3)/50">Leerio v{{ version }}</p>
+      <p class="mt-6 text-center text-[11px] text-(--t3)">Leerio v{{ version }}</p>
     </div>
   </div>
 </template>

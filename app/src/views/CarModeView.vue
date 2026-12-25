@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usePlayer } from '../composables/usePlayer'
 import { trackDisplayName } from '../utils/format'
-import { IconPlay, IconPause, IconX, IconBookmark } from '../components/shared/icons'
-import { useLocalData } from '../composables/useLocalData'
+import {
+  IconPlay,
+  IconPause,
+  IconX,
+  IconBookmark,
+  IconBookmarkFilled,
+  IconSkipBack,
+  IconSkipForward,
+} from '../components/shared/icons'
+import AppToast from '../components/layout/AppToast.vue'
+import { useBookmarks } from '../composables/useBookmarks'
 import { useToast } from '../composables/useToast'
 
 const router = useRouter()
@@ -17,35 +26,53 @@ const {
   currentTrackIndex,
   currentTime,
   duration,
+  playbackRate,
+  bookFinished,
   formatTime,
   isPlaying,
   isLoading,
-  overallProgress,
+  shownTime,
   togglePlay,
+  prevTrack,
+  nextTrack,
   skipForward,
   skipBackward,
 } = usePlayer()
-const local = useLocalData()
+const { add } = useBookmarks(computed(() => currentBook.value?.id))
 const toast = useToast()
+
+/** Seconds of listening within which another press means the same bookmark */
+const SAME_SPOT = 3
+let marked: { book: string; track: number; time: number } | null = null
+const justMarked = ref(false)
+let markTimer: ReturnType<typeof setTimeout> | undefined
+onUnmounted(() => clearTimeout(markTimer))
+
+function showMarked() {
+  justMarked.value = true
+  clearTimeout(markTimer)
+  markTimer = setTimeout(() => (justMarked.value = false), 2000)
+}
 
 async function addBookmark() {
   if (!currentBook.value || isLoading.value) return
+  const spot = { book: currentBook.value.id, track: currentTrackIndex.value, time: currentTime.value }
+  const sameChapter = marked?.book === spot.book && marked.track === spot.track
+  if (sameChapter && Math.abs(spot.time - marked!.time) < SAME_SPOT * playbackRate.value) return showMarked()
+  marked = spot
   try {
-    await local.addBookmark(currentBook.value.id, {
-      track: currentTrackIndex.value,
-      time: currentTime.value,
-      note: '',
-      ts: new Date().toISOString(),
-    })
+    await add(spot.track, spot.time)
+    showMarked()
     toast.success(t('player.bookmarkAdded'))
   } catch {
+    marked = null
     toast.error(t('player.bookmarkError'))
   }
 }
 
 const chapterName = computed(() => {
   if (!currentTrack.value) return ''
-  return trackDisplayName(currentTrack.value.filename, currentTrack.value.index ?? 0, t)
+  return trackDisplayName(currentTrack.value.filename, currentTrackIndex.value, t)
 })
 
 function exit() {
@@ -69,16 +96,16 @@ function exit() {
         </p>
       </div>
       <button
-        class="mr-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-0"
-        style="background: rgba(255, 255, 255, 0.08)"
+        class="mr-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-0 bg-white/[0.08]"
+        :class="justMarked ? 'text-(--accent)' : ''"
         :aria-label="t('player.addBookmark')"
         :disabled="!currentBook || isLoading"
         @click="addBookmark"
       >
-        <IconBookmark :size="22" />
+        <component :is="justMarked ? IconBookmarkFilled : IconBookmark" :size="22" />
       </button>
       <button
-        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-0 transition-colors"
+        class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-0 transition-colors"
         style="background: rgba(255, 255, 255, 0.08)"
         :aria-label="t('player.carModeExit')"
         @click="exit"
@@ -88,10 +115,21 @@ function exit() {
     </div>
 
     <!-- Center: Huge playback controls -->
-    <div class="flex flex-1 items-center justify-center gap-6 px-6 sm:gap-10">
+    <div
+      class="grid flex-1 grid-cols-[repeat(3,auto)] place-content-center place-items-center gap-x-4 gap-y-8 px-6 sm:gap-x-10 landscape:grid-cols-[repeat(5,auto)] landscape:gap-x-3"
+    >
+      <button
+        class="col-start-1 row-start-2 flex h-20 w-20 items-center justify-center rounded-full border-0 text-white/70 transition-all active:scale-95 sm:h-24 sm:w-24 landscape:row-start-1"
+        style="background: rgba(255, 255, 255, 0.06)"
+        :aria-label="t('player.prevTrack')"
+        @click="prevTrack"
+      >
+        <IconSkipBack :size="36" />
+      </button>
+
       <!-- Skip backward -30s -->
       <button
-        class="flex h-20 w-20 items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-24 sm:w-24"
+        class="col-start-1 row-start-1 flex h-20 w-20 items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-24 sm:w-24 landscape:col-start-2"
         style="background: rgba(255, 255, 255, 0.06)"
         :aria-label="t('player.carModeBack30')"
         @click="skipBackward(30)"
@@ -105,9 +143,9 @@ function exit() {
 
       <!-- Play / Pause -->
       <button
-        class="flex h-[120px] w-[120px] items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-[140px] sm:w-[140px]"
+        class="col-start-2 row-start-1 flex h-[120px] w-[120px] items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-[140px] sm:w-[140px] landscape:col-start-3"
         style="background: var(--gradient-accent); box-shadow: 0 8px 40px var(--accent-glow)"
-        :aria-label="isPlaying ? t('player.pause') : t('player.play')"
+        :aria-label="isPlaying ? t('player.pause') : bookFinished ? t('player.startOver') : t('player.play')"
         :disabled="isLoading"
         @click="togglePlay"
       >
@@ -117,7 +155,7 @@ function exit() {
 
       <!-- Skip forward +30s -->
       <button
-        class="flex h-20 w-20 items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-24 sm:w-24"
+        class="col-start-3 row-start-1 flex h-20 w-20 items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-24 sm:w-24 landscape:col-start-4"
         style="background: rgba(255, 255, 255, 0.06)"
         :aria-label="t('player.carModeForward30')"
         @click="skipForward(30)"
@@ -128,6 +166,15 @@ function exit() {
           />
         </svg>
       </button>
+
+      <button
+        class="col-start-3 row-start-2 flex h-20 w-20 items-center justify-center rounded-full border-0 text-white/70 transition-all active:scale-95 sm:h-24 sm:w-24 landscape:col-start-5 landscape:row-start-1"
+        style="background: rgba(255, 255, 255, 0.06)"
+        :aria-label="t('player.nextTrack')"
+        @click="nextTrack"
+      >
+        <IconSkipForward :size="36" />
+      </button>
     </div>
 
     <!-- Bottom: Simple progress bar -->
@@ -136,7 +183,7 @@ function exit() {
         <div
           class="h-full rounded-full transition-all duration-500"
           style="background: linear-gradient(90deg, #ff8a00, #ffaa40)"
-          :style="{ width: Math.min(100, Math.max(0, overallProgress)) + '%' }"
+          :style="{ width: shownTime.percent + '%' }"
         />
       </div>
       <div class="mt-2 flex justify-between text-[13px] text-white/60 tabular-nums">
@@ -144,5 +191,6 @@ function exit() {
         <span>{{ formatTime(duration) }}</span>
       </div>
     </div>
+    <AppToast top />
   </div>
 </template>

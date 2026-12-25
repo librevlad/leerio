@@ -948,6 +948,17 @@ def release_owned_book(book_id: int, owner_user_id: str) -> bool:
     return cur.rowcount > 0
 
 
+def update_owned_book(book_id: int, owner_user_id: str, title: str, author: str) -> bool:
+    """Correct title/author of a book the user owns. Returns True if updated."""
+    conn = _get_conn()
+    cur = conn.execute(
+        "UPDATE books SET title = ?, author = ? WHERE id = ? AND owner_user_id = ?",
+        (title, author, book_id, owner_user_id),
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+
 def delete_owned_book(book_id: int, owner_user_id: str) -> bool:
     """Delete a book owned by the user (and all related data). Returns True if deleted."""
     conn = _get_conn()
@@ -1486,6 +1497,16 @@ def add_user_bookmark(user_id: str, book_id: int, track_index: int, position: fl
     conn.commit()
     row = conn.execute("SELECT * FROM user_bookmarks WHERE id = ?", (cur.lastrowid,)).fetchone()
     return dict(row)
+
+
+def update_user_bookmark(user_id: str, bookmark_id: int, note: str) -> bool:
+    conn = _get_conn()
+    cur = conn.execute(
+        "UPDATE user_bookmarks SET note = ? WHERE id = ? AND user_id = ?",
+        (note, bookmark_id, user_id),
+    )
+    conn.commit()
+    return cur.rowcount > 0
 
 
 def remove_user_bookmark(user_id: str, bookmark_id: int) -> bool:

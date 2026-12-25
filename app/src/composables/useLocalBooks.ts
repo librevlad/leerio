@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import type { LocalBook, LocalTrack } from '../types'
 import { STORAGE } from '../constants/storage'
+import { useLocalData } from './useLocalData'
 
 const STORAGE_KEY = STORAGE.LOCAL_BOOKS
 const DB_NAME = 'leerio_local_audio'
@@ -46,7 +47,7 @@ async function storeBlob(key: string, blob: Blob) {
     const tx = db.transaction(DB_STORE, 'readwrite')
     tx.objectStore(DB_STORE).put(blob, key)
     tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
+    // Every failure ends in an abort, and only then the transaction knows its reason (a full storage)
     tx.onabort = () => reject(tx.error ?? new Error('Storage transaction aborted'))
   })
 }
@@ -82,35 +83,50 @@ function generateId(): string {
   return `lb:${crypto.randomUUID()}`
 }
 
-function getAudioDuration(file: File): Promise<number> {
+const PROBE_TIMEOUT_MS = 10_000
+
+/** Seconds, 0 when the length stays unknown, null when the file does not play at all */
+function probeAudio(file: File): Promise<number | null> {
   return new Promise((resolve) => {
     const audio = new Audio()
     const url = URL.createObjectURL(file)
-    // Timeout — never hang indefinitely on corrupt/unsupported files
-    const timeout = setTimeout(() => {
-      resolve(0)
+    const done = (duration: number | null) => {
+      clearTimeout(timeout)
+      resolve(duration)
       URL.revokeObjectURL(url)
-    }, 10_000)
+    }
+    const timeout = setTimeout(() => done(0), PROBE_TIMEOUT_MS)
+    audio.addEventListener('loadedmetadata', () => done(isFinite(audio.duration) ? audio.duration : 0), { once: true })
+    audio.addEventListener('error', () => done(null), { once: true })
     audio.src = url
-    audio.addEventListener(
-      'loadedmetadata',
-      () => {
-        clearTimeout(timeout)
-        resolve(isFinite(audio.duration) ? audio.duration : 0)
-        URL.revokeObjectURL(url)
-      },
-      { once: true },
-    )
-    audio.addEventListener(
-      'error',
-      () => {
-        clearTimeout(timeout)
-        resolve(0)
-        URL.revokeObjectURL(url)
-      },
-      { once: true },
-    )
   })
+}
+
+/** Some of the files are damaged or are not audio */
+export class UnplayableFilesError extends Error {
+  readonly names: string[]
+  constructor(names: string[]) {
+    super(`Unplayable files: ${names.join(', ')}`)
+    this.names = names
+  }
+}
+
+const isStorageFull = (error: unknown) =>
+  ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED'].includes((error as { name?: string } | null)?.name ?? '')
+
+type Translate = (key: string, params: Record<string, unknown>) => string
+
+/** Why a device book could not be saved, in the listener's words; `otherwise` is the message for the rest */
+export function saveErrorText(error: unknown, t: Translate, otherwise: string): string {
+  if (error instanceof UnplayableFilesError) return t('upload.errUnplayable', { files: error.names.join(', ') })
+  return t(isStorageFull(error) ? 'upload.errStorageFull' : otherwise, {})
+}
+
+export interface LocalBookChanges {
+  /** Empty: the book goes without a cover */
+  coverDataUrl?: string
+  /** `order[new] = old` */
+  order?: number[]
 }
 
 export function useLocalBooks() {
@@ -127,18 +143,21 @@ export function useLocalBooks() {
     const tracks: LocalTrack[] = []
 
     if (!files.length) throw new Error('No audio files selected')
+    const durations: (number | null)[] = []
+    for (const file of files) durations.push(await probeAudio(file))
+    const unplayable = files.filter((_, i) => durations[i] === null)
+    if (unplayable.length) throw new UnplayableFilesError(unplayable.map((file) => file.name))
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i]
         if (!file) continue
         const blobKey = `${id}/${i}`
         await storeBlob(blobKey, file)
-        const duration = await getAudioDuration(file)
         tracks.push({
           index: i,
           filename: file.name,
           path: blobKey,
-          duration,
+          duration: durations[i] ?? 0,
         })
       }
 
@@ -160,6 +179,30 @@ export function useLocalBooks() {
     }
   }
 
+  async function editLocalBook(
+    id: string,
+    title: string,
+    author: string,
+    { coverDataUrl, order }: LocalBookChanges = {},
+  ): Promise<void> {
+    const undo = order && (await useLocalData().moveChapters(id, order))
+    try {
+      saveMeta(
+        loadMeta().map((b) => {
+          if (b.id !== id) return b
+          const next = { ...b, title, author }
+          if (coverDataUrl !== undefined) next.coverDataUrl = coverDataUrl || undefined
+          // The audio stays where it is stored: `path` keeps leading to it
+          if (order) next.tracks = order.map((from, index) => ({ ...b.tracks[from]!, index }))
+          return next
+        }),
+      )
+    } catch (error) {
+      await undo?.()
+      throw error
+    }
+  }
+
   async function removeLocalBook(id: string) {
     const all = loadMeta().filter((b) => b.id !== id)
     saveMeta(all)
@@ -177,7 +220,8 @@ export function useLocalBooks() {
   }
 
   async function getLocalAudioUrl(bookId: string, trackIndex: number): Promise<string | null> {
-    const key = `${bookId}/${trackIndex}`
+    const key = getLocalBook(bookId)?.tracks[trackIndex]?.path
+    if (!key) return null
     const existing = activeBlobUrls.get(key)
     if (existing) return existing
 
@@ -209,6 +253,7 @@ export function useLocalBooks() {
   return {
     localBooks,
     addLocalBook,
+    editLocalBook,
     removeLocalBook,
     getLocalBook,
     getLocalAudioUrl,

@@ -90,9 +90,7 @@ test.describe('Real audio upload and playback', () => {
     await playBtn.first().click()
 
     // Player should open - check for player container or audio controls
-    await expect(
-      page.getByTestId('fullscreen-player'),
-    ).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('fullscreen-player')).toBeVisible({ timeout: 10_000 })
   })
 })
 
@@ -106,17 +104,17 @@ test.describe('Position persistence', () => {
 
     // Inject fs: book
     const book = makeFsBook('Position Test', 5)
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [FS_BOOKS_KEY, { [`fs:Position Test`]: book }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      FS_BOOKS_KEY,
+      { [`fs:Position Test`]: book },
+    ] as const)
 
     // Simulate saved position
     const posKey = `${POS_PREFIX}fs:Position Test`
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [posKey, { track_index: 2, position: 145.5 }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      posKey,
+      { track_index: 2, position: 145.5 },
+    ] as const)
 
     // Verify position was saved
     const pos = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), posKey)
@@ -128,10 +126,10 @@ test.describe('Position persistence', () => {
     await page.goto('/library')
 
     const posKey = `${POS_PREFIX}fs:Reload Test`
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [posKey, { track_index: 3, position: 200 }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      posKey,
+      { track_index: 3, position: 200 },
+    ] as const)
 
     await page.reload()
 
@@ -152,7 +150,7 @@ test.describe('Continue Listening', () => {
     // Inject fs: book and LAST_PLAYED
     const book = makeFsBook('Continue Test', 10)
     await page.evaluate(
-      ([fsKey, fsData, lpKey, lpData]) =>  {
+      ([fsKey, fsData, lpKey, lpData]) => {
         localStorage.setItem(fsKey, JSON.stringify(fsData))
         localStorage.setItem(lpKey, JSON.stringify(lpData))
       },
@@ -200,9 +198,7 @@ test.describe('FAB position', () => {
     await playBtn.first().click()
 
     // Wait for fullscreen player
-    await expect(
-      page.getByTestId('fullscreen-player'),
-    ).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('fullscreen-player')).toBeVisible({ timeout: 10_000 })
 
     // Close fullscreen player (click outside or back)
     await page.keyboard.press('Escape')
@@ -219,6 +215,36 @@ test.describe('FAB position', () => {
     const bottom = await fab.evaluate((el) => getComputedStyle(el).bottom)
     expect(bottom).toBe('130px')
   })
+})
+
+// ══════════════════════════════════════════════════════════════════════
+// A BOOK FROM FILES OF THE DEVICE
+// ══════════════════════════════════════════════════════════════════════
+
+test('files stand in reading order, a broken one is refused, leaving asks first', async ({ page }) => {
+  const audio = readFileSync(join(__dirname, '..', 'test-audio.mp3'))
+  const file = (name: string, buffer: Buffer) => ({ name, mimeType: 'audio/mpeg', buffer })
+  await page.goto('/upload?tab=local')
+  await page
+    .locator('input[type="file"][multiple]')
+    .setInputFiles([
+      file('10.mp3', audio),
+      file('2.mp3', audio),
+      file('1 broken.mp3', Buffer.from('this is not audio at all')),
+    ])
+  const chapters = page.getByTestId('chapter')
+  await expect(chapters).toHaveText([/1 broken\.mp3/, /2\.mp3/, /10\.mp3/])
+
+  await page.getByRole('button', { name: 'Добавить на устройство' }).click()
+  await expect(page.getByText(/Не воспроизводится: .*1 broken\.mp3/)).toBeVisible({ timeout: 15_000 })
+  await expect(chapters).toHaveCount(3)
+
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await page.locator('a[href="/settings"]:visible').first().click()
+  await expect(page).toHaveURL(/\/upload/)
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.locator('a[href="/settings"]:visible').first().click()
+  await expect(page).toHaveURL(/\/settings/)
 })
 
 // ══════════════════════════════════════════════════════════════════════
@@ -262,10 +288,10 @@ test.describe('Cloud upload paywall interaction', () => {
     await page.goto('/library')
 
     const book = makeFsBook('Paywall Close Test', 3)
-    await page.evaluate(
-      ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
-      [FS_BOOKS_KEY, { 'fs:Paywall Close Test': book }] as const,
-    )
+    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
+      FS_BOOKS_KEY,
+      { 'fs:Paywall Close Test': book },
+    ] as const)
 
     await page.goto('/book/fs:Paywall Close Test')
     await expect(page.locator('h1:has-text("Paywall Close Test")')).toBeVisible({ timeout: 10_000 })
@@ -274,7 +300,7 @@ test.describe('Cloud upload paywall interaction', () => {
     await page.locator('button:has-text("Загрузить в облако")').click()
 
     // Paywall visible
-    await expect(page.getByRole('button', { name: /Premium/ })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'Вы собрали свою библиотеку' })).toBeVisible({ timeout: 5_000 })
 
     // Close paywall via "Не сейчас" or close button
     const closeBtn = page.locator('button:has-text("Не сейчас"), button:has-text("Not now")')
@@ -282,7 +308,7 @@ test.describe('Cloud upload paywall interaction', () => {
     await closeBtn.click()
 
     // Paywall gone
-    await expect(page.getByRole('button', { name: /Premium/ })).not.toBeVisible({ timeout: 3_000 })
+    await expect(page.getByRole('heading', { name: 'Вы собрали свою библиотеку' })).not.toBeVisible({ timeout: 3_000 })
 
     // Page still shows book detail
     await expect(page.locator('h1:has-text("Paywall Close Test")')).toBeVisible()

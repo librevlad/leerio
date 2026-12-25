@@ -177,6 +177,8 @@ export interface PlaybackPosition {
   position: number
   filename?: string
   updated?: string | null
+  /** The book was listened to the end; kept on this device */
+  finished?: boolean
 }
 
 // ── Bookmark types ─────────────────────────────────────────────────────────
@@ -187,6 +189,21 @@ export interface Bookmark {
   time: number
   note: string
   ts: string
+  /** Row id on the server; absent until the bookmark has been pushed */
+  serverId?: number
+  /** Edited here, not yet confirmed by the server */
+  dirty?: boolean
+  /** Deleted here, waiting for the server to confirm */
+  deleted?: boolean
+}
+
+export interface ServerBookmark {
+  id: number
+  book_id: number
+  track_index: number
+  position: number
+  note: string
+  created_at: string
 }
 
 // ── Other types ─────────────────────────────────────────────────────────────
@@ -268,7 +285,7 @@ export interface TTSEngine {
 export interface LocalTrack {
   index: number
   filename: string
-  path: string // objectURL or filesystem path
+  path: string // key of the audio in IndexedDB; it does not follow `index`
   duration: number
 }
 
@@ -277,7 +294,7 @@ export interface LocalBook {
   title: string
   author: string
   tracks: LocalTrack[]
-  coverDataUrl?: string // base64
+  coverDataUrl?: string
   addedAt: string
 }
 
@@ -306,6 +323,7 @@ export interface FsBookMeta {
   synced: boolean
   addedAt: string
   coverUrl?: string // fetched from Open Library
+  coverDataUrl?: string // chosen by the listener
 }
 
 export interface TTSJob {

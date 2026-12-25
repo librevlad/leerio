@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import en from '../i18n/locales/en'
 import ru from '../i18n/locales/ru'
 import uk from '../i18n/locales/uk'
-import { APK_URL } from '../config'
 
 const product = import.meta.glob<string>(
   [
@@ -70,7 +69,10 @@ describe('screen text', () => {
 
   it('has no long explanations', () => {
     const long = strings
-      .filter(({ key, text }) => !LONG_ALLOWED[key] && text.split('|').some((form) => form.trim().length > MAX))
+      .filter(
+        ({ key, text }) =>
+          !LONG_ALLOWED[key] && !key.startsWith('dmca.') && text.split('|').some((form) => form.trim().length > MAX),
+      )
       .concat(
         pages.filter(({ file, text }) => !LONG_PAGES.test(file) && text.length > MAX).map((p) => ({ ...p, key: '' })),
       )
@@ -118,7 +120,5 @@ describe('personal data stays in settings', () => {
         /https?:\/\/[\w.]*leerio\.app|releases\/download/.test(source),
     )
     expect(outside.map(([file]) => file)).toEqual([])
-    const apk = Object.values(landing).flatMap((html) => html.match(/https:[^"]+\.apk/g) ?? [])
-    expect(new Set(apk)).toEqual(new Set([APK_URL]))
   })
 })

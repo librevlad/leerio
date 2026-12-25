@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Capacitor } from '@capacitor/core'
 import { useAuth } from '@/composables/useAuth'
@@ -12,9 +12,12 @@ import { useToast } from '@/composables/useToast'
 import { usePlayer, resumePosition } from '@/composables/usePlayer'
 import { api, userBookCoverUrl, coverUrl } from '@/api'
 import { STORAGE } from '@/constants/storage'
+import { errorText } from '@/utils/errorText'
 import { titleInitial } from '@/utils/format'
+import { matchesQuery } from '@/utils/search'
 import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload } from '@/components/shared/icons'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
+import SearchInput from '@/components/shared/SearchInput.vue'
 import AddBookFab from '@/components/library/AddBookFab.vue'
 import type { TTSJob, UserBook } from '@/types'
 
@@ -47,6 +50,7 @@ interface UnifiedItem {
   slug?: string
   isPersonal?: boolean
   reader?: string
+  addedAt?: string
 }
 
 const items = computed<UnifiedItem[]>(() => {
@@ -63,6 +67,7 @@ const items = computed<UnifiedItem[]>(() => {
         hasCover: true,
         coverSrc: coverUrl(dm.bookId),
         trackCount: dm.tracks?.length,
+        addedAt: dm.downloadedAt,
       })
     }
   }
@@ -78,18 +83,22 @@ const items = computed<UnifiedItem[]>(() => {
         hasCover: !!lb.coverDataUrl,
         coverSrc: lb.coverDataUrl,
         trackCount: lb.tracks.length,
+        addedAt: lb.addedAt,
       })
     }
     // Scanned device books
     for (const sb of scannedBooks.value) {
+      const onlineCover = localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true' ? sb.coverUrl : undefined
+      const cover = sb.coverDataUrl || onlineCover
       result.push({
         id: sb.id,
         title: sb.title,
         author: sb.author,
         source: 'local',
-        hasCover: !!sb.coverUrl,
-        coverSrc: localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true' ? sb.coverUrl : undefined,
+        hasCover: !!cover,
+        coverSrc: cover,
         trackCount: sb.tracks.length,
+        addedAt: sb.addedAt,
       })
     }
   }
@@ -116,6 +125,7 @@ const items = computed<UnifiedItem[]>(() => {
         slug: ub.slug,
         isPersonal: true,
         reader: ub.reader,
+        addedAt: ub.created_at,
       })
     }
   }
@@ -132,7 +142,39 @@ const totalCount = computed(() => {
   )
 })
 
-// ── List order: last played first, then started books, then the rest ──
+// ── Search and order ──
+/** Fewer books than this are all in sight */
+const SEARCH_FROM = 6
+const search = ref('')
+const showSearch = computed(() => totalCount.value >= SEARCH_FROM || !!search.value)
+
+const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+type ListItem = UnifiedItem & { pos: ReturnType<typeof resumePosition> }
+const sorts = {
+  // Last played first, then started books, then the rest
+  recent: (a: ListItem, b: ListItem) => rank(a) - rank(b),
+  title: (a: ListItem, b: ListItem) => byText(a.title, b.title),
+  author: (a: ListItem, b: ListItem) =>
+    Number(!a.author) - Number(!b.author) || byText(a.author, b.author) || byText(a.title, b.title),
+  added: (a: ListItem, b: ListItem) => (b.addedAt ?? '').localeCompare(a.addedAt ?? ''),
+}
+type Sort = keyof typeof sorts
+const sortLabels: Record<Sort, string> = {
+  recent: 'myLibrary.sortRecent',
+  title: 'myLibrary.sortTitle',
+  author: 'myLibrary.sortAuthor',
+  added: 'myLibrary.sortAdded',
+}
+const savedSort = localStorage.getItem(STORAGE.LIBRARY_SORT) ?? ''
+const sort = ref<Sort>(savedSort in sorts ? (savedSort as Sort) : 'recent')
+watch(sort, (value) => {
+  try {
+    localStorage.setItem(STORAGE.LIBRARY_SORT, value)
+  } catch {
+    /* Full storage: the choice holds until the app is closed. */
+  }
+})
+
 const player = usePlayer()
 const lastPlayedId = (() => {
   try {
@@ -144,8 +186,15 @@ const lastPlayedId = (() => {
 const currentId = computed(() => player.currentBook.value?.id ?? lastPlayedId)
 
 const listItems = computed(() =>
-  items.value.map((item) => ({ ...item, pos: resumePosition(item.id) })).sort((a, b) => rank(a) - rank(b)),
+  items.value
+    .filter((item) => matchesQuery(search.value, item.title, item.author, item.reader))
+    .map((item) => ({ ...item, pos: resumePosition(item.id) }))
+    .sort(sorts[showSearch.value ? sort.value : 'recent']),
 )
+
+function stopDeleted(id: string) {
+  if (player.currentBook.value?.id === id) player.closePlayer()
+}
 
 function rank(item: { id: string; pos: unknown }): number {
   if (item.id === currentId.value) return 0
@@ -187,6 +236,7 @@ async function handleDelete(item: UnifiedItem) {
     if (!confirm(t('myLibrary.removeFsConfirm', { title: item.title }))) return
     try {
       removeFsBook(item.id)
+      stopDeleted(item.id)
       toast.success(t('myLibrary.removedFs'))
     } catch {
       toast.error(t('myLibrary.deleteError'))
@@ -204,6 +254,7 @@ async function handleDelete(item: UnifiedItem) {
     } else if (item.source === 'downloaded') {
       await downloads.deleteBook(item.id)
     }
+    stopDeleted(item.id)
     toast.success(t('myLibrary.deleted'))
   } catch {
     toast.error(t('myLibrary.deleteError'))
@@ -257,14 +308,13 @@ async function uploadToCloud(item: UnifiedItem) {
       formData.append('files', file)
     }
 
+    // The copy on the device stays: it is what plays offline, with its place and bookmarks
     await api.uploadBook(formData)
 
-    await removeLocalBook(item.id)
-
-    toast.success(t('book.cloudUploadDone'))
+    toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : t('book.cloudUploadFailed'))
+    toast.error(errorText(e))
   } finally {
     uploadingToCloud.value = null
   }
@@ -297,12 +347,19 @@ async function uploadToCloud(item: UnifiedItem) {
       </div>
     </div>
 
+    <div v-if="showSearch" class="mb-4 flex gap-2">
+      <SearchInput v-model="search" class="min-w-0 flex-1" :placeholder="t('library.search')" />
+      <select v-model="sort" class="input-field min-h-11 max-w-[45%] px-3" :aria-label="t('myLibrary.sortAria')">
+        <option v-for="(label, key) in sortLabels" :key="key" :value="key">{{ t(label) }}</option>
+      </select>
+    </div>
+
     <!-- Filter tabs (only when sources are mixed) -->
     <div v-if="visibleFilters.length" class="scrollbar-hide mb-5 flex gap-2 overflow-x-auto">
       <button
         v-for="f in visibleFilters"
         :key="f.key"
-        class="flex-shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors"
+        class="min-h-11 flex-shrink-0 cursor-pointer rounded-full border px-4 text-[12px] font-medium transition-colors"
         :class="
           activeFilter === f.key
             ? 'border-white/10 bg-white/[0.08] text-(--t1)'
@@ -337,7 +394,7 @@ async function uploadToCloud(item: UnifiedItem) {
         </router-link>
         <router-link to="/upload" class="btn btn-primary flex items-center gap-2 text-[13px]">
           <IconPlus :size="16" />
-          {{ t('upload.uploadBtn') }}
+          {{ t('fab.addBook') }}
         </router-link>
       </div>
       <!-- APK without the server: the user's cloud first when its key is here, then the device's own folders -->
@@ -350,10 +407,14 @@ async function uploadToCloud(item: UnifiedItem) {
           class="btn text-[13px]"
           :class="cloud.available.value ? 'btn-secondary' : 'btn-primary'"
         >
-          {{ t('fab.scanHint') }}
+          {{ t('fab.scan') }}
         </router-link>
       </div>
     </div>
+
+    <p v-else-if="listItems.length === 0" class="py-16 text-center text-[14px] text-(--t2)">
+      {{ t('myLibrary.nothingFound') }}
+    </p>
 
     <!-- Book list: one compact row per book -->
     <div v-else class="space-y-0.5">
@@ -407,8 +468,8 @@ async function uploadToCloud(item: UnifiedItem) {
           <button
             v-else-if="serverActions && item.id.startsWith('lb:')"
             class="flex h-11 w-11 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-white/10 hover:text-(--accent)"
-            :title="t('book.uploadToCloud')"
-            :aria-label="t('book.uploadToCloud')"
+            :title="t('myLibrary.cloudHint')"
+            :aria-label="t('myLibrary.cloudHint')"
             @click.prevent="uploadToCloud(item)"
           >
             <IconUpload :size="14" />

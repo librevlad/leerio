@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { STORAGE } from '../constants/storage'
 import { useDownloads } from '../composables/useDownloads'
 import { useLocalBooks } from '../composables/useLocalBooks'
+import { useFileScanner } from '../composables/useFileScanner'
 import { useOfflineCache } from '../composables/useOfflineCache'
 import { useAuth } from '../composables/useAuth'
 import { useUserBooks } from '../composables/useUserBooks'
+import { useLocalData } from '../composables/useLocalData'
+import { useToast } from '../composables/useToast'
 import type { SessionStats } from '../types'
 import { IconTrash, IconDownload } from '../components/shared/icons'
 import { useLocale } from '../composables/useLocale'
+import { errorText } from '../utils/errorText'
 import { formatSize } from '../utils/format'
 import { useCountUp } from '../composables/useCountUp'
 import PaywallModal from '../components/shared/PaywallModal.vue'
@@ -22,31 +25,39 @@ import { usePro } from '../composables/usePro'
 import { saveBackup, restoreBackup } from '../utils/backup'
 import { version } from '../../package.json'
 
-const router = useRouter()
 const { t } = useI18n()
 const { currentLocale, setLocale, LOCALES } = useLocale()
 const dl = useDownloads()
 const { localBooks } = useLocalBooks()
 const { userBooks, loadUserBooks } = useUserBooks()
+const { fsBooks } = useFileScanner()
+const deviceBooks = computed(() => localBooks.value.length + Object.keys(fsBooks.value).length)
+const local = useLocalData()
+const toast = useToast()
 const cache = useOfflineCache()
 const { user, isAdmin, logout, deletionRequest } = useAuth()
 const deletionStep = ref<'idle' | 'code' | 'pending'>('idle')
 const deletionCode = ref('')
 const deletionBusy = ref(false)
-const deletionError = ref(false)
+const deletionError = ref('')
 async function requestDeletion(confirmCode = false) {
   if (deletionBusy.value) return
   deletionBusy.value = true
-  deletionError.value = false
+  deletionError.value = ''
   try {
     const pending = await deletionRequest(confirmCode ? 'confirm' : 'code', deletionCode.value)
     deletionStep.value = pending ? 'pending' : 'code'
     deletionCode.value = ''
-  } catch {
-    deletionError.value = true
+  } catch (e) {
+    deletionError.value = errorText(e, 'code')
   } finally {
     deletionBusy.value = false
   }
+}
+function cancelDeletion() {
+  deletionStep.value = 'idle'
+  deletionCode.value = ''
+  deletionError.value = ''
 }
 onMounted(() => {
   if (user.value)
@@ -62,10 +73,10 @@ const statsLoading = ref(true)
 const yearlyGoal = ref(24)
 const playbackSpeed = ref(bookRate())
 const streak = ref({ current: 0, best: 0 })
-const goalSaving = ref(false)
 const totalBooks = ref<number | null>(null)
 const totalDone = ref(0)
 const showShortcuts = ref(false)
+const hasKeyboard = !window.matchMedia('(pointer: coarse)').matches
 const showPaywall = ref(false)
 const pro = usePro()
 
@@ -163,6 +174,9 @@ onMounted(async () => {
       saveBookRate(undefined, settings.value.playback_speed)
       playbackSpeed.value = bookRate()
     }
+  } else {
+    const kept = await local.getSettings().catch(() => undefined)
+    if (kept) yearlyGoal.value = kept.yearly_goal
   }
   if (streakData.status === 'fulfilled') {
     streak.value = streakData.value
@@ -176,22 +190,31 @@ onMounted(async () => {
 })
 
 async function saveGoal() {
-  goalSaving.value = true
   try {
-    await api.updateUserSettings({ yearly_goal: yearlyGoal.value })
-  } finally {
-    goalSaving.value = false
+    await local.setSettings({ yearly_goal: yearlyGoal.value })
+    if (user.value) await api.updateUserSettings({ yearly_goal: yearlyGoal.value })
+  } catch (e) {
+    toast.error(errorText(e))
   }
 }
 
 async function setSpeed(speed: number) {
   playbackSpeed.value = speed
   saveBookRate(undefined, speed)
-  await api.updateUserSettings({ playback_speed: speed }).catch(() => {})
+  if (user.value) await api.updateUserSettings({ playback_speed: speed }).catch(() => {})
 }
 
 function fmtSize(bytes: number): string {
   return formatSize(bytes, t)
+}
+
+async function removeDownload(bookId: string, title: string) {
+  if (!confirm(t('book.removeDownloadConfirm', { title }))) return
+  try {
+    await dl.deleteBook(bookId)
+  } catch (e) {
+    toast.error(errorText(e))
+  }
 }
 
 function clearCache() {
@@ -206,7 +229,7 @@ async function handleLogout() {
   loggingOut.value = true
   try {
     await logout()
-    router.push('/login')
+    window.location.assign('/login')
   } finally {
     loggingOut.value = false
   }
@@ -229,7 +252,10 @@ async function handleLogout() {
         </div>
         <div class="min-w-0 flex-1">
           <p class="text-[14px] font-semibold text-(--t1)">{{ t('settings.guest') }}</p>
-          <router-link to="/login" class="text-[12px] font-medium text-(--accent) no-underline hover:text-(--accent-2)">
+          <router-link
+            to="/login"
+            class="inline-flex min-h-11 items-center text-[12px] font-medium text-(--accent) no-underline hover:text-(--accent-2)"
+          >
             {{ t('settings.loginForSync') }}
           </router-link>
         </div>
@@ -257,7 +283,7 @@ async function handleLogout() {
               ADMIN
             </span>
           </div>
-          <p class="text-[12px] text-(--t2)">{{ user.email }}</p>
+          <p class="truncate text-[12px] text-(--t2)">{{ user.email }}</p>
         </div>
       </div>
 
@@ -304,7 +330,7 @@ async function handleLogout() {
     <!-- ── Settings groups (2-col on desktop) ─────────────────────── -->
     <div class="grid gap-4 md:grid-cols-2">
       <!-- LEFT column -->
-      <div class="space-y-4">
+      <div class="min-w-0 space-y-4">
         <!-- Playback -->
         <div>
           <p class="settings-group-label">{{ t('settings.playback') }}</p>
@@ -324,19 +350,47 @@ async function handleLogout() {
               </div>
             </div>
             <div class="settings-row">
-              <span class="settings-row-label">{{ t('settings.yearlyGoal') }}</span>
-              <div class="flex items-center gap-3">
+              <span id="yearly-goal" class="settings-row-label">{{ t('settings.yearlyGoal') }}</span>
+              <div class="flex min-w-0 items-center gap-3">
                 <input
                   v-model.number="yearlyGoal"
                   type="range"
                   min="1"
                   max="100"
-                  class="w-36 accent-(--accent)"
+                  aria-labelledby="yearly-goal"
+                  class="h-11 w-36 min-w-0 accent-(--accent)"
                   @change="saveGoal"
                 />
                 <span class="text-[14px] font-bold text-(--accent)">{{ yearlyGoal }}</span>
               </div>
             </div>
+            <button class="settings-row w-full" role="switch" :aria-checked="smartRewind" @click="toggleSmartRewind">
+              <span class="settings-row-label">{{ t('settings.smartRewind') }}</span>
+              <span>{{ smartRewind ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
+            <template v-if="nativeAvailable()">
+              <button
+                class="settings-row w-full"
+                role="switch"
+                :aria-checked="nativeEngine"
+                :disabled="nativeEngineBusy"
+                @click="toggleNativeEngine"
+              >
+                <span class="settings-row-label">{{ t('settings.nativeEngine') }}</span>
+                <span>{{ nativeEngine ? t('settings.audioFocusOn') : t('player.off') }}</span>
+              </button>
+              <p v-if="nativeEngineError" class="px-4 py-2 text-[12px] text-red-400">{{ t('errors.unknown') }}</p>
+            </template>
+            <button
+              v-if="dl.isNative.value && !nativeEngine"
+              class="settings-row w-full"
+              role="switch"
+              :aria-checked="audioFocus"
+              @click="setAudioFocus"
+            >
+              <span class="settings-row-label">{{ t('settings.audioFocus') }}</span>
+              <span>{{ audioFocus ? t('settings.audioFocusOn') : t('player.off') }}</span>
+            </button>
           </div>
         </div>
 
@@ -347,15 +401,12 @@ async function handleLogout() {
               <span class="settings-row-label">{{ t('settings.usageAnalytics') }}</span>
               <span>{{ usageAnalytics ? t('settings.audioFocusOn') : t('player.off') }}</span>
             </button>
-            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.usageAnalyticsHint') }}</p>
             <button class="settings-row w-full" role="switch" :aria-checked="onlineCovers" @click="toggleCovers">
               <span class="settings-row-label">{{ t('settings.onlineCovers') }}</span>
               <span>{{ onlineCovers ? t('settings.audioFocusOn') : t('player.off') }}</span>
             </button>
-            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.onlineCoversHint') }}</p>
           </div>
-          <div v-if="user" class="settings-group">
-            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.deleteHint') }}</p>
+          <div v-if="user" class="settings-group mt-4">
             <button
               v-if="deletionStep === 'idle'"
               class="settings-row w-full text-red-400"
@@ -364,31 +415,36 @@ async function handleLogout() {
             >
               {{ t('settings.deleteRequest') }}
             </button>
-            <div v-else-if="deletionStep === 'code'" class="px-3 py-2">
-              <label for="delete-code">{{ t('settings.deleteCode') }}</label>
+            <form
+              v-else-if="deletionStep === 'code'"
+              class="space-y-3 px-4 py-3"
+              @submit.prevent="requestDeletion(true)"
+            >
+              <p class="text-[12px] text-(--t2)">{{ t('settings.deleteHint') }}</p>
               <input
-                id="delete-code"
                 v-model="deletionCode"
                 inputmode="numeric"
                 maxlength="6"
                 autocomplete="one-time-code"
+                class="input-field min-h-11 w-full px-3.5 py-2.5"
+                :placeholder="t('settings.deleteCode')"
+                :aria-label="t('settings.deleteCode')"
               />
-              <button :disabled="deletionBusy || !/^[0-9]{6}$/.test(deletionCode)" @click="requestDeletion(true)">
-                {{ t('settings.deleteConfirm') }}
-              </button>
-            </div>
-            <p v-else class="px-3 py-2 text-[12px]" role="status">{{ t('settings.deletePending') }}</p>
-            <p v-if="deletionError" class="px-3 py-2 text-[12px] text-red-400" role="alert">
-              {{ t('settings.deleteError') }}
-            </p>
-          </div>
-          <p class="settings-group-label">{{ t('settings.smartRewind') }}</p>
-          <div class="settings-group">
-            <button class="settings-row w-full" role="switch" :aria-checked="smartRewind" @click="toggleSmartRewind">
-              <span class="settings-row-label">{{ t('settings.smartRewind') }}</span>
-              <span>{{ smartRewind ? t('settings.audioFocusOn') : t('player.off') }}</span>
-            </button>
-            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.smartRewindHint') }}</p>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  class="btn btn-danger min-h-11"
+                  :disabled="deletionBusy || !/^[0-9]{6}$/.test(deletionCode)"
+                >
+                  {{ t('settings.deleteConfirm') }}
+                </button>
+                <button type="button" class="btn btn-ghost min-h-11" @click="cancelDeletion">
+                  {{ t('common.cancel') }}
+                </button>
+              </div>
+            </form>
+            <p v-else class="px-4 py-3 text-[12px]" role="status">{{ t('settings.deletePending') }}</p>
+            <p v-if="deletionError" class="px-4 py-2 text-[12px] text-red-400" role="alert">{{ deletionError }}</p>
           </div>
         </div>
 
@@ -397,7 +453,6 @@ async function handleLogout() {
           <p class="settings-group-label">{{ t('settings.language') }}</p>
           <div class="settings-group">
             <div class="settings-row">
-              <span class="settings-row-label">{{ t('settings.language') }}</span>
               <div class="settings-segment">
                 <button
                   v-for="locale in LOCALES"
@@ -406,7 +461,7 @@ async function handleLogout() {
                   :class="currentLocale === locale.code ? 'settings-segment-active' : ''"
                   @click="setLocale(locale.code)"
                 >
-                  {{ locale.flag }} {{ locale.label }}
+                  {{ locale.label }}
                 </button>
               </div>
             </div>
@@ -429,8 +484,9 @@ async function handleLogout() {
                   </p>
                 </div>
                 <button
-                  class="shrink-0 rounded-full p-2 text-(--t3) transition-colors hover:bg-red-500/15 hover:text-red-400"
-                  @click="dl.deleteBook(b.bookId)"
+                  class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-red-500/15 hover:text-red-400"
+                  :aria-label="t('book.deleteDownload')"
+                  @click="removeDownload(b.bookId, b.title)"
                 >
                   <IconTrash :size="14" />
                 </button>
@@ -444,34 +500,7 @@ async function handleLogout() {
       </div>
 
       <!-- RIGHT column -->
-      <div class="space-y-4">
-        <div v-if="nativeAvailable()">
-          <p class="settings-group-label">{{ t('settings.nativeEngine') }}</p>
-          <div class="settings-group">
-            <button
-              class="settings-row w-full"
-              role="switch"
-              :aria-checked="nativeEngine"
-              :disabled="nativeEngineBusy"
-              @click="toggleNativeEngine"
-            >
-              <span class="settings-row-label">{{ t('settings.nativeEngine') }}</span>
-              <span>{{ nativeEngine ? t('settings.audioFocusOn') : t('player.off') }}</span>
-            </button>
-            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.nativeEngineHint') }}</p>
-            <p v-if="nativeEngineError" class="px-3 py-2 text-[12px] text-red-400">{{ t('common.error') }}</p>
-          </div>
-        </div>
-        <div v-if="dl.isNative.value && !nativeEngine">
-          <p class="settings-group-label">{{ t('settings.audioFocus') }}</p>
-          <div class="settings-group">
-            <button class="settings-row w-full" role="switch" :aria-checked="audioFocus" @click="setAudioFocus">
-              <span class="settings-row-label">{{ t('settings.audioFocus') }}</span>
-              <span>{{ audioFocus ? t('settings.audioFocusOn') : t('player.off') }}</span>
-            </button>
-            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.audioFocusHint') }}</p>
-          </div>
-        </div>
+      <div class="min-w-0 space-y-4">
         <!-- Data -->
         <div>
           <p class="settings-group-label">{{ t('settings.storage') }}</p>
@@ -482,7 +511,7 @@ async function handleLogout() {
                 <span class="text-[12px] text-(--t3)">{{ fmtSize(cacheBytes) }}</span>
                 <button
                   v-if="cacheBytes > 0"
-                  class="text-[12px] font-medium text-(--accent) transition-colors hover:text-(--accent-2)"
+                  class="min-h-11 text-[12px] font-medium text-(--accent) transition-colors hover:text-(--accent-2)"
                   @click="clearCache"
                 >
                   {{ t('settings.clearCache') }}
@@ -491,16 +520,15 @@ async function handleLogout() {
             </div>
             <div class="settings-row">
               <span class="settings-row-label">{{ t('settings.storageLocal') }}</span>
-              <span class="text-[12px] text-(--t3)">{{ localBooks.length }}</span>
+              <span class="text-[12px] text-(--t3)">{{ deviceBooks }}</span>
             </div>
           </div>
         </div>
 
-        <!-- Portable metadata backup, without audio or account secrets -->
+        <!-- Backup -->
         <div>
           <p class="settings-group-label">{{ t('settings.backup') }}</p>
           <div class="settings-group">
-            <p class="px-3 py-2 text-[12px] text-(--t3)">{{ t('settings.backupHint') }}</p>
             <button class="settings-row w-full" :disabled="backupBusy" @click="exportBackup">
               {{ t('settings.backupExport') }}
             </button>
@@ -519,10 +547,14 @@ async function handleLogout() {
         </div>
 
         <!-- Shortcuts (collapsible) -->
-        <div>
-          <p class="settings-group-label">{{ t('settings.shortcuts') }}</p>
+        <div v-if="hasKeyboard">
           <div class="settings-group">
-            <button v-ripple class="settings-row w-full" @click="showShortcuts = !showShortcuts">
+            <button
+              v-ripple
+              class="settings-row w-full"
+              :aria-expanded="showShortcuts"
+              @click="showShortcuts = !showShortcuts"
+            >
               <span class="settings-row-label">{{ t('settings.shortcuts') }}</span>
               <span class="text-[12px] text-(--t3) transition-transform" :class="showShortcuts ? 'rotate-90' : ''"
                 >▸</span
@@ -598,7 +630,7 @@ async function handleLogout() {
                 class="rounded px-2 py-0.5 text-[11px] font-bold"
                 :class="user.plan === 'premium' ? 'bg-(--accent) text-(--bg)' : 'bg-white/[0.06] text-(--t2)'"
               >
-                {{ user.plan === 'premium' ? 'Premium' : 'Free' }}
+                {{ user.plan === 'premium' ? t('pro.active') : t('pro.free') }}
               </span>
             </div>
             <div v-if="user.plan !== 'premium'" class="settings-row">
@@ -636,7 +668,7 @@ async function handleLogout() {
               <span class="text-[12px] text-(--t3)">{{ totalBooks ?? '—' }}</span>
             </div>
             <router-link to="/legal/dmca" class="settings-row no-underline hover:bg-(--card-hover)">
-              <span class="settings-row-label">DMCA Policy</span>
+              <span class="settings-row-label">{{ t('dmca.title') }}</span>
               <span class="text-[12px] text-(--t3)">&#x203A;</span>
             </router-link>
           </div>
@@ -645,9 +677,9 @@ async function handleLogout() {
     </div>
 
     <!-- ── Logout ─────────────────────────────────────────────── -->
-    <div class="mt-6 text-center">
+    <div v-if="user" class="mt-6 text-center">
       <button
-        class="text-[13px] font-medium text-red-400 transition-colors hover:text-red-300 disabled:opacity-50"
+        class="min-h-11 px-4 text-[13px] font-medium text-red-400 transition-colors hover:text-red-300 disabled:opacity-50"
         :disabled="loggingOut"
         @click="handleLogout"
       >
@@ -670,14 +702,14 @@ async function handleLogout() {
 
 /* ── Stat bar ────────────────────────────────────────────────── */
 .settings-stat-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
   background: rgba(0, 0, 0, 0.25);
   border-radius: 12px;
   overflow: hidden;
 }
 
 .settings-stat-cell {
-  flex: 1;
   padding: 12px 8px;
   text-align: center;
   border-right: 1px solid rgba(255, 255, 255, 0.05);
@@ -718,6 +750,7 @@ async function handleLogout() {
 }
 
 .settings-row {
+  min-height: 44px;
   padding: 13px 16px;
   display: flex;
   justify-content: space-between;
@@ -731,6 +764,8 @@ async function handleLogout() {
 }
 
 .settings-row-label {
+  min-width: 0;
+  text-align: left;
   font-size: 13px;
   color: var(--t1);
 }
@@ -770,15 +805,16 @@ async function handleLogout() {
 /* ── Language segment ────────────────────────────────────────── */
 .settings-segment {
   display: flex;
+  width: 100%;
   background: rgba(255, 255, 255, 0.04);
   border-radius: 10px;
   padding: 3px;
 }
 
 .settings-segment-btn {
-  flex: 1;
+  flex: 1 1 auto;
   text-align: center;
-  padding: 10px 12px;
+  padding: 10px 8px;
   font-size: 13px;
   border-radius: 8px;
   color: var(--t3);

@@ -1,0 +1,70 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { ref } from 'vue'
+import i18n from '../i18n'
+import { useBooks } from '../composables/useBooks'
+import { useLocalData } from '../composables/useLocalData'
+import { clearAll } from '../test/idbMemory'
+import type { Book } from '../types'
+import MemoryView from './MemoryView.vue'
+
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
+vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(false) }) }))
+const loadBook = vi.hoisted(() => vi.fn())
+vi.mock('../composables/usePlayer', () => ({
+  usePlayer: () => ({ loadBook, formatTime: (seconds: number) => String(seconds) }),
+}))
+const api = vi.hoisted(() => ({ getBooks: vi.fn() }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
+
+const kobzar = { id: '7', title: 'Кобзар', author: 'Тарас Шевченко', mp3_count: 5 } as Book
+const local = useLocalData()
+
+async function open() {
+  const w = mount(MemoryView, { global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub } } })
+  await flushPromises()
+  await flushPromises()
+  return w
+}
+
+beforeEach(async () => {
+  clearAll()
+  vi.clearAllMocks()
+  i18n.global.locale.value = 'ru'
+  useBooks().books.value = []
+  api.getBooks.mockReset().mockRejectedValue(new TypeError('Failed to fetch'))
+  await local.addBookmark('7', { track: 2, time: 40, note: 'Думка', ts: '2026-12-24' })
+})
+
+describe('Memory', () => {
+  it('names a book that was opened, and plays it from the mark, without the server', async () => {
+    await local.rememberBook(kobzar)
+    const w = await open()
+    expect(w.text()).toContain('Кобзар')
+    expect(w.text()).not.toContain('Неизвестная книга')
+    expect(api.getBooks).not.toHaveBeenCalled()
+    await w.find('button.btn-primary').trigger('click')
+    expect(loadBook).toHaveBeenCalledWith(expect.objectContaining({ id: '7' }), 2, true, 40)
+  })
+
+  it('names a book seen only in the catalog', async () => {
+    api.getBooks.mockReset().mockResolvedValue([kobzar])
+    await useBooks().load()
+    useBooks().books.value = []
+    expect((await open()).text()).toContain('Кобзар')
+    expect(api.getBooks).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for the catalog when a synced mark is of a book never seen here', async () => {
+    api.getBooks.mockReset().mockResolvedValue([kobzar])
+    const w = await open()
+    expect(w.text()).toContain('Кобзар')
+    expect(w.text()).toContain('Слушать с этого места')
+  })
+
+  it('stays usable when the title cannot be found out', async () => {
+    const w = await open()
+    expect(w.text()).toContain('Думка')
+    expect(w.text()).toContain('Неизвестная книга')
+  })
+})

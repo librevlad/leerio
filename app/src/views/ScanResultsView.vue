@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useFileScanner, isLikelyNotBook } from '../composables/useFileScanner'
+import { saveErrorText } from '../composables/useLocalBooks'
 import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
 import { usePlayer } from '../composables/usePlayer'
 import { formatSize } from '../utils/format'
-import { IconCheck, IconArrowLeft } from '../components/shared/icons'
+import { IconCheck, IconArrowLeft, IconFolder } from '../components/shared/icons'
 import PaywallModal from '../components/shared/PaywallModal.vue'
 import { STORAGE } from '../constants/storage'
 import { usePro, FREE_BOOKS } from '../composables/usePro'
@@ -36,9 +37,13 @@ const hasScanned = ref(false)
 
 const selectedCount = computed(() => selected.value.size)
 
-onMounted(async () => {
+const denied = scanner.accessDenied
+
+async function runScan() {
+  hasScanned.value = false
   const found = await scanner.scan()
   scannedBooks.value = found
+  selected.value = new Set()
   hasScanned.value = true
 
   // Select all except "not a book" heuristic, as many as the plan allows
@@ -51,7 +56,28 @@ onMounted(async () => {
   }
 
   track('scan_completed', { found: found.length })
+}
+
+// Android asks only so many times; after that access is given in its settings, and the listener comes back from there
+let inSettings = false
+
+async function giveAccess() {
+  if (denied.value === 'ask') return runScan()
+  inSettings = true
+  await scanner.openAccessSettings()
+}
+
+function onVisible() {
+  if (document.visibilityState !== 'visible' || !inSettings) return
+  inSettings = false
+  void runScan()
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisible)
+  void runScan()
 })
+onUnmounted(() => document.removeEventListener('visibilitychange', onVisible))
 
 function toggle(id: string) {
   if (selected.value.has(id)) {
@@ -93,7 +119,12 @@ function addSelected() {
     return
   }
 
-  scanner.addFsBooks(books)
+  try {
+    scanner.addFsBooks(books)
+  } catch (e) {
+    toast.error(saveErrorText(e, t, 'upload.errAddFailed'))
+    return
+  }
   toast.success(t('scan.added', books.length))
   track('scan_books_added', { count: books.length })
   localStorage.setItem(STORAGE.ONBOARDED, '1')
@@ -108,19 +139,24 @@ function fmtSize(bytes: number): string {
 <template>
   <div class="min-h-dvh min-h-screen px-4 py-6" style="background: var(--bg)">
     <!-- Header -->
-    <div class="mb-6 flex items-center gap-3">
-      <button class="flex items-center text-(--t3) hover:text-(--t1)" @click="router.back()">
+    <div class="mb-6 flex items-center gap-1">
+      <button
+        class="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center text-(--t3) hover:text-(--t1)"
+        :aria-label="t('common.back')"
+        @click="router.back()"
+      >
         <IconArrowLeft :size="20" />
       </button>
       <div class="flex-1">
-        <h1 v-if="hasScanned" class="text-[18px] font-bold text-(--t1)">
+        <h1 v-if="denied" class="text-[18px] font-bold text-(--t1)">{{ t('scan.denied') }}</h1>
+        <h1 v-else-if="hasScanned" class="text-[18px] font-bold text-(--t1)">
           {{ t('scan.found', scannedBooks.length) }}
         </h1>
         <h1 v-else class="text-[18px] font-bold text-(--t1)">{{ t('scan.scanning') }}</h1>
       </div>
       <button
         v-if="scannedBooks.length"
-        class="text-[12px] font-semibold text-(--accent)"
+        class="min-h-11 px-2 text-[12px] font-semibold text-(--accent)"
         @click="selectedCount === scannedBooks.length ? deselectAll() : selectAll()"
       >
         {{ selectedCount === scannedBooks.length ? t('scan.deselectAll') : t('scan.selectAll') }}
@@ -131,16 +167,25 @@ function fmtSize(bytes: number): string {
     <div v-if="scanner.scanning.value" class="mb-6 flex flex-col items-center gap-3 py-8">
       <div class="h-8 w-8 animate-spin rounded-full border-2 border-(--accent) border-t-transparent" />
       <p class="text-[13px] text-(--t3)">{{ t('scan.scanningDir', { dir: scanner.scanProgress.value }) }}</p>
-      <button class="text-[12px] text-(--t3) hover:text-(--t1)" @click="cancelScan">
+      <button class="min-h-11 px-4 text-[12px] text-(--t3) hover:text-(--t1)" @click="cancelScan">
         {{ t('scan.cancel') }}
       </button>
     </div>
 
-    <!-- No results -->
-    <div v-else-if="hasScanned && !scannedBooks.length" class="py-12 text-center">
-      <div class="mb-4 text-[40px]">📂</div>
-      <p class="text-[14px] text-(--t2)">{{ t('scan.nothingFound') }}</p>
-      <p class="mt-2 text-[12px] text-(--t3)">{{ t('scan.tryFolder') }}</p>
+    <!-- Nothing to show: no access, or no books in the folders -->
+    <div v-else-if="denied || (hasScanned && !scannedBooks.length)" class="flex flex-col items-center gap-4 py-12">
+      <IconFolder :size="48" class="text-(--t3)" />
+      <p v-if="!denied" class="text-[14px] text-(--t2)">{{ t('scan.nothingFound') }}</p>
+      <button v-if="denied" class="btn btn-primary min-h-11" @click="giveAccess">
+        {{ t(denied === 'ask' ? 'scan.allow' : 'scan.openSettings') }}
+      </button>
+      <router-link
+        :to="{ path: '/upload', query: { tab: 'local' } }"
+        class="btn min-h-11"
+        :class="denied ? 'btn-ghost' : 'btn-primary'"
+      >
+        {{ t('fab.local') }}
+      </router-link>
     </div>
 
     <!-- Book list -->
