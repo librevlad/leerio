@@ -83,8 +83,10 @@ def test_history(client):
     assert len(client.get("/api/history").json()) == 3
     client.delete(f"/api/history/{listened[0]['id']}")
     assert len(client.get("/api/history").json()) == 2
+    assert client.get("/api/history/actions").json() == ["listen", "rated"]
     client.delete("/api/history")
     assert client.get("/api/history").json() == []
+    assert client.get("/api/history/actions").json() == []
     # The book keeps its stars
     assert client.get("/api/user/ratings/all").json() == {"1": 4}
 
@@ -112,6 +114,76 @@ def test_password(client, account):
     assert db.check_password(account["user_id"], "new-password")
 
 
+@pytest.fixture()
+def mailbox(client, account, monkeypatch):
+    """Codes and notices by address, and no limit left over from another test."""
+    from server import api
+
+    api.limiter.reset()
+    mail = {}
+
+    async def code(to, code):
+        mail[to] = code
+        return True
+
+    async def changed(to):
+        mail[to] = "changed"
+        return True
+
+    monkeypatch.setattr(api, "send_email_change_code", code)
+    monkeypatch.setattr(api, "send_email_changed", changed)
+    return mail
+
+
+NEW_EMAIL = {"email": " New@example.com ", "password": "old-password"}
+
+
+def test_email_is_changed_by_a_code_to_the_new_address(client, account, mailbox):
+    assert client.post("/api/auth/email/code", json=NEW_EMAIL).status_code == 200
+    assert list(mailbox) == ["new@example.com"]
+    body = {"email": NEW_EMAIL["email"], "code": mailbox["new@example.com"]}
+    assert client.post("/api/auth/email/confirm", json=body).json() == {"email": "new@example.com"}
+    assert db.verify_user_password("new@example.com", "old-password")["user_id"] == account["user_id"]
+    assert mailbox[account["email"]] == "changed"
+
+
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [({"password": "wrong-password"}, 400), ({"email": "taken@example.com"}, 409), ({"email": "no-at-sign"}, 422)],
+)
+def test_email_change_is_refused(client, account, mailbox, change, status):
+    db.register_user("taken@example.com", "Інша", "password-3")
+    assert client.post("/api/auth/email/code", json={**NEW_EMAIL, **change}).status_code == status
+    assert mailbox == {}
+
+
+def test_email_stays_after_a_wrong_code_or_one_of_another_account(client, account, mailbox):
+    client.post("/api/auth/email/code", json=NEW_EMAIL)
+    code = mailbox["new@example.com"]
+
+    def confirm(code):
+        return client.post("/api/auth/email/confirm", json={"email": "new@example.com", "code": code})
+
+    assert confirm("000000").status_code == 400
+    act_as(client, OTHER)
+    assert confirm(code).status_code == 400
+    assert db.get_user_by_id(account["user_id"])["email"] == account["email"]
+
+
+def test_email_taken_while_the_code_was_on_its_way(client, account, mailbox):
+    client.post("/api/auth/email/code", json=NEW_EMAIL)
+    db.register_user("new@example.com", "Інша", "password-3")
+    body = {"email": "new@example.com", "code": mailbox["new@example.com"]}
+    assert client.post("/api/auth/email/confirm", json=body).status_code == 409
+
+
+def test_email_change_needs_a_working_mail(client, account):
+    from server import api
+
+    api.limiter.reset()
+    assert client.post("/api/auth/email/code", json=NEW_EMAIL).status_code == 503
+
+
 def test_database_of_an_earlier_version(client):
     conn = db._get_conn()
     conn.execute("ALTER TABLE user_quotes DROP COLUMN book_id")
@@ -129,6 +201,30 @@ def test_reset_password_signs_in(anon_client):
     body = {"email": "listener@example.com", "code": code, "password": "new-password"}
     answer = anon_client.post("/api/auth/reset-password", json=body).json()
     assert answer["email"] == "listener@example.com" and answer["user_id"]
+
+
+def test_reset_code_is_checked_before_a_new_password(anon_client):
+    from server import api
+
+    api.limiter.reset()
+    email = "listener@example.com"
+    db.register_user(email, "Імʼя", "old-password")
+    db.activate_user(email)
+    code = db.create_verification_code(email, "password_reset")
+    check = "/api/auth/reset-password/check"
+    assert anon_client.post(check, json={"email": email, "code": "000000"}).status_code == 400
+    assert anon_client.post(check, json={"email": email, "code": code}).status_code == 200
+    body = {"email": email, "code": code, "password": "new-password"}
+    assert anon_client.post("/api/auth/reset-password", json=body).status_code == 200
+
+
+def test_checking_a_code_costs_the_same_attempts(anon_client):
+    email = "listener@example.com"
+    code = db.create_verification_code(email, "password_reset")
+    for _ in range(5):
+        assert not db.verify_code(email, "000000", "password_reset", use_up=False)
+    assert not db.verify_code(email, code, "password_reset", use_up=False)
+    assert not db.verify_code(email, code, "password_reset")
 
 
 def test_a_window_without_an_account_is_a_guest_whatever_the_cookie(anon_client):

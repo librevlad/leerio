@@ -56,3 +56,12 @@ def test_admin_without_password_cannot_sign_in_with_one(db, monkeypatch):
     assert _users(db)[0]["password_hash"] is None
     for guess in ("", "boss@example.com"):
         assert db.verify_user_password("boss@example.com", guess) is None
+
+
+def test_admin_who_changed_the_email_is_not_created_again(db, monkeypatch):
+    monkeypatch.setattr(db, "ADMIN_EMAIL", "boss@example.com")
+    monkeypatch.setattr(db, "ADMIN_PASSWORD", "first password")
+    db.init_db()
+    assert db.change_user_email(_users(db)[0]["user_id"], "new@example.com")
+    db.init_db()
+    assert [user["email"] for user in _users(db)] == ["new@example.com"]

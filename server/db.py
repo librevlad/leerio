@@ -457,9 +457,12 @@ def _ensure_seed_user(conn: sqlite3.Connection):
     if not ADMIN_EMAIL:
         return
     pw_hash = _hash_password(ADMIN_PASSWORD) if ADMIN_PASSWORD else None
-    row = conn.execute("SELECT password_hash FROM users WHERE email = ?", (ADMIN_EMAIL,)).fetchone()
+    user_id = hashlib.sha256(ADMIN_EMAIL.encode()).hexdigest()[:16]
+    # By id too: the admin may have changed the address since
+    row = conn.execute(
+        "SELECT user_id, password_hash FROM users WHERE email = ? OR user_id = ?", (ADMIN_EMAIL, user_id)
+    ).fetchone()
     if not row:
-        user_id = hashlib.sha256(ADMIN_EMAIL.encode()).hexdigest()[:16]
         conn.execute(
             "INSERT INTO users (user_id, email, name, password_hash, role) VALUES (?, ?, ?, ?, ?)",
             (user_id, ADMIN_EMAIL, ADMIN_NAME or ADMIN_EMAIL.split("@")[0], pw_hash, "admin"),
@@ -467,7 +470,7 @@ def _ensure_seed_user(conn: sqlite3.Connection):
         conn.commit()
         logger.info("Admin user created")
     elif pw_hash and not row["password_hash"]:
-        conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (pw_hash, ADMIN_EMAIL))
+        conn.execute("UPDATE users SET password_hash = ? WHERE user_id = ?", (pw_hash, row["user_id"]))
         conn.commit()
         logger.info("Admin user password set")
 
@@ -598,8 +601,8 @@ def create_verification_code(email: str, code_type: str) -> str:
     return code
 
 
-def verify_code(email: str, code: str, code_type: str) -> bool:
-    """Check code validity. Increments attempts on failure. Returns True if valid."""
+def verify_code(email: str, code: str, code_type: str, use_up: bool = True) -> bool:
+    """Check a code; a wrong one costs an attempt. A right one works once, unless it is only being checked."""
     conn = _get_conn()
     with conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -616,7 +619,8 @@ def verify_code(email: str, code: str, code_type: str) -> bool:
                 (email, code_type),
             )
             return False
-        conn.execute("DELETE FROM verification_codes WHERE email = ? AND type = ?", (email, code_type))
+        if use_up:
+            conn.execute("DELETE FROM verification_codes WHERE email = ? AND type = ?", (email, code_type))
         return True
 
 
@@ -646,6 +650,17 @@ def rename_user(user_id: str, name: str):
     conn = _get_conn()
     conn.execute("UPDATE users SET name = ? WHERE user_id = ?", (name, user_id))
     conn.commit()
+
+
+def change_user_email(user_id: str, email: str) -> bool:
+    """False when another account has this address."""
+    conn = _get_conn()
+    try:
+        with conn:
+            conn.execute("UPDATE users SET email = ? WHERE user_id = ?", (email, user_id))
+    except sqlite3.IntegrityError:
+        return False
+    return True
 
 
 def check_password(user_id: str, password: str) -> bool:
@@ -1263,6 +1278,14 @@ def get_user_history(
     return [dict(r) for r in rows]
 
 
+def get_user_history_actions(user_id: str) -> list[str]:
+    """Kinds of entries this history has."""
+    rows = _get_conn().execute(
+        "SELECT DISTINCT action FROM user_history WHERE user_id = ? AND hidden = 0 ORDER BY action", (user_id,)
+    )
+    return [row["action"] for row in rows]
+
+
 def delete_user_history(user_id: str, entry_id: int | None = None):
     """Delete one entry, or all of them. A rating lives in its entry: that one is only taken out of the list."""
     conn = _get_conn()
@@ -1493,7 +1516,7 @@ def get_session_stats(user_id: str, days: int = 7) -> dict:
            GROUP BY hour ORDER BY cnt DESC LIMIT 1""",
         (user_id,),
     ).fetchone()
-    peak_hour = peak_row["hour"] if peak_row else 0
+    peak_hour = peak_row["hour"] if peak_row else None
 
     return {
         "total_hours": total_hours,
