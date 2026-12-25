@@ -229,7 +229,14 @@ async function removeQuote(quote: Quote) {
 
 async function addCollection(name: string, books: string[] = []): Promise<Collection> {
   const ids = (await local.storedCollections()).map((c) => c.id + 1)
-  const col = { id: Math.max(Date.now(), ...ids), name, books, description: '', created: new Date().toISOString() }
+  // A copy: IndexedDB refuses the reactive lists of the screens
+  const col = {
+    id: Math.max(Date.now(), ...ids),
+    name,
+    books: [...books],
+    description: '',
+    created: new Date().toISOString(),
+  }
   await local.saveCollection(col)
   changed('collections')
   return col
@@ -237,7 +244,7 @@ async function addCollection(name: string, books: string[] = []): Promise<Collec
 
 async function editCollection(id: number, patch: Partial<Pick<Collection, 'name' | 'description' | 'books'>>) {
   const now = (await local.storedCollections()).find((c) => c.id === id)
-  if (now) await local.saveCollection({ ...now, ...patch, dirty: true })
+  if (now) await local.saveCollection({ ...now, ...patch, books: [...(patch.books ?? now.books)], dirty: true })
   changed('collections')
 }
 

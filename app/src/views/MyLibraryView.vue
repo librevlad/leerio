@@ -25,7 +25,7 @@ import type { TTSJob, UserBook } from '@/types'
 const { t } = useI18n()
 const toast = useToast()
 const { userBooks, ttsJobs, loading: ubLoading, loadUserBooks, loadTTSJobs, deleteBook, pollJob } = useUserBooks()
-const { localBooks, removeLocalBook, getLocalBook, getLocalAudioUrl } = useLocalBooks()
+const { localBooks, removeLocalBook, linkToCloud, getLocalBook, getLocalAudioUrl } = useLocalBooks()
 const downloads = useDownloads()
 const { fsBooks, fetchMissingCovers, removeFsBook } = useFileScanner()
 const scannedBooks = computed(() => Object.values(fsBooks.value))
@@ -53,6 +53,14 @@ interface UnifiedItem {
   reader?: string
   addedAt?: string
 }
+
+/** Books of the device whose copy is on the server: one row for both */
+const inCloud = computed(() => {
+  const uploaded = new Set(userBooks.value.map((book) => book.id))
+  return new Map(
+    localBooks.value.flatMap(({ id, cloudId }) => (cloudId && uploaded.has(cloudId) ? [[id, cloudId]] : [])),
+  )
+})
 
 const items = computed<UnifiedItem[]>(() => {
   const result: UnifiedItem[] = []
@@ -106,7 +114,9 @@ const items = computed<UnifiedItem[]>(() => {
 
   // Uploaded / TTS books + owned catalog books
   if (activeFilter.value === 'all' || activeFilter.value === 'uploaded') {
+    const copies = new Set(activeFilter.value === 'all' ? inCloud.value.values() : [])
     for (const ub of userBooks.value) {
+      if (copies.has(ub.id)) continue
       const isCatalog = (ub.source as string) === 'catalog'
       result.push({
         id: ub.id,
@@ -139,7 +149,8 @@ const totalCount = computed(() => {
     downloads.downloadedBooks.value.length +
     localBooks.value.length +
     scannedBooks.value.length +
-    userBooks.value.length
+    userBooks.value.length -
+    inCloud.value.size
   )
 })
 
@@ -321,7 +332,7 @@ async function uploadToCloud(item: UnifiedItem) {
     }
 
     // The copy on the device stays: it is what plays offline, with its place and bookmarks
-    await api.uploadBook(formData)
+    linkToCloud(item.id, (await api.uploadBook(formData)).id)
 
     toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
@@ -507,7 +518,7 @@ async function uploadToCloud(item: UnifiedItem) {
             {{ t('myLibrary.uploading') }}
           </div>
           <button
-            v-else-if="serverActions && item.id.startsWith('lb:')"
+            v-else-if="serverActions && item.id.startsWith('lb:') && !inCloud.has(item.id)"
             class="flex h-11 w-11 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-white/10 hover:text-(--accent)"
             :title="t('myLibrary.cloudHint')"
             :aria-label="t('myLibrary.cloudHint')"

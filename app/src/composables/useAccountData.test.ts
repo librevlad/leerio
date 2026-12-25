@@ -265,15 +265,20 @@ describe('the ways one person could still reach the data of another', () => {
   it('an answer that comes after the sign-out is not written for the next one', async () => {
     accounts.anna!.progress = { '7': 40 }
     accounts.anna!.status = { '7': { status: 'reading', updated: '2026-12-24T10:00:00Z' } }
-    slow = { path: /progress|book-status|bookmarks/, answers: [] }
+    slow = { path: /progress|book-status|bookmarks|logout/, answers: [] }
     const { answers } = slow
     const app = await openApp()
     await app.signIn('anna')
     expect(answers.length).toBeGreaterThan(0)
-    slow = null
-    await app.auth.logout()
-    answers.forEach((release) => release())
+    const late = answers.splice(0)
+    const leaving = app.auth.logout()
     await app.settle()
+    // The server is slow with the sign-out too: the window still waits for it
+    late.forEach((release) => release())
+    await app.settle()
+    slow = null
+    answers.forEach((release) => release())
+    await leaving
     expect(await app.local.getAllProgress()).toEqual({})
     expect(await app.local.getAllBookStatuses()).toEqual({})
     const next = await openApp()

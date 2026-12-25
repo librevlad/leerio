@@ -203,6 +203,11 @@ export function useLocalBooks() {
     }
   }
 
+  /** `cloudId`: the copy of the book on the server */
+  function linkToCloud(id: string, cloudId: string) {
+    saveMeta(loadMeta().map((b) => (b.id === id ? { ...b, cloudId } : b)))
+  }
+
   async function removeLocalBook(id: string) {
     const all = loadMeta().filter((b) => b.id !== id)
     saveMeta(all)
@@ -254,6 +259,7 @@ export function useLocalBooks() {
     localBooks,
     addLocalBook,
     editLocalBook,
+    linkToCloud,
     removeLocalBook,
     getLocalBook,
     getLocalAudioUrl,

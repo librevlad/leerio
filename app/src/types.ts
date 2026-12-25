@@ -330,6 +330,8 @@ export interface LocalBook {
   tracks: LocalTrack[]
   coverDataUrl?: string
   addedAt: string
+  /** Its copy on the server, for the account that uploaded it */
+  cloudId?: string
 }
 
 // ── Filesystem Book types (scanned from device) ─────────────────────────

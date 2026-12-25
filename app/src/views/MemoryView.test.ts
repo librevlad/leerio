@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import i18n from '../i18n'
 import { useBooks } from '../composables/useBooks'
 import { useLocalData } from '../composables/useLocalData'
+import { useToast } from '../composables/useToast'
 import { clearAll } from '../test/idbMemory'
 import type { Book } from '../types'
 import MemoryView from './MemoryView.vue'
@@ -66,5 +67,35 @@ describe('Memory', () => {
     const w = await open()
     expect(w.text()).toContain('Думка')
     expect(w.text()).toContain('Неизвестная книга')
+  })
+
+  it.each([
+    ['Закладка', async () => (await local.getBookmarks('7')).map((b) => b.note)],
+    ['Заметка', async () => Object.values(await local.getRecords('notes'))],
+    ['Цитата', async () => (await local.getQuotes()).map((q) => q.text)],
+  ])('%s: corrected, deleted and brought back', async (kind, stored) => {
+    await local.setRecord('notes', '7', 'Думка')
+    await local.addQuote({ text: 'Думка', book: 'Кобзар', author: '', ts: '', bookId: '7' })
+    const w = await open()
+    const card = () => w.findAll('article').find((a) => a.text().startsWith(kind))!
+    const edit = () => card().get('button[aria-label="Изменить"]').trigger('click')
+    await edit()
+    await card().get('textarea').setValue('Нова думка')
+    await card().get('form').trigger('submit')
+    await flushPromises()
+    expect(await stored()).toEqual(['Нова думка'])
+    expect(card().text()).toContain('Нова думка')
+
+    await edit()
+    await card()
+      .findAll('button')
+      .find((b) => b.text() === 'Удалить')!
+      .trigger('click')
+    await flushPromises()
+    expect(await stored()).toEqual([])
+    const { toasts } = useToast()
+    toasts.value[toasts.value.length - 1]!.action!.run()
+    await flushPromises()
+    expect(await stored()).toEqual(['Нова думка'])
   })
 })

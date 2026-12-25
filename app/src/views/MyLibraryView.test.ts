@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { enableAutoUnmount, mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import i18n from '../i18n'
+import { useRecords } from '@/composables/useRecords'
 import MyLibraryView from './MyLibraryView.vue'
 
+vi.mock('idb-keyval', () => import('@/test/idbMemory'))
 const env = vi.hoisted(() => ({ native: true, server: false, cloud: false }))
 
 vi.mock('@capacitor/core', () => ({
@@ -233,5 +235,18 @@ describe('My Library: search and order', () => {
     await w.get('select').setValue(by)
     expect(titles(w)).toEqual(expected)
     expect(titles(await open(many))).toEqual(expected)
+  })
+
+  it('a tag shows its books and is found by the search', async () => {
+    const { saveBookRecord } = useRecords()
+    await saveBookRecord('tags', 'lb:Вий', ['страшне'])
+    const w = await open(many)
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'страшне')!
+      .trigger('click')
+    expect(titles(w)).toEqual(['Вий'])
+    await searchFor(w, 'СТРАШНЕ')
+    expect(titles(w)).toEqual(['Вий'])
   })
 })
