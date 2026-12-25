@@ -1,0 +1,63 @@
+
+Running 9 tests using 1 worker
+
+WALK 389fb04 791a38b same number on the device before the move: + + + +
+WALK 389fb04 791a38b same number first opening, new build | screens: + + + + | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 791a38b same number second opening, new build | screens: + + + + | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 791a38b same number third opening, new build | screens: + + + + | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 791a38b same number END device: + + + + | server: + + + + | shown: true,true
+  ✓  1 [phone] › e2e/walk/accept5.spec.ts:75:3 › A1: 791a38b meets a new empty server, same number (35.7s)
+WALK 389fb04 791a38b another account on the device before the move: + + + +
+WALK 389fb04 791a38b another account first opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 791a38b another account second opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 791a38b another account third opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 791a38b another account END device: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | server: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | shown: false,false
+  ✓  2 [phone] › e2e/walk/accept5.spec.ts:75:3 › A1: 791a38b meets a new empty server, another account (38.4s)
+WALK 389fb04 34cce6c same number on the device before the move: + + + +
+WALK 389fb04 34cce6c same number first opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 34cce6c same number second opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 34cce6c same number third opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 34cce6c same number END device: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | server: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | shown: false,false
+  ✓  3 [phone] › e2e/walk/accept5.spec.ts:75:3 › A1: 34cce6c meets a new empty server, same number (35.2s)
+WALK 389fb04 34cce6c another account on the device before the move: + + + +
+WALK 389fb04 34cce6c another account first opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 34cce6c another account second opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 34cce6c another account third opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 34cce6c another account END device: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | server: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | shown: false,false
+  ✓  4 [phone] › e2e/walk/accept5.spec.ts:75:3 › A1: 34cce6c meets a new empty server, another account (38.4s)
+WALK 389fb04 9621bba same number on the device before the move: + + + +
+WALK 389fb04 9621bba same number first opening, OLD build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 9621bba same number second opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 9621bba same number third opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 9621bba same number END device: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | server: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | shown: false,false
+  ✓  5 [phone] › e2e/walk/accept5.spec.ts:75:3 › A1: 9621bba meets a new empty server, same number (35.2s)
+WALK 389fb04 9621bba another account on the device before the move: + + + +
+WALK 389fb04 9621bba another account first opening, OLD build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 9621bba another account second opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 9621bba another account third opening, new build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 9621bba another account END device: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | server: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | shown: false,false
+  ✓  6 [phone] › e2e/walk/accept5.spec.ts:75:3 › A1: 9621bba meets a new empty server, another account (38.4s)
+WALK 389fb04 389fb04 same number on the device before the move: + + + +
+WALK 389fb04 389fb04 same number first opening, OLD build | screens: + + + + | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 389fb04 same number second opening, OLD build | screens: + + + + | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 389fb04 same number third opening, OLD build | screens: + + + + | aside: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара
+WALK 389fb04 389fb04 same number END device: + + + + | server: + + + + | shown: true,true
+  ✓  7 [phone] › e2e/walk/accept5.spec.ts:75:3 › A1: 389fb04 meets a new empty server, same number (35.4s)
+WALK 389fb04 389fb04 another account on the device before the move: + + + +
+WALK 389fb04 389fb04 another account first opening, OLD build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 389fb04 another account second opening, OLD build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 389fb04 another account third opening, OLD build | screens: LOST нотатка-стара LOST цитата-стара LOST тег-старий LOST Полиця-стара | aside: + + + +
+WALK 389fb04 389fb04 another account END device: + + + + | server: + + + + | shown: true,true
+  ✓  8 [phone] › e2e/walk/accept5.spec.ts:75:3 › A1: 389fb04 meets a new empty server, another account (38.3s)
+WALK 389fb04 A2 round [33m0[39m {"note":false,"quote":false,"tag":false,"shelf":false,"devices":false}
+WALK 389fb04 A2 round [33m1[39m {"note":false,"quote":false,"tag":false,"shelf":false,"devices":false}
+WALK 389fb04 A2 round [33m2[39m {"note":false,"quote":false,"tag":false,"shelf":false,"devices":false}
+WALK 389fb04 A2 round [33m3[39m {"note":false,"quote":false,"tag":false,"shelf":false,"devices":false}
+WALK 389fb04 A2 round [33m4[39m {"note":false,"quote":false,"tag":false,"shelf":false,"devices":false}
+WALK 389fb04 A2 round [33m5[39m {"note":false,"quote":false,"tag":false,"shelf":false,"devices":false}
+WALK 389fb04 A2 LOST of 6 rounds: {"note":6,"quote":6,"tag":6,"shelf":6,"devices":6}
+  ✓  9 [phone] › e2e/walk/accept5.spec.ts:112:1 › A2: two devices come back in the same second (3.5m)
+
+  Slow test file: [phone] › e2e/walk/accept5.spec.ts (8.4m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  9 passed (8.5m)
