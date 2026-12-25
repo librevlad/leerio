@@ -3,6 +3,8 @@ export const STORAGE = {
   USER: 'leerio_user',
   /** Whose data is in place: user id, '' for a guest */
   DATA_OWNER: 'leerio_data_owner',
+  /** Their address: on a new server the same person gets another id */
+  DATA_EMAIL: 'leerio_data_email',
   /** Set while data of one person is being replaced with another's: whose is being put in */
   DATA_SWITCH: 'leerio_data_switch',
   /** Signed out on this device; the server has not heard it yet, so its cookie means nothing */

@@ -23,16 +23,25 @@ def test_each_record_says_when_it_was_changed_and_deleted(client):  # noqa: F811
     }
     for kind, (path, value, empty) in writes.items():
         updated = client.put(path, json=value).json()["updated"]
-        assert changes(client)[kind] == {"1": {"updated": updated, "deleted": False}}
+        assert changes(client)[kind] == {"1": {"updated": updated, "deleted": False, "history": [], "trimmed": False}}
         client.put(path, json=empty) if empty else client.delete(path)
         change = changes(client)[kind]["1"]
-        assert change["deleted"] and change["updated"] >= updated
+        assert change["deleted"] and change["updated"] >= updated and change["history"] == [updated]
     client.put("/api/books/1/progress", json={"pct": 30})
     client.put("/api/books/1/playback", json={"track_index": 0, "position": 5})
     client.put("/api/user/settings", json={"yearly_goal": 50})
     assert {"progress", "places", "settings"} <= changes(client).keys()
     act_as(client, OTHER)
     assert changes(client) == {"places": {}}
+
+
+def test_the_times_of_the_last_writes_are_kept(client):  # noqa: F811
+    times = [client.put("/api/books/1/notes", json={"text": f"Нотатка {i}"}).json()["updated"] for i in range(30)]
+    change = changes(client)["notes"]["1"]
+    assert [*change["history"], change["updated"]] == times[-len(change["history"]) - 1 :]
+    assert 10 <= len(change["history"]) < 29 and change["trimmed"]
+    client.put("/api/books/1/progress", json={"pct": 30})
+    assert "history" not in changes(client)["progress"]["1"]
 
 
 def test_an_entry_sent_twice_is_one_and_keeps_its_name(client):  # noqa: F811
@@ -43,6 +52,7 @@ def test_an_entry_sent_twice_is_one_and_keeps_its_name(client):  # noqa: F811
     ):
         first, second = (client.post(path, json={**body, "uid": "from-phone"}).json() for _ in range(2))
         assert first["id"] == second["id"] and first["uid"] == "from-phone"
+        assert first["updated"] == changes(client)[kind]["from-phone"]["updated"]
         assert changes(client)[kind]["from-phone"]["deleted"] is False
         client.delete(f"{path.removesuffix('/1')}/{first['id']}")
         assert changes(client)[kind]["from-phone"]["deleted"] is True

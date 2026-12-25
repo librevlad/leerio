@@ -3,9 +3,9 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mergeText } from '../../utils/merge'
 
-/** Typed text saves itself: a note is not lost to a stray tap, a closed app or a sign-out in another window */
+/** Typed text saves itself, together with the one it was typed over: a note is not lost to a stray tap, a closed app or a sign-out in another window */
 const props = defineProps<{ note: string; draft?: string }>()
-const emit = defineEmits<{ save: [note: string]; close: [] }>()
+const emit = defineEmits<{ save: [note: string, from: string]; close: [] }>()
 const { t } = useI18n()
 
 const PAUSE_MS = 800
@@ -18,9 +18,9 @@ const own = new Set([saved])
 function save() {
   const note = text.value.trim()
   if (note === saved) return
+  emit('save', note, saved)
   saved = note
   own.add(note)
-  emit('save', note)
 }
 
 /** An emptied field may be a new beginning: the note is deleted when the editor closes */
@@ -53,7 +53,7 @@ onMounted(() => document.addEventListener('visibilitychange', onHide))
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onHide)
   clearTimeout(pause)
-  if (props.draft !== undefined) emit('save', text.value.trim())
+  if (props.draft !== undefined) emit('save', text.value.trim(), saved)
   else save()
 })
 </script>

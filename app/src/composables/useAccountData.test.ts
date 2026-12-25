@@ -8,7 +8,7 @@ vi.mock('idb-keyval', () => import('../test/idbMemory'))
 type Account = {
   progress: Record<string, number>
   status: Record<string, { status: string; updated: string }>
-  bookmarks: Record<string, { id: number; track_index: number; position: number; note: string }[]>
+  bookmarks: Record<string, { id: number; book_id: number; track_index: number; position: number; note: string }[]>
 }
 let accounts: Record<string, Account>
 let cookie: string | null
@@ -57,7 +57,14 @@ function server(url: string, init: RequestInit = {}): Response {
     me.status[c!] = { status: body.status, updated }
   }
   if (a === 'user' && b === 'bookmarks' && method === 'POST') {
-    const row = { id: ++bookmarkId, track_index: body.track, position: body.time, note: body.note, created_at: '' }
+    const row = {
+      id: ++bookmarkId,
+      book_id: +c!,
+      track_index: body.track,
+      position: body.time,
+      note: body.note,
+      created_at: '',
+    }
     ;(me.bookmarks[c!] ??= []).push(row)
     return json(row)
   }
@@ -217,8 +224,8 @@ describe('two people on one device', () => {
     await app.local.markChanged('notes', '7')
     const aside = await readAccountData()
     const [mark] = await app.local.getBookmarks('7')
-    await app.local.patchBookmark('7', mark!.id, { serverId: 5, base: 'Аннина' })
-    await app.local.setBase('notes', '7', 'Первая')
+    await app.local.saveMark({ ...mark!, bookId: '7', serverId: 5, base: 'Аннина' })
+    await app.local.setSyncRow('notes', '7', { base: 'Первая' })
     await addAccountData(aside)
     expect(await app.local.getBookmarks('7')).toEqual([{ ...mark, serverId: 5, base: 'Аннина' }])
     expect((await app.local.getSyncRows('notes')).get('7')).toEqual({ base: 'Первая' })
@@ -250,7 +257,7 @@ describe('two people on one device', () => {
   })
 
   it("a guest's bookmarks join the account's, none is lost", async () => {
-    accounts.anna!.bookmarks['7'] = [{ id: 100, track_index: 0, position: 5, note: 'с сервера' }]
+    accounts.anna!.bookmarks['7'] = [{ id: 100, book_id: 7, track_index: 0, position: 5, note: 'с сервера' }]
     const app = await openApp()
     await app.local.addBookmark('7', bookmark(3, 30, 'гостя'))
     await app.signIn('anna')

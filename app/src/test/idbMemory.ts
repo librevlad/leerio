@@ -29,3 +29,24 @@ export const del = async (key: IDBValidKey, store: Store) => {
 export const keys = async (store: Store) => [...store.keys()]
 export const entries = async (store: Store) => [...store].map(([key, value]) => [key, copy(value)])
 export const clearAll = () => stores.forEach((store) => store.clear())
+
+/** The storage of another device: `use` puts it in place of the one that is there, and gives that one back */
+export function anotherDevice() {
+  let kept = new Map<string, Store>()
+  return {
+    async use<T>(work: () => Promise<T>): Promise<T> {
+      const swap = () => {
+        const here = new Map([...stores].map(([name, store]) => [name, new Map(store)]))
+        clearAll()
+        for (const [name, rows] of kept) rows.forEach((value, key) => createStore(name).set(key, value))
+        kept = here
+      }
+      swap()
+      try {
+        return await work()
+      } finally {
+        swap()
+      }
+    },
+  }
+}

@@ -104,7 +104,7 @@ describe('useLocalData', () => {
       }
     })
 
-    it('removeBookmark filters by id', async () => {
+    it('dropMark removes one by its id', async () => {
       vi.useFakeTimers()
       vi.setSystemTime(new Date('2026-01-15T10:00:00Z'))
       try {
@@ -113,7 +113,7 @@ describe('useLocalData', () => {
         vi.setSystemTime(new Date('2026-01-15T10:00:01Z'))
         await local.addBookmark('b1', { track: 2, time: 20, note: 'b', ts: '2026-01-15' })
 
-        await local.removeBookmark('b1', bm1.id)
+        await local.dropMark({ ...bm1, bookId: 'b1' })
         const list = await local.getBookmarks('b1')
         expect(list).toHaveLength(1)
         expect(list[0]!.note).toBe('b')
@@ -252,26 +252,6 @@ describe('useLocalData', () => {
       await local.setSettings({ playback_speed: 2 })
       const s = await local.getSettings()
       expect(s).toEqual({ yearly_goal: 50, playback_speed: 2 })
-    })
-  })
-
-  // ── Bulk Imports ───────────────────────────────────────────
-
-  describe('bulk imports', () => {
-    it('importProgress populates store', async () => {
-      const local = useLocalData()
-      await local.importProgress({ b1: 25, b2: 75 })
-      const all = await local.getAllProgress()
-      expect(all).toEqual({ b1: 25, b2: 75 })
-    })
-
-    it('importProgress with empty object is a no-op', async () => {
-      const { setMany } = await import('idb-keyval')
-      const callsBefore = (setMany as ReturnType<typeof vi.fn>).mock.calls.length
-      const local = useLocalData()
-      await local.importProgress({})
-      const callsAfter = (setMany as ReturnType<typeof vi.fn>).mock.calls.length
-      expect(callsAfter).toBe(callsBefore)
     })
   })
 

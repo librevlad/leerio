@@ -95,6 +95,12 @@ function post<T>(path: string, body?: unknown): Promise<T> {
   return request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined })
 }
 
+/** `updated`: when the server wrote it; absent in answers of earlier versions */
+interface Saved {
+  ok: boolean
+  updated?: string
+}
+
 /** For what is kept on the device and synced from there: only an answer of the server counts */
 function save<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   useOfflineQueue().forget(apiUrl(path)) // left by an earlier version
@@ -152,6 +158,7 @@ import type {
   HistoryEntry,
   AnalyticsData,
   Achievement,
+  ServerChange,
   ServerQuote,
   ServerCollection,
   SessionStats,
@@ -204,25 +211,28 @@ export const api = {
 
   // Notes
   getNote: (bookId: string) => get<{ title: string; text: string }>(`/books/${bookId}/notes`),
-  setNote: (bookId: string, text: string) => save<{ ok: boolean }>('PUT', `/books/${bookId}/notes`, { text }),
-  deleteNote: (bookId: string) => save<{ ok: boolean }>('DELETE', `/books/${bookId}/notes`),
+  setNote: (bookId: string, text: string) => save<Saved>('PUT', `/books/${bookId}/notes`, { text }),
+  deleteNote: (bookId: string) => save<Saved>('DELETE', `/books/${bookId}/notes`),
 
   // Tags
   getTags: (bookId: string) => get<string[]>(`/books/${bookId}/tags`),
   getAllTags: () => get<string[]>('/tags/all'),
-  setTags: (bookId: string, tags: string[]) => save<{ ok: boolean }>('PUT', `/books/${bookId}/tags`, { tags }),
+  setTags: (bookId: string, tags: string[]) => save<Saved>('PUT', `/books/${bookId}/tags`, { tags }),
 
   // Progress
   getAllProgress: () => get<Record<string, { pct: number }>>('/progress'),
-  setProgress: (bookId: string, pct: number) => save<{ ok: boolean }>('PUT', `/books/${bookId}/progress`, { pct }),
+  setProgress: (bookId: string, pct: number) => save<Saved>('PUT', `/books/${bookId}/progress`, { pct }),
 
   // Quotes
   getQuotes: () => get<ServerQuote[]>('/quotes'),
   addQuote: (quote: Omit<ServerQuote, 'id' | 'ts'>) => save<ServerQuote>('POST', '/quotes', quote),
-  updateQuote: (quoteId: number, text: string) => save<{ ok: boolean }>('PUT', `/quotes/${quoteId}`, { text }),
-  deleteQuote: (quoteId: number) => save<{ ok: boolean }>('DELETE', `/quotes/${quoteId}`),
+  updateQuote: (quoteId: number, text: string) => save<Saved>('PUT', `/quotes/${quoteId}`, { text }),
+  deleteQuote: (quoteId: number) => save<Saved>('DELETE', `/quotes/${quoteId}`),
 
   // Bulk sync endpoints
+  /** Kind → key → when it was changed or deleted; `now` by the same clock */
+  getChanges: () => get<{ now: string; changes: Record<string, Record<string, ServerChange>> }>('/user/changes'),
+  accountExists: (userId: string) => get<{ exists: boolean }>(`/auth/accounts/${encodeURIComponent(userId)}`),
   getAllBookmarksMap: () => get<Record<string, ServerBookmark[]>>('/user/bookmarks/all'),
   getAllNotesMap: () => get<Record<string, string>>('/user/notes/all'),
   getAllTagsMap: () => get<Record<string, string[]>>('/user/tags/all'),
@@ -230,11 +240,11 @@ export const api = {
 
   // Collections
   getCollections: () => get<ServerCollection[]>('/collections'),
-  createCollection: (name: string, books: number[] = [], description = '') =>
-    save<{ ok: boolean; id: number }>('POST', '/collections', { name, books, description }),
+  createCollection: (name: string, books: number[] = [], description = '', uid?: string) =>
+    save<Partial<ServerCollection> & { id: number }>('POST', '/collections', { name, books, description, uid }),
   updateCollection: (id: number, name: string, books: number[], description: string) =>
-    save<{ ok: boolean }>('PUT', `/collections/${id}`, { name, books, description }),
-  deleteCollection: (id: number) => save<{ ok: boolean }>('DELETE', `/collections/${id}`),
+    save<Partial<ServerCollection>>('PUT', `/collections/${id}`, { name, books, description }),
+  deleteCollection: (id: number) => save<Saved>('DELETE', `/collections/${id}`),
 
   // Sessions
   getSessionStats: (days = 7) => get<SessionStats>(`/sessions/stats?days=${days}`),
@@ -252,20 +262,18 @@ export const api = {
   getAchievements: () => get<Achievement[]>('/analytics/achievements'),
 
   // Bookmarks
-  addBookmark: (bookId: string, track: number, time: number, note = '') =>
-    save<ServerBookmark>('POST', `/user/bookmarks/${bookId}`, { track, time, note }),
-  updateBookmark: (bookmarkId: number, note: string) =>
-    save<{ ok: boolean }>('PUT', `/user/bookmarks/${bookmarkId}`, { note }),
-  removeBookmark: (bookmarkId: number) => save<{ ok: boolean }>('DELETE', `/user/bookmarks/${bookmarkId}`),
+  addBookmark: (bookId: string, track: number, time: number, note = '', uid?: string) =>
+    save<ServerBookmark>('POST', `/user/bookmarks/${bookId}`, { track, time, note, uid }),
+  updateBookmark: (bookmarkId: number, note: string) => save<Saved>('PUT', `/user/bookmarks/${bookmarkId}`, { note }),
+  removeBookmark: (bookmarkId: number) => save<Saved>('DELETE', `/user/bookmarks/${bookmarkId}`),
 
   // Book Status (per-user)
   getAllBookStatuses: () => get<BookStatusMap>('/user/book-status'),
-  setBookStatus: (bookId: string, status: string) =>
-    save<{ ok: boolean }>('PUT', `/user/book-status/${bookId}`, { status }),
-  removeBookStatus: (bookId: string) => save<{ ok: boolean }>('DELETE', `/user/book-status/${bookId}`),
+  setBookStatus: (bookId: string, status: string) => save<Saved>('PUT', `/user/book-status/${bookId}`, { status }),
+  removeBookStatus: (bookId: string) => save<Saved>('DELETE', `/user/book-status/${bookId}`),
 
   // Rating
-  setRating: (bookId: string, rating: number) => save<{ ok: boolean }>('PUT', `/user/rating/${bookId}`, { rating }),
+  setRating: (bookId: string, rating: number) => save<Saved>('PUT', `/user/rating/${bookId}`, { rating }),
 
   // Auth
   logout: () => post<{ ok: boolean }>('/auth/logout'),

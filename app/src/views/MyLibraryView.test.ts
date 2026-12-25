@@ -22,6 +22,7 @@ vi.mock('@/composables/useAuth', () => ({
 const api = vi.hoisted(() => ({
   getBooks: vi.fn(),
   setProgress: vi.fn(async () => {}),
+  getChanges: vi.fn(async () => ({})),
   getAllBookStatuses: vi.fn(async (): Promise<Record<string, { status: string }>> => ({})),
   removeBookStatus: vi.fn(async () => {}),
   getAllTagsMap: vi.fn(async () => ({})),
@@ -342,7 +343,7 @@ describe('My Library: books of the catalog', () => {
     await useRecords().saveBookRecord('tags', '1', ['дорога'])
     await local.setProgress('1', 40)
     await local.setRecord('statuses', '1', 'reading')
-    await local.setBase('statuses', '1', 'reading')
+    await local.setSyncRow('statuses', '1', { base: 'reading' })
     api.getAllBookStatuses.mockResolvedValue({ '1': { status: 'reading' } })
     api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар', { book_status: 'reading', progress: 40 })])
     api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар')])

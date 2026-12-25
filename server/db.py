@@ -344,6 +344,7 @@ def init_db():
                 key TEXT NOT NULL,
                 updated TEXT NOT NULL,
                 deleted INTEGER NOT NULL DEFAULT 0,
+                history TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY(user_id, kind, key)
             )
             """
@@ -990,29 +991,48 @@ def measure_tracks():
 # ===========================================================================
 
 
+# Earlier times kept of one record: enough for a phone that was away while another one kept saving a note
+_HISTORY_LENGTH = 20
+# A newer value of these simply replaces the older one
+_WITHOUT_HISTORY = {"progress", "settings"}
+
+
 def _changed(conn: sqlite3.Connection, user_id: str, kind: str, key: int | str, deleted: bool = False) -> str:
-    """Note when a record was last written or deleted. A device tells by it a deletion from a record this server never
-    had or has lost, and an older value, brought back with a copy of the database, from a newer one."""
+    """Note when a record was last written or deleted, and when before that.
+
+    A device tells by it a deletion from a record this server never had or has lost, and a value written over the one
+    the device knows from a value written over an older one, which came back with a copy of the database."""
+    before = conn.execute(
+        "SELECT updated, history FROM user_changes WHERE user_id = ? AND kind = ? AND key = ?",
+        (user_id, kind, str(key)),
+    ).fetchone()
+    history = []
+    if before and kind not in _WITHOUT_HISTORY:
+        history = [*filter(None, before["history"].split(",")), before["updated"]][-_HISTORY_LENGTH:]
+    now = conn.execute("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')").fetchone()[0]
+    updated = max(now, before["updated"]) if before else now
     conn.execute(
-        """INSERT INTO user_changes (user_id, kind, key, updated, deleted)
-           VALUES (?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?)
+        """INSERT INTO user_changes (user_id, kind, key, updated, deleted, history) VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT(user_id, kind, key) DO UPDATE
-           SET updated = MAX(updated, excluded.updated), deleted = excluded.deleted""",
-        (user_id, kind, str(key), deleted),
+           SET updated = excluded.updated, deleted = excluded.deleted, history = excluded.history""",
+        (user_id, kind, str(key), updated, deleted, ",".join(history)),
     )
-    return conn.execute(
-        "SELECT updated FROM user_changes WHERE user_id = ? AND kind = ? AND key = ?", (user_id, kind, str(key))
-    ).fetchone()["updated"]
+    return updated
 
 
 def get_user_changes(user_id: str) -> dict:
-    """Return {now, changes: {kind: {key: {updated, deleted}}}}; `places` are the saved places of books, `now` is the
+    """Return {now, changes: {kind: {key: {updated, deleted, history, trimmed}}}}; `history` holds the times of
+    the writes before the last one, oldest first, `trimmed` says that the oldest ones may be missing; `places` are the saved places of books, `now` is the
     time by the same clock: that of a device may be wrong."""
     conn = _get_conn()
     changes: dict[str, dict[str, dict]] = {}
     now = conn.execute("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')").fetchone()[0]
-    for r in conn.execute("SELECT kind, key, updated, deleted FROM user_changes WHERE user_id = ?", (user_id,)):
-        changes.setdefault(r["kind"], {})[r["key"]] = {"updated": r["updated"], "deleted": bool(r["deleted"])}
+    for r in conn.execute("SELECT * FROM user_changes WHERE user_id = ?", (user_id,)):
+        change = {"updated": r["updated"], "deleted": bool(r["deleted"])}
+        if r["kind"] not in _WITHOUT_HISTORY:
+            change["history"] = r["history"].split(",") if r["history"] else []
+            change["trimmed"] = len(change["history"]) == _HISTORY_LENGTH
+        changes.setdefault(r["kind"], {})[r["key"]] = change
     changes["places"] = {
         str(r["book_id"]): {"updated": r["updated"], "deleted": False}
         for r in conn.execute("SELECT book_id, updated FROM user_playback WHERE user_id = ?", (user_id,))
@@ -1466,8 +1486,8 @@ def add_user_quote(
             "INSERT INTO user_quotes (id, uid, user_id, text, book, author, book_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (entry_id, uid, user_id, text, book, author, book_id),
         )
-        _changed(conn, user_id, "quotes", uid)
-        return dict(conn.execute("SELECT * FROM user_quotes WHERE id = ?", (entry_id,)).fetchone())
+        updated = _changed(conn, user_id, "quotes", uid)
+        return {**conn.execute("SELECT * FROM user_quotes WHERE id = ?", (entry_id,)).fetchone(), "updated": updated}
 
 
 def update_user_quote(user_id: str, quote_id: int, text: str) -> str | None:
@@ -1718,8 +1738,9 @@ def add_user_bookmark(
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (entry_id, uid, user_id, book_id, track_index, position, note),
         )
-        _changed(conn, user_id, "bookmarks", uid)
-        return dict(conn.execute("SELECT * FROM user_bookmarks WHERE id = ?", (entry_id,)).fetchone())
+        updated = _changed(conn, user_id, "bookmarks", uid)
+        row = conn.execute("SELECT * FROM user_bookmarks WHERE id = ?", (entry_id,)).fetchone()
+        return {**row, "updated": updated}
 
 
 def update_user_bookmark(user_id: str, bookmark_id: int, note: str) -> str | None:
@@ -1745,12 +1766,15 @@ def get_user_collections(user_id: str) -> list[dict]:
     """Return collections with their book lists."""
     conn = _get_conn()
     rows = conn.execute(
-        "SELECT * FROM user_collections WHERE user_id = ? ORDER BY created_at",
+        """SELECT c.*, ch.updated AS changed FROM user_collections c
+           LEFT JOIN user_changes ch ON ch.user_id = c.user_id AND ch.kind = 'collections' AND ch.key = c.uid
+           WHERE c.user_id = ? ORDER BY c.created_at""",
         (user_id,),
     ).fetchall()
     result = []
     for r in rows:
         c = dict(r)
+        c["updated"] = c.pop("changed") or c["updated"]
         book_rows = conn.execute(
             "SELECT book_id FROM collection_books WHERE collection_id = ? ORDER BY rowid",
             (c["id"],),

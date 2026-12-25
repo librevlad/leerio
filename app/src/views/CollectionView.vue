@@ -61,8 +61,8 @@ async function change(action: () => Promise<unknown>) {
 }
 
 function setBooks(next: string[]) {
-  const { id } = collection.value!
-  return change(() => records.editCollection(id, { books: next }))
+  const col = collection.value!
+  return change(() => records.editCollection(col, { books: next }))
 }
 
 const ordering = ref(false)
@@ -86,9 +86,9 @@ async function takeOut(bookId: string) {
 }
 
 function rename(name: string) {
-  const { id } = collection.value!
+  const col = collection.value!
   return change(async () => {
-    await records.editCollection(id, { name })
+    await records.editCollection(col, { name })
     editing.value = false
   })
 }

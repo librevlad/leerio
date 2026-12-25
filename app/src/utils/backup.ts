@@ -127,6 +127,8 @@ function validEntry(domain: string, value: unknown): boolean {
   if (domain === 'notes') return typeof value === 'string'
   if (domain === 'tags') return Array.isArray(value) && value.every((v) => typeof v === 'string')
   if (domain === 'bookmarks') return Array.isArray(value) && value.every(object)
+  if (domain === 'quotes') return object(value) && typeof value.text === 'string'
+  if (domain === 'collections') return object(value) && typeof value.name === 'string' && Array.isArray(value.books)
   return object(value)
 }
 

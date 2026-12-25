@@ -73,15 +73,15 @@ async function change(action: () => Promise<unknown>, done?: string, undo?: () =
 
 const setRating = (value: number) => change(() => records.saveBookRecord('ratings', props.book.id, value))
 
-async function saveNote(text: string) {
+async function saveNote(text: string, from: string) {
   const { id } = props.book
   const before = note.value
-  const save = () => records.saveBookRecord('notes', id, text)
+  const save = () => records.saveBookRecord('notes', id, text, from)
   if (text || !before) {
     unsavedNote.value = (await change(save)) || id !== props.book.id ? undefined : text
     return
   }
-  return change(save, t('book.noteDeleted'), () => records.saveBookRecord('notes', id, before))
+  return change(save, t('book.noteDeleted'), () => records.saveBookRecord('notes', id, before, ''))
 }
 
 async function addQuote(text: string) {
@@ -90,7 +90,7 @@ async function addQuote(text: string) {
   if (!(await change(() => records.addQuote(quote)))) quoteDraft.value ||= text
 }
 
-const editQuote = (quote: Quote, text: string) => change(() => records.editQuote(quote.id, text))
+const editQuote = (quote: Quote, text: string) => change(() => records.editQuote(quote, text))
 
 function removeQuote(quote: Quote) {
   const { text, book, author, ts, bookId } = quote
@@ -106,16 +106,20 @@ async function shareQuote(quote: Quote) {
   }
 }
 
-const saveTags = (next: string[]) => change(() => records.saveBookRecord('tags', props.book.id, next))
+/** A copy of the old ones: IndexedDB refuses the reactive list */
+const saveTags = (next: string[]) => {
+  const before = [...tags.value]
+  return change(() => records.saveBookRecord('tags', props.book.id, next, before))
+}
 /** Taken off its last book, a tag is gone altogether */
 async function toggleTag(tag: string) {
   const { id } = props.book
-  const before = [...tags.value] // IndexedDB refuses the reactive list
+  const before = [...tags.value]
   const next = toggled(before, tag)
   const others = Object.entries(await records.getBookRecords('tags')).filter(([other]) => other !== id)
   if (next.includes(tag) || others.some(([, list]) => list.includes(tag))) return saveTags(next)
-  const save = (list: string[]) => () => records.saveBookRecord('tags', id, list)
-  return change(save(next), t('book.tagDeleted'), save(before))
+  const save = (list: string[], from: string[]) => () => records.saveBookRecord('tags', id, list, from)
+  return change(save(next, before), t('book.tagDeleted'), save(before, next))
 }
 const toggled = (list: string[], key: string) => (list.includes(key) ? list.filter((x) => x !== key) : [...list, key])
 
@@ -123,15 +127,20 @@ const toggled = (list: string[], key: string) => (list.includes(key) ? list.filt
 async function removeTag(tag: string) {
   const before = Object.entries(await records.getBookRecords('tags')).filter(([, list]) => list.includes(tag))
   const undo = async () => {
-    for (const [id, list] of before) await records.saveBookRecord('tags', id, list)
+    for (const [id, list] of before) {
+      const without = list.filter((other) => other !== tag)
+      await records.saveBookRecord('tags', id, list, without)
+    }
   }
   return change(() => records.renameTag(tag, ''), t('book.tagDeleted'), undo)
 }
 
 const collectionOf = (key: string) => collections.value.find((c) => String(c.id) === key)!
 const inCollections = computed(() => collections.value.filter((c) => c.books.includes(props.book.id)))
-const toggleCollection = (key: string) =>
-  change(() => records.editCollection(Number(key), { books: toggled(collectionOf(key).books, props.book.id) }))
+function toggleCollection(key: string) {
+  const col = collectionOf(key)
+  return change(() => records.editCollection(col, { books: toggled(col.books, props.book.id) }))
+}
 
 function removeCollection(key: string) {
   const col = collectionOf(key)
@@ -211,7 +220,7 @@ const sheetLabel = computed(() => tiles.value.find((tile) => tile.key === sheet.
         :items="collections.map((c) => ({ key: String(c.id), label: c.name, checked: c.books.includes(book.id) }))"
         @toggle="toggleCollection"
         @add="(name) => change(() => records.addCollection(name, [book.id]))"
-        @rename="(key, name) => change(() => records.editCollection(Number(key), { name }))"
+        @rename="(key, name) => change(() => records.editCollection(collectionOf(key), { name }))"
         @remove="removeCollection"
       />
     </BottomSheet>

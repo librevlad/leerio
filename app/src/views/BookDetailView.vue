@@ -27,8 +27,8 @@ import { useDownloads } from '../composables/useDownloads'
 import { useNetwork } from '../composables/useNetwork'
 import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
-import { isServerBook, useLocalData } from '../composables/useLocalData'
-import { bookmarksChanged, isCatalogBook } from '../composables/useBookmarks'
+import { isCatalogBook, isServerBook, useLocalData } from '../composables/useLocalData'
+import { recordsChanged } from '../composables/useRecords'
 import { useDeleteBook } from '../composables/useDeleteBook'
 import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
@@ -214,7 +214,7 @@ async function saveEdit(title: string, author: string, changes: LocalBookChanges
       const tracks = (getLocalBook(id) ?? getFsBook(id))!.tracks
       player.reorderTracks(id, order, tracks)
       book.value.mp3_count = tracks.length
-      bookmarksChanged()
+      recordsChanged()
       chaptersVersion.value++
     }
     showEdit.value = false

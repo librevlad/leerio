@@ -61,7 +61,7 @@ describe('portable backup', () => {
     await local.setRecord('ratings', '7', 5)
     // What one server and one account know about them stays behind
     await local.markChanged('ratings', '7')
-    await local.setBase('notes', '7', 'Стара')
+    await local.setSyncRow('notes', '7', { base: 'Стара' })
     await local.addBookmark('lb:1', { track: 1, time: 5, note: 'тут', ts: '', serverId: 9, base: 'там' } as Bookmark)
     await local.addQuote({ text: 'Рядок', book: 'Кобзар', author: '', ts: '', serverId: 3, base: 'Рядок' })
     await local.addQuote({ text: 'Стерта', book: 'Кобзар', author: '', ts: '', serverId: 4, deleted: true })

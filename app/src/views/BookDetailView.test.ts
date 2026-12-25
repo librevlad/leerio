@@ -43,6 +43,7 @@ const api = vi.hoisted(() => ({
   getBook: vi.fn(),
   updateUserBook: vi.fn(),
   updateOwnedBook: vi.fn(),
+  getChanges: vi.fn(async () => ({})),
   getAllBookStatuses: vi.fn(async () => ({})),
   setBookStatus: vi.fn(),
   removeBookStatus: vi.fn(),

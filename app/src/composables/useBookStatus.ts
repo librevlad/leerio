@@ -1,7 +1,6 @@
 import type { Book, BookStatusValue } from '../types'
 import { useAuth } from './useAuth'
-import { isCatalogBook } from './useBookmarks'
-import { useLocalData } from './useLocalData'
+import { isCatalogBook, useLocalData } from './useLocalData'
 import { useNetwork } from './useNetwork'
 import { useRecords } from './useRecords'
 

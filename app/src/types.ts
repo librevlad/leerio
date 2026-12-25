@@ -185,27 +185,48 @@ export interface PlaybackPosition {
 
 // ── Bookmark types ─────────────────────────────────────────────────────────
 
-export interface Bookmark {
+/** How a record kept here stands with the server */
+export interface Synced<Content = unknown> {
+  /** The content as both sides last had it */
+  base?: Content
+  /** When the server had written that, ms by its clock: what is older there comes from an old copy of its database */
+  seen?: number
+  /** When it had written the values before that one, oldest first */
+  past?: number[]
+  /** Sent, `from` being here at the time, and whether the server has it is not known yet */
+  sent?: { value?: Content; from?: Content }
+  /** When it was changed here, ms */
+  at?: number
+}
+
+/** An entry of a list kept both here and on the server */
+export interface SyncedEntry<Content = unknown> extends Synced<Content> {
   id: number
-  track: number
-  time: number
-  note: string
-  ts: string
-  /** Row id on the server; absent until the bookmark has been pushed */
+  /** The same on every device and server; absent in entries of earlier versions the server has not named yet */
+  uid?: string
+  /** Row id on the server; absent until the entry has been sent */
   serverId?: number
-  /** The note as both sides last had it */
-  base?: string
   /** Deleted here, waiting for the server to confirm */
   deleted?: boolean
 }
 
+/** `Content` is its note */
+export interface Bookmark extends SyncedEntry<string> {
+  track: number
+  time: number
+  note: string
+  ts: string
+}
+
 export interface ServerBookmark {
   id: number
+  uid?: string
   book_id: number
   track_index: number
   position: number
   note: string
   created_at: string
+  updated?: string
 }
 
 // ── Other types ─────────────────────────────────────────────────────────────
@@ -216,17 +237,8 @@ export interface BookRecords {
   notes: string
   tags: string[]
   ratings: number
-}
-
-/** An entry of a list kept both here and on the server; `serverId` and `deleted` are as in `Bookmark` */
-export interface SyncedEntry<Content = unknown> {
-  id: number
-  serverId?: number
-  /** The content as both sides last had it */
-  base?: Content
-  /** When it was changed here, ms */
-  at?: number
-  deleted?: boolean
+  /** Percent */
+  progress: number
 }
 
 export interface Quote extends SyncedEntry<string> {
@@ -240,11 +252,13 @@ export interface Quote extends SyncedEntry<string> {
 
 export interface ServerQuote {
   id: number
+  uid?: string
   text: string
   book: string
   author: string
   ts: string
   book_id: number | null
+  updated?: string
 }
 
 /** Books of the catalog only: the server does not know those kept on the device */
@@ -263,11 +277,21 @@ export interface Collection extends SyncedEntry<CollectionContent> {
 
 export interface ServerCollection {
   id: number
+  uid?: string
   name: string
   books: number[]
   description: string
   created_at: string
   updated: string | null
+}
+
+/** When the server last wrote or deleted a record */
+export interface ServerChange {
+  updated: string
+  deleted: boolean
+  /** The times of the writes before that one, oldest first; `trimmed` — the oldest ones may be missing */
+  history?: string[]
+  trimmed?: boolean
 }
 
 export interface SessionStats {
