@@ -3,8 +3,9 @@ import { Capacitor } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { api, audioUrl, coverUrl, userBookCoverUrl } from '../api'
 import type { Book, Track } from '../types'
+import { movedBooks, type KnownBook } from '../utils/bookNumbers'
 import { sessionAccount } from '../utils/sessionAccount'
-import { useLocalData } from './useLocalData'
+import { onCatalog, useLocalData } from './useLocalData'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -28,6 +29,10 @@ interface BookMeta {
   owner?: string | null
   /** The cover is on the phone too */
   cover?: true
+  /** The book's name on any server. Missing in records of earlier versions */
+  folder?: string
+  /** Where the files are, if not under the book's number: it was another one when they came */
+  dir?: string
 }
 
 interface DownloadsMeta {
@@ -52,11 +57,23 @@ const isNative = ref(Capacitor.isNativePlatform())
 const meta = ref<DownloadsMeta>({ books: {} })
 const downloading = ref<Record<string, DownloadProgress>>({})
 const jobs = new Map<string, { cancelled: boolean }>()
+let loaded: Promise<void> = Promise.resolve()
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function trackFileName(index: number): string {
   return `track_${String(index).padStart(3, '0')}.mp3`
+}
+
+const dirOf = ({ bookId, dir = bookId }: Pick<BookMeta, 'bookId' | 'dir'>) => `${BOOKS_DIR}/${dir}`
+
+/** The folder named by the number may be taken by a book that had it on another server */
+function freeDir(bookId: string): string | undefined {
+  const taken = new Set(Object.values(meta.value.books).map((book) => book.dir ?? book.bookId))
+  if (!taken.has(bookId)) return undefined
+  let n = 2
+  while (taken.has(`${bookId}-${n}`)) n++
+  return `${bookId}-${n}`
 }
 
 async function saveMeta(): Promise<void> {
@@ -90,7 +107,8 @@ async function init(): Promise<void> {
   isNative.value = Capacitor.isNativePlatform()
   if (!isNative.value) return
 
-  await loadMeta()
+  loaded = loadMeta()
+  await loaded
   await Promise.all(Object.keys(meta.value.books).map((id) => showCover(id).catch(() => {})))
   void addMissingCovers()
   await settleOwners().catch((e) => console.warn('[downloads] owners not known yet:', e))
@@ -109,24 +127,51 @@ async function settleOwners(): Promise<void> {
   if (unknown()) await settle(await api.getUserBooks(), sessionAccount() ?? '')
 }
 
+/** Another server may know the books by other numbers: the sound stays with its book */
+async function followCatalog(known: Map<string, KnownBook>, catalog: KnownBook[]): Promise<void> {
+  if (!isNative.value) return
+  await loaded
+  const unnamed = Object.values(meta.value.books).filter((book) => !book.folder && known.get(book.bookId)?.folder)
+  for (const book of unnamed) book.folder = known.get(book.bookId)!.folder
+  const books = Object.values(meta.value.books)
+  const names = books.map(({ bookId: id, folder = '', title, author }) => ({ id, folder, title, author }))
+  const moved = movedBooks(names, catalog)
+  if (moved.size) {
+    for (const id of moved.keys()) abandonDownload(id)
+    const next = books.map((book) => {
+      const { bookId: was, dir = was } = book
+      const bookId = moved.get(was) ?? was
+      return { ...book, bookId, dir: dir === bookId ? undefined : dir }
+    })
+    meta.value.books = Object.fromEntries(next.map((book) => [book.bookId, book]))
+    covers.value = {}
+    await Promise.all(next.map(({ bookId }) => showCover(bookId).catch(() => {})))
+  }
+  if (moved.size || unnamed.length) await saveMeta()
+}
+onCatalog(followCatalog)
+
 // ── Covers ─────────────────────────────────────────────────────────────────
 
 /** Addresses of the covers on the phone */
 const covers = ref<Record<string, string>>({})
-const coverFile = (bookId: string) => ({ path: `${BOOKS_DIR}/${bookId}/cover.jpg`, directory: Directory.Data })
+const coverFile = (book: BookMeta) => ({ path: `${dirOf(book)}/cover.jpg`, directory: Directory.Data })
 const coverOf = (bookId: string): string | undefined => covers.value[bookId]
 
 async function showCover(bookId: string): Promise<void> {
-  if (!meta.value.books[bookId]?.cover) return
-  const { uri } = await Filesystem.getUri(coverFile(bookId))
+  const book = meta.value.books[bookId]
+  if (!book?.cover) return
+  const { uri } = await Filesystem.getUri(coverFile(book))
   covers.value[bookId] = Capacitor.convertFileSrc(uri)
 }
 
 /** Without it the book plays all the same */
 async function keepCover(bookId: string): Promise<void> {
   const url = bookId.startsWith('ub:') ? userBookCoverUrl(bookId.split(':')[2] ?? '') : coverUrl(bookId)
+  const saved = meta.value.books[bookId]
+  if (!saved) return
   try {
-    await Filesystem.downloadFile({ url, ...coverFile(bookId) })
+    await Filesystem.downloadFile({ url, ...coverFile(saved) })
     const book = meta.value.books[bookId]
     if (!book) return // deleted meanwhile
     book.cover = true
@@ -162,6 +207,8 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
   const owner = sessionAccount() ?? ''
   jobs.set(book.id, job)
 
+  const { dir } = meta.value.books[book.id] ?? { dir: freeDir(book.id) }
+  const bookDir = dirOf({ bookId: book.id, dir })
   const known = new Set(trackList.map((track) => track.index))
   const done = (meta.value.books[book.id]?.tracks ?? []).filter((track) => known.has(track.index))
   const bytesTotal = trackList.reduce((sum, track) => sum + (track.size_bytes || 0), 0)
@@ -181,7 +228,7 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
       .setTrackMeta(book.id, trackList)
       .catch(() => {})
     await Filesystem.mkdir({
-      path: `${BOOKS_DIR}/${book.id}`,
+      path: bookDir,
       directory: Directory.Data,
       recursive: true,
     }).catch(() => {
@@ -196,7 +243,7 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
       // Straight to disk: the audio never passes through the WebView's memory
       await Filesystem.downloadFile({
         url: audioUrl(book.id, track.index),
-        path: `${BOOKS_DIR}/${book.id}/${trackFileName(track.index)}`,
+        path: `${bookDir}/${trackFileName(track.index)}`,
         directory: Directory.Data,
       })
       if (jobs.get(book.id) !== job) return true // deleted meanwhile
@@ -214,6 +261,8 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
         totalSize: done.reduce((sum, saved) => sum + saved.size, 0),
         downloadedAt: new Date().toISOString(),
         owner: book.is_owned ? owner : null,
+        folder: book.folder,
+        dir,
       }
       await saveMeta()
       showProgress()
@@ -249,7 +298,7 @@ async function deleteBook(bookId: string): Promise<void> {
   abandonDownload(bookId)
   try {
     await Filesystem.rmdir({
-      path: `${BOOKS_DIR}/${bookId}`,
+      path: dirOf(meta.value.books[bookId] ?? { bookId }),
       directory: Directory.Data,
       recursive: true,
     })
@@ -262,11 +311,11 @@ async function deleteBook(bookId: string): Promise<void> {
 }
 
 async function deleteAllBooks(): Promise<void> {
-  for (const bookId of Object.keys(meta.value.books)) {
-    abandonDownload(bookId)
+  for (const book of Object.values(meta.value.books)) {
+    abandonDownload(book.bookId)
     try {
       await Filesystem.rmdir({
-        path: `${BOOKS_DIR}/${bookId}`,
+        path: dirOf(book),
         directory: Directory.Data,
         recursive: true,
       })
@@ -283,11 +332,12 @@ async function deleteAllBooks(): Promise<void> {
 
 async function getLocalAudioUrl(bookId: string, trackIndex: number): Promise<string | null> {
   if (!isNative.value) return null
-  if (!meta.value.books[bookId]) return null
+  const book = meta.value.books[bookId]
+  if (!book) return null
 
   try {
     const result = await Filesystem.getUri({
-      path: `${BOOKS_DIR}/${bookId}/${trackFileName(trackIndex)}`,
+      path: `${dirOf(book)}/${trackFileName(trackIndex)}`,
       directory: Directory.Data,
     })
     return Capacitor.convertFileSrc(result.uri)

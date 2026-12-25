@@ -8,13 +8,8 @@ const loggedIn = ref(false)
 const online = ref(true)
 vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn }) }))
 vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: online }) }))
-const api = vi.hoisted(() => ({
-  getChanges: vi.fn(async () => ({})),
-  getAllBookStatuses: vi.fn(async () => ({})),
-  setBookStatus: vi.fn(async () => ({})),
-  removeBookStatus: vi.fn(async () => ({})),
-}))
-vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
+const server = await vi.hoisted(async () => (await import('../test/server')).fakeServer())
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api: server.api }))
 
 const { useBookStatus } = await import('./useBookStatus')
 const { syncRecords } = await import('./useRecords')
@@ -24,6 +19,7 @@ const statusOf = async (id: string, book_status?: Book['book_status']) =>
 
 beforeEach(() => {
   clearAll()
+  server.reset()
   vi.clearAllMocks()
   loggedIn.value = false
   online.value = true
@@ -43,15 +39,14 @@ describe('useBookStatus', () => {
     expect(await statusOf(id)).toBe('paused')
     await saveStatus(id, undefined)
     expect(await statusOf(id)).toBeUndefined()
-    expect(api.setBookStatus).not.toHaveBeenCalled()
-    expect(api.removeBookStatus).not.toHaveBeenCalled()
+    expect(server.api.writeRecords).not.toHaveBeenCalled()
   })
 
   it('a catalog book of a signed-in listener follows the server', async () => {
     loggedIn.value = true
     await saveStatus('7', 'reading')
     await syncRecords(['statuses'])
-    expect(api.setBookStatus).toHaveBeenCalledWith('7', 'reading')
+    expect(server.data.statuses).toEqual({ '7': 'reading' })
     expect(await statusOf('7', 'done')).toBe('done')
   })
 
@@ -64,12 +59,12 @@ describe('useBookStatus', () => {
 
   it('what the server did not take is seen here and goes with the next sync', async () => {
     loggedIn.value = true
-    api.setBookStatus.mockRejectedValueOnce(new Error('500'))
+    server.api.writeRecords.mockRejectedValueOnce(new Error('500'))
     await saveStatus('7', 'reading')
     await syncRecords([])
     expect(await statusOf('7')).toBe('reading')
     await syncRecords(['statuses'])
-    expect(api.setBookStatus).toHaveBeenCalledTimes(2)
+    expect(server.data.statuses).toEqual({ '7': 'reading' })
     expect(await statusOf('7')).toBeUndefined() // the lists have it from the server by now
   })
 })

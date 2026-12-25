@@ -10,7 +10,7 @@ vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn }) }))
 vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: online }) }))
 
 const server = await vi.hoisted(async () => (await import('../test/server')).fakeServer())
-const { api, data } = server
+const { api } = server
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api: server.api }))
 
 const { useBookmarks } = await import('./useBookmarks')
@@ -20,7 +20,7 @@ const local = useLocalData()
 const offline = () => Promise.reject(new TypeError('Failed to fetch'))
 /** From another device */
 const mark = (id: string, track: number, position: number, note: string) =>
-  server.add('bookmarks', undefined, { book_id: +id, track_index: track, position, note, created_at: '2026-12-24' })
+  server.add('bookmarks', { book_id: +id, track, time: position, note })
 
 let book = 100
 async function open(id = String(++book)) {
@@ -50,11 +50,11 @@ describe('bookmarks of a book', () => {
     ])
     await b.setNote(b.bookmarks.value[1]!, 'важно')
     await syncRecords()
-    expect(data.bookmarks.map((r) => r.note).sort()).toEqual(['', 'важно'])
+    expect(server.data.bookmarks.map((r) => r.note).sort()).toEqual(['', 'важно'])
     await b.remove(b.bookmarks.value[1]!)
     expect(seen(b.bookmarks.value)).toEqual([[1, 5, '']])
     await syncRecords()
-    expect(data.bookmarks).toHaveLength(1)
+    expect(server.data.bookmarks).toHaveLength(1)
     await b.load()
     expect(seen(b.bookmarks.value)).toEqual([[1, 5, '']])
   })
@@ -81,7 +81,7 @@ describe('bookmarks of a book', () => {
     await b.remove(b.bookmarks.value[0]!)
     await syncRecords()
     expect(b.bookmarks.value).toEqual([])
-    expect(api.addBookmark).not.toHaveBeenCalled()
+    expect(server.data.bookmarks).toEqual([])
   })
 
   it('brings offline changes to the server on the next sync, once', async () => {
@@ -105,7 +105,7 @@ describe('bookmarks of a book', () => {
       [0, 30, 'c'],
     ]
     expect(seen(b.bookmarks.value)).toEqual(expected)
-    expect(data.bookmarks.map((r) => [r.track_index, r.position, r.note])).toEqual(expected)
+    expect(server.data.bookmarks.map((r) => [r.track, r.time, r.note])).toEqual(expected)
   })
 
   it('takes what another device added, edited and deleted', async () => {
@@ -113,7 +113,7 @@ describe('bookmarks of a book', () => {
     await b.add(0, 10, 'a')
     await b.add(0, 20, 'b')
     await syncRecords()
-    const [first, second] = data.bookmarks.map(({ id }) => id)
+    const [first, second] = server.data.bookmarks
     server.change('bookmarks', first!, { note: 'from the tablet' })
     server.remove('bookmarks', second!)
     mark(b.id, 2, 7, 'new')
@@ -129,20 +129,20 @@ describe('bookmarks of a book', () => {
     const b = await open()
     await b.add(0, 10, 'початок')
     await syncRecords()
-    const { id } = data.bookmarks[0]!
-    server.change('bookmarks', id, { note: 'з планшета' })
+    const [there] = server.data.bookmarks
+    server.change('bookmarks', there!, { note: 'з планшета' })
     await b.setNote(b.bookmarks.value[0]!, 'звідси')
     await syncRecords()
     await b.load()
-    expect(data.bookmarks[0]!.note).toBe('з планшета\n\nзвідси')
-    expect(seen(b.bookmarks.value)).toEqual([[0, 10, data.bookmarks[0]!.note]])
+    expect(server.data.bookmarks[0]!.note).toBe('з планшета\n\nзвідси')
+    expect(seen(b.bookmarks.value)).toEqual([[0, 10, server.data.bookmarks[0]!.note]])
 
     online.value = false
     await b.setNote(b.bookmarks.value[0]!, 'без звязку')
-    server.change('bookmarks', id, { note: 'знову з планшета' })
+    server.change('bookmarks', there!, { note: 'знову з планшета' })
     online.value = true
     await syncRecords()
-    expect(data.bookmarks[0]!.note).toBe('знову з планшета\n\nбез звязку')
+    expect(server.data.bookmarks[0]!.note).toBe('знову з планшета\n\nбез звязку')
   })
 
   it('a bookmark deleted on one device and changed on the other stays', async () => {
@@ -153,7 +153,7 @@ describe('bookmarks of a book', () => {
     online.value = false
     await b.remove(b.bookmarks.value[0]!)
     await b.setNote(b.bookmarks.value[0]!, 'b, змінена тут')
-    const [first, second] = data.bookmarks.map(({ id }) => id)
+    const [first, second] = server.data.bookmarks
     server.change('bookmarks', first!, { note: 'a, змінена там' })
     server.remove('bookmarks', second!)
     online.value = true
@@ -164,42 +164,39 @@ describe('bookmarks of a book', () => {
       [0, 20, 'b, змінена тут'],
     ]
     expect(seen(b.bookmarks.value)).toEqual(expected)
-    expect(data.bookmarks.map((r) => [r.track_index, r.position, r.note])).toEqual(expected)
+    expect(server.data.bookmarks.map((r) => [r.track, r.time, r.note])).toEqual(expected)
   })
 
-  it('marks of an earlier version: a deletion is a deletion, a changed note is sent, one unknown there as well', async () => {
+  it('marks of an earlier version: a deletion is a deletion, of a changed note both texts stay, one unknown there as well', async () => {
     const id = String(++book)
     const { createStore, set } = await import('idb-keyval')
     const mark = (n: number, more: object) => ({ id: n, serverId: n, track: 0, time: n, note: 'x', ts: '', ...more })
-    const row = (n: number, note: string) => ({
-      id: n,
-      book_id: +id,
-      track_index: 0,
-      position: n,
-      note,
-      created_at: '',
-    })
     await set(
       id,
       [mark(901, { deleted: true }), mark(902, { dirty: true, note: 'x, нова' }), mark(903, {})],
       createStore('leerio-bookmarks', 'bookmarks'),
     )
-    data.bookmarks = [row(901, 'x'), row(902, 'x')]
+    for (const n of [901, 902]) {
+      server.keep('bookmarks', `${n} `, { book_id: +id, track: 0, time: n, note: 'x', ts: '' })
+    }
     await syncRecords()
-    expect(data.bookmarks).toMatchObject([row(902, 'x, нова'), { position: 903, note: 'x' }])
+    expect(server.data.bookmarks).toMatchObject([
+      { uid: '902 ', note: 'x\n\nx, нова' },
+      { time: 903, note: 'x' },
+    ])
     expect(await local.getBookmarks(id)).toHaveLength(2)
   })
 
   it('does not lose a bookmark when the push fails', async () => {
     const b = await open()
-    api.addBookmark.mockImplementationOnce(offline).mockImplementationOnce(offline)
+    api.writeRecords.mockImplementationOnce(offline).mockImplementationOnce(offline)
     await b.add(0, 10, 'a')
     await syncRecords()
     await b.load()
     expect(seen(b.bookmarks.value)).toEqual([[0, 10, 'a']])
-    expect(data.bookmarks).toHaveLength(0)
+    expect(server.data.bookmarks).toHaveLength(0)
     await syncRecords()
-    expect(data.bookmarks).toHaveLength(1)
+    expect(server.data.bookmarks).toHaveLength(1)
   })
 
   it('keeps what the listener does while a sync is running', async () => {
@@ -207,10 +204,10 @@ describe('bookmarks of a book', () => {
     await b.add(0, 10, 'a')
     await syncRecords()
     let release: (() => void) | undefined
-    const pull = api.getAllBookmarksMap.getMockImplementation()!
-    api.getAllBookmarksMap.mockImplementationOnce(async () => {
+    const read = api.getRecords.getMockImplementation()!
+    api.getRecords.mockImplementationOnce(async (kinds) => {
       await new Promise<void>((r) => (release = r))
-      return pull()
+      return read(kinds)
     })
     const sync = syncRecords()
     await vi.waitFor(() => expect(release).toBeDefined())
@@ -248,7 +245,7 @@ describe('bookmarks of a book', () => {
     await b.add(0, 20, 'друга')
     await syncRecords()
     const opened = b.bookmarks.value.map((bm) => ({ ...bm }))
-    const [first, second] = data.bookmarks.map(({ id }) => id)
+    const [first, second] = server.data.bookmarks
     server.change('bookmarks', first!, { note: 'перша\nз планшета' })
     server.remove('bookmarks', second!)
     await syncRecords()
@@ -258,6 +255,6 @@ describe('bookmarks of a book', () => {
     await b.load()
     const expected = ['перша\nз планшета\nзвідси', 'друга, далі']
     expect(b.bookmarks.value.map(({ note }) => note)).toEqual(expected)
-    expect(data.bookmarks.map(({ note }) => note)).toEqual(expected)
+    expect(server.data.bookmarks.map(({ note }) => note)).toEqual(expected)
   })
 })

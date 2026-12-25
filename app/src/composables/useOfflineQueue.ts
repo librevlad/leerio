@@ -1,6 +1,6 @@
 import { onReconnectPermanent } from './useNetwork'
 import { STORAGE } from '../constants/storage'
-import { accountHeader, sessionAccount, withinSession } from '../utils/sessionAccount'
+import { appHeaders, sessionAccount, withinSession } from '../utils/sessionAccount'
 
 interface QueuedRequest {
   method: string
@@ -49,6 +49,13 @@ export function useOfflineQueue() {
   /** Something this person changed offline under this address has not reached the server */
   const waiting = (path: string) => loadQueue().some((r) => (r.account ?? null) === accountId() && r.url.includes(path))
 
+  /** What waits under addresses like `path`; `drop` once it has been dealt with otherwise */
+  const find = (path: RegExp) => loadQueue().filter((r) => (r.account ?? null) === accountId() && path.test(r.url))
+  const drop = (requests: QueuedRequest[]) => {
+    const ids = new Set(requests.map(({ id }) => id))
+    saveQueue(loadQueue().filter(({ id }) => !ids.has(id)))
+  }
+
   function enqueue(method: string, url: string, body?: unknown) {
     const queue = loadQueue()
     const account = accountId()
@@ -72,7 +79,7 @@ export function useOfflineQueue() {
           const res = await withinSession(() =>
             fetch(url, {
               method,
-              headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...accountHeader() },
+              headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...appHeaders() },
               credentials: 'include',
               body,
             }),
@@ -94,5 +101,5 @@ export function useOfflineQueue() {
     onReconnectPermanent(() => replay())
   }
 
-  return { enqueue, forget, waiting, replay }
+  return { enqueue, forget, waiting, find, drop, replay }
 }

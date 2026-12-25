@@ -8,7 +8,6 @@ vi.mock('../api', () => ({
     getBookTracks: vi.fn(),
     getPlaybackPosition: vi.fn(),
     setPlaybackPosition: vi.fn().mockResolvedValue(undefined),
-    setProgress: vi.fn().mockResolvedValue(undefined),
     startSession: vi.fn().mockResolvedValue(undefined),
     stopSession: vi.fn().mockResolvedValue(undefined),
     getUserBookTracks: vi.fn(),
@@ -49,8 +48,11 @@ vi.mock('./useLocalBooks', () => ({
 }))
 
 const store = vi.hoisted(() => ({ statuses: {} as Record<string, string>, progress: {} as Record<string, number> }))
+const syncRecords = vi.hoisted(() => vi.fn())
+vi.mock('./useRecords', () => ({ syncRecords }))
 vi.mock('./useLocalData', () => ({
   isServerBook: (id: string) => /^(\d+$|ub:)/.test(id),
+  isCatalogBook: (id: string) => /^\d+$/.test(id),
   useLocalData: () => ({
     setPosition: vi.fn().mockResolvedValue(undefined),
     getPosition: vi.fn().mockResolvedValue(undefined),
@@ -1641,6 +1643,7 @@ describe('the end of a chapter and of the book', () => {
     expect(resumePosition('1')?.finished).toBe(true)
     p.closePlayer()
     expect(resumePosition('1')).toEqual({ trackIndex: 2, seekPos: 90, finished: true })
+    expect(syncRecords).toHaveBeenCalledWith(['progress'])
   })
 
   it('a guest and a device book: done as well', async () => {

@@ -178,4 +178,34 @@ describe('useDownloads', () => {
     dl = await openApp()
     await vi.waitFor(() => expect(dl.coverOf('7')).toBe('leerio/books/7/cover.jpg'))
   })
+
+  it('on a server that knows it by another number it plays as before, and its number is free for another book', async () => {
+    const viy = { id: '8', title: 'Вий', author: 'Гоголь', category: '', folder: 'Вий' } as Book
+    const kobzar = { ...book, folder: 'Кобзар', has_cover: true }
+    const dl = await openApp()
+    const { useLocalData } = await import('./useLocalData')
+    await useLocalData().setBooks([kobzar, viy])
+    await dl.downloadBook(kobzar, tracks)
+    await dl.downloadBook(viy, tracks)
+    // Downloaded by an earlier version, which did not write the folder down
+    delete dl.meta.value.books['8']!.folder
+    const sound = async (id: string) => disk.get((await dl.getLocalAudioUrl(id, 1)) ?? '')
+
+    await useLocalData().setBooks([{ ...viy, id: '7' }])
+    expect(await sound('7')).toBe('/audio/8/1')
+    expect(await sound('was:Кобзар')).toBe('/audio/7/1')
+    expect(disk.get(dl.coverOf('was:Кобзар')!)).toBe('/cover/7')
+    expect(await useLocalData().getTrackMeta('was:Кобзар')).toEqual(tracks)
+
+    await useLocalData().setBooks([kobzar, { ...viy, id: '1' }])
+    expect(await sound('1')).toBe('/audio/8/1')
+    expect(await sound('7')).toBe('/audio/7/1')
+    const kaidash = { ...book, id: '8', title: 'Кайдаш', folder: 'Кайдаш' }
+    downloadFile.mockImplementation(async ({ url, path }) => void disk.set(path, `new ${url}`))
+    await dl.downloadBook(kaidash, tracks)
+    expect(await sound('8')).toBe('new /audio/8/1')
+    expect(await sound('1')).toBe('/audio/8/1')
+    await dl.deleteBook('8')
+    expect(await sound('1')).toBe('/audio/8/1')
+  })
 })

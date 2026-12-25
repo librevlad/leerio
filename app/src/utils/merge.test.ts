@@ -19,6 +19,17 @@ describe('mergeText', () => {
     ['the same word: both lines', { base: 'x\none two', mine: 'x\none 2', theirs: 'x\none II' }, 'x\none II\n\none 2'],
     ['typed on in both', { base: 'milk', mine: 'milk and bread', theirs: 'milk and tea' }, 'milk and tea and bread'],
     ['never met, a part shared', { mine: 'a\nb', theirs: 'a\nc' }, 'a\nc\nb'],
+    [
+      'one line is a part of the other',
+      { base: 'a', mine: 'a\nглава 1', theirs: 'a\nглава 12' },
+      'a\nглава 12\nглава 1',
+    ],
+    ['one text is a part of the other', { mine: 'глава 1', theirs: 'глава 12' }, 'глава 12\n\nглава 1'],
+    [
+      'never met: words are not glued',
+      { mine: 'дописано на Д2 без сети', theirs: 'дописано на Д1 без сети' },
+      'дописано на Д1 без сети\n\nдописано на Д2 без сети',
+    ],
   ])('%s', (_name, versions, merged) => expect(mergeText(versions)).toBe(merged))
 
   /** The same sequence of edits every time */

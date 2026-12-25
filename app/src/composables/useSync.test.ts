@@ -30,10 +30,11 @@ const mockLocal = {
   getSyncRow: vi.fn(async () => settingsRow),
   setSyncRow: vi.fn(async (_kind: string, _key: string, row: typeof settingsRow) => void (settingsRow = row)),
   getPositions: vi.fn(async () => positions),
+  setBooks: vi.fn(async () => {}),
 }
 
 vi.mock('./useLocalData', async (original) => ({
-  isServerBook: (await original<typeof import('./useLocalData')>()).isServerBook,
+  ...(await original<typeof import('./useLocalData')>()),
   useLocalData: vi.fn(() => mockLocal),
 }))
 
@@ -42,7 +43,12 @@ vi.mock('./useNetwork', () => ({
   onReconnectPermanent: (...args: unknown[]) => mockOnReconnectPermanent(...args),
 }))
 
-const mockQueue = { replay: vi.fn().mockResolvedValue(undefined), waiting: vi.fn().mockReturnValue(false) }
+const mockQueue = {
+  replay: vi.fn().mockResolvedValue(undefined),
+  waiting: vi.fn().mockReturnValue(false),
+  find: vi.fn().mockReturnValue([]),
+  drop: vi.fn(),
+}
 vi.mock('./useOfflineQueue', () => ({ useOfflineQueue: () => mockQueue }))
 
 const mockSyncRecords = vi.fn().mockResolvedValue(undefined)
@@ -51,14 +57,18 @@ vi.mock('./useRecords', async (original) => ({
   syncRecords: () => mockSyncRecords(),
 }))
 
-let changes: Record<string, Record<string, { updated: string; deleted: boolean }>> = {}
+type There = { value?: object; rev?: string; updated?: string; deleted?: boolean; history?: string[] }
+let records: Record<string, Record<string, There>> = {}
+let places: Record<string, string> = {}
 const usual = { yearly_goal: 24, playback_speed: 1 }
 const mockApi = {
-  getUserSettings: vi.fn(async () => usual),
   updateUserSettings: vi.fn(async () => usual),
   setPlaybackPosition: vi.fn(async () => ({ ok: true })),
-  getChanges: vi.fn(async () => ({ now: new Date().toISOString(), changes })),
+  getFreshBooks: vi.fn(async () => []),
+  getRecords: vi.fn(async (_kinds: string[]) => ({ server: 's1', now: new Date().toISOString(), records, places })),
 }
+/** How many times the settings of the server were read */
+const settingsRead = () => mockApi.getRecords.mock.calls.filter(([kinds]) => kinds.includes('settings')).length
 
 vi.mock('../api', () => ({
   apiUrl: (path: string) => path,
@@ -83,10 +93,10 @@ beforeEach(() => {
   mockSyncRecords.mockClear()
 
   Object.values(mockApi).forEach((fn) => fn.mockClear())
-  mockApi.getUserSettings.mockResolvedValue(usual)
   settings = settingsRow = undefined
   positions = {}
-  changes = {}
+  records = {}
+  places = {}
 
   // Create a new effect scope so watchers from useSync are contained
   scope = effectScope()
@@ -114,7 +124,7 @@ describe('useSync', () => {
     await nextTick()
     await flushPromises()
 
-    expect(mockApi.getUserSettings).not.toHaveBeenCalled()
+    expect(settingsRead()).toBe(0)
     expect(mockSyncRecords).not.toHaveBeenCalled()
   })
 
@@ -127,8 +137,7 @@ describe('useSync', () => {
     await nextTick()
     await flushPromises()
 
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
+    expect(settingsRead()).toBe(1)
     expect(mockSyncRecords).toHaveBeenCalledTimes(1)
     expect(mockLocal.setSettings).toHaveBeenCalledWith({ yearly_goal: 24, playback_speed: 1 })
   })
@@ -140,14 +149,14 @@ describe('useSync', () => {
     // First sync fires immediately via { immediate: true }
     await nextTick()
     await flushPromises()
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
+    expect(settingsRead()).toBe(1)
 
     // Calling useSync again — the synced flag is still true, so the second
     // watch fires with immediate:true but hits the `if (synced) return` guard
     await callUseSync()
     await nextTick()
     await flushPromises()
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
+    expect(settingsRead()).toBe(1)
   })
 
   it('resets synced flag on logout and re-syncs on next login', async () => {
@@ -156,7 +165,7 @@ describe('useSync', () => {
 
     await nextTick()
     await flushPromises()
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
+    expect(settingsRead()).toBe(1)
 
     // Logout
     mockUser.value = null
@@ -167,7 +176,7 @@ describe('useSync', () => {
     mockUser.value = { id: '2' }
     await nextTick()
     await flushPromises()
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(2)
+    expect(settingsRead()).toBe(2)
   })
 
   it('registers reconnect callback', async () => {
@@ -191,14 +200,14 @@ describe('useSync', () => {
 
     await nextTick()
     await flushPromises()
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
+    expect(settingsRead()).toBe(1)
 
     // Simulate reconnect — call the registered callback
     const reconnectCb = mockOnReconnectPermanent.mock.calls[0]![0]
     await reconnectCb()
     await flushPromises()
 
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(2)
+    expect(settingsRead()).toBe(2)
   })
 
   it("what was changed offline goes first; while the settings wait, the server's are not taken", async () => {
@@ -207,7 +216,7 @@ describe('useSync', () => {
     await callUseSync()
     await flushPromises()
     expect(mockQueue.replay).toHaveBeenCalled()
-    expect(mockApi.getUserSettings).not.toHaveBeenCalled()
+    expect(settingsRead()).toBe(0)
   })
 
   it('reconnect callback does not sync when logged out', async () => {
@@ -221,13 +230,13 @@ describe('useSync', () => {
     await reconnectCb()
     await flushPromises()
 
-    expect(mockApi.getUserSettings).not.toHaveBeenCalled()
+    expect(settingsRead()).toBe(0)
   })
 
   it('handles individual sync failures gracefully (Promise.allSettled)', async () => {
     const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    mockApi.getUserSettings.mockRejectedValue(new Error('timeout'))
+    mockLocal.getSettings.mockRejectedValueOnce(new Error('storage'))
 
     mockUser.value = { id: '1' }
     await callUseSync()
@@ -250,13 +259,16 @@ describe('useSync', () => {
     await flushPromises()
   }
   const chosen = { yearly_goal: 50, playback_speed: 1.5 }
-  const at = (time: string) => ({ updated: `2026-12-24 ${time}`, deleted: false })
+  const at = (time: string, value: object): There => {
+    const updated = `2026-12-24 ${time}.000`
+    return { value, updated, rev: `${updated}~aa`, deleted: false }
+  }
+  const known = (value: object) => ({ base: value, seen: '2026-12-24 10:00:00.000~bb' })
 
   it('settings: what was chosen on another device is taken, once this one has nothing newer', async () => {
     settings = usual
-    settingsRow = { base: usual, seen: Date.parse('2026-12-24T10:00:00Z') }
-    changes = { settings: { '': at('11:00:00.000') } }
-    mockApi.getUserSettings.mockResolvedValue(chosen)
+    settingsRow = known(usual)
+    records = { settings: { '': at('11:00:00', chosen) } }
     await syncOnce()
     expect(settings).toEqual(chosen)
     expect(mockApi.updateUserSettings).not.toHaveBeenCalled()
@@ -264,20 +276,28 @@ describe('useSync', () => {
 
   it.each([
     ['a new server, where no one has chosen anything', {}],
-    ['a server brought back from an old copy', { settings: { '': at('09:00:00.000') } }],
+    ['a server brought back from an old copy', { settings: { '': at('09:00:00', usual) } }],
   ])('settings: %s gets those of this device', async (_name, there) => {
     settings = chosen
-    settingsRow = { base: chosen, seen: Date.parse('2026-12-24T10:00:00Z') }
-    changes = there
+    settingsRow = known(chosen)
+    records = there
     await syncOnce()
     expect(settings).toEqual(chosen)
     expect(mockApi.updateUserSettings).toHaveBeenCalledWith(chosen)
   })
 
+  it('settings: only what was changed here is sent, another device may be changing the other one', async () => {
+    settings = { ...usual, yearly_goal: 50 }
+    settingsRow = known(usual)
+    records = { settings: { '': { ...at('10:00:00', usual), rev: '2026-12-24 10:00:00.000~bb' } } }
+    await syncOnce()
+    expect(mockApi.updateUserSettings).toHaveBeenCalledWith({ yearly_goal: 50 })
+  })
+
   it('places: a server that lacks them or has older ones gets those of this device', async () => {
     const place = (time: string) => ({ track_index: 1, position: 5, filename: '', updated: `2026-12-24T${time}Z` })
     positions = { '7': place('10:00:00'), '8': place('10:00:00'), '9': place('10:00:00'), 'lb:1': place('10:00:00') }
-    changes = { places: { '7': at('10:00:00'), '8': at('09:00:00') } }
+    places = { '7': '2026-12-24 10:00:00', '8': '2026-12-24 09:00:00' }
     await syncOnce()
     expect(mockApi.setPlaybackPosition.mock.calls.map(([id]: unknown[]) => id)).toEqual(['8', '9'])
   })

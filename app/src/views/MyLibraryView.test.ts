@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import i18n from '../i18n'
 import { useBooks } from '@/composables/useBooks'
 import { useLocalData } from '@/composables/useLocalData'
-import { useRecords } from '@/composables/useRecords'
+import { syncRecords, useRecords } from '@/composables/useRecords'
 import { clearAll } from '@/test/idbMemory'
 import { ApiError } from '@/utils/apiError'
 import MyLibraryView from './MyLibraryView.vue'
@@ -19,15 +19,10 @@ vi.mock('@capacitor/core', () => ({
 vi.mock('@/composables/useAuth', () => ({
   useAuth: () => ({ serverReachable: ref(env.server), isLoggedIn: ref(env.signedIn) }),
 }))
-const api = vi.hoisted(() => ({
-  getBooks: vi.fn(),
-  setProgress: vi.fn(async () => {}),
-  getChanges: vi.fn(async () => ({})),
-  getAllBookStatuses: vi.fn(async (): Promise<Record<string, { status: string }>> => ({})),
-  removeBookStatus: vi.fn(async () => {}),
-  getAllTagsMap: vi.fn(async () => ({})),
-  uploadBook: vi.fn(),
-}))
+const { records, api } = await vi.hoisted(async () => {
+  const records = (await import('../test/server')).fakeServer()
+  return { records, api: { ...records.api, getBooks: vi.fn(), uploadBook: vi.fn() } }
+})
 vi.mock('@/api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', userBookCoverUrl: () => '' }))
 vi.mock('@/composables/useCloud', () => ({ useCloud: () => ({ available: ref(env.cloud) }) }))
 const server = vi.hoisted(() => ({ error: { value: null as unknown }, load: vi.fn(async () => {}) }))
@@ -343,15 +338,19 @@ describe('My Library: books of the catalog', () => {
     await useRecords().saveBookRecord('tags', '1', ['дорога'])
     await local.setProgress('1', 40)
     await local.setRecord('statuses', '1', 'reading')
-    await local.setSyncRow('statuses', '1', { base: 'reading' })
-    api.getAllBookStatuses.mockResolvedValue({ '1': { status: 'reading' } })
+    await syncRecords()
+    expect(records.data).toMatchObject({
+      statuses: { '1': 'reading' },
+      tags: { '1': ['дорога'] },
+      progress: { '1': 40 },
+    })
     api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар', { book_status: 'reading', progress: 40 })])
     api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар')])
     const w = await open()
     await w.get('button[aria-label="Удалить книгу"]').trigger('click')
     await flushPromises()
-    expect(api.removeBookStatus).toHaveBeenCalledWith('1')
-    expect(api.setProgress).toHaveBeenCalledWith('1', 0)
+    await syncRecords([])
+    expect(records.data).toMatchObject({ statuses: {}, tags: {}, progress: {} })
     expect(titles(w)).toEqual([])
     vi.unstubAllGlobals()
   })

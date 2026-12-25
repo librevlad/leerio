@@ -7,6 +7,7 @@
  */
 import { api } from '../api'
 import { STORAGE } from '../constants/storage'
+import type { User } from '../types'
 import { exclusive } from '../utils/exclusive'
 import {
   assertOwnData,
@@ -24,6 +25,7 @@ import {
   clearAccountData,
   deleteAccountStash,
   emailOf,
+  finishRenumbering,
   forgetTimes,
   readAccountData,
   readAccountStash,
@@ -44,16 +46,21 @@ function stopAccountWork() {
   for (const callback of beforeSwitch) callback()
 }
 
+/** The last one signed in */
+function lastUser(): Partial<User> {
+  try {
+    return (JSON.parse(localStorage.getItem(STORAGE.USER) || 'null') as User | null) ?? {}
+  } catch {
+    return {}
+  }
+}
+
 /** '' — a guest's. Installs from before owners were recorded: the last one signed in, or the one who signed out */
 async function dataOwner(): Promise<string> {
   const known = sessionAccount()
   if (known !== null) return known
-  try {
-    const user = JSON.parse(localStorage.getItem(STORAGE.USER) || 'null') as { user_id?: string } | null
-    if (user?.user_id) return user.user_id
-  } catch {
-    /* no one is signed in */
-  }
+  const { user_id } = lastUser()
+  if (user_id) return user_id
   const settings = await useLocalData()
     .getSettings()
     .catch(() => undefined)
@@ -78,6 +85,7 @@ async function finishSwitch(to: string) {
 
 /** `asked` — before the data's turn came: the answer may be about the person another window has replaced since */
 async function claim(account: string, asked: boolean): Promise<boolean> {
+  await finishRenumbering()
   // Stopped half-way last time: finish from there
   const unfinished = localStorage.getItem(STORAGE.DATA_SWITCH)
   if (unfinished !== null) await finishSwitch(unfinished)
@@ -107,6 +115,11 @@ async function claim(account: string, asked: boolean): Promise<boolean> {
   await endSession()
   try {
     await bringBack(owner)
+    // Earlier versions did not write down whose it is
+    const { user_id, email } = lastUser()
+    if (user_id === owner && email && localStorage.getItem(STORAGE.DATA_EMAIL) === null) {
+      localStorage.setItem(STORAGE.DATA_EMAIL, email)
+    }
     await writeAccountStash(owner, await readAccountData())
     localStorage.setItem(STORAGE.DATA_SWITCH, account)
   } catch (e) {
@@ -119,7 +132,8 @@ async function claim(account: string, asked: boolean): Promise<boolean> {
 
 /**
  * The data of the person who has just signed in is in place. A server set up anew gives them another account: what
- * was put aside under the former one is theirs too, once the server says that there is no such account.
+ * was put aside under the former one is theirs too, once the server says that it has never had such an account.
+ * One that was deleted, on this device or another, takes what is kept of it along.
  */
 export async function adoptFormerAccount(email: string): Promise<void> {
   if (!ownDataInPlace()) return
@@ -129,7 +143,10 @@ export async function adoptFormerAccount(email: string): Promise<void> {
   for (const former of await stashedAccounts()) {
     if (former === account) continue
     const saved = await readAccountStash(former)
-    if (emailOf(saved)?.toLowerCase() !== email.toLowerCase() || (await api.accountExists(former)).exists) continue
+    if (emailOf(saved)?.toLowerCase() !== email.toLowerCase()) continue
+    const { exists, deleted } = await api.accountExists(former)
+    if (deleted) await deleteAccountStash(former)
+    if (exists || deleted) continue
     await alone(async () => {
       assertOwnData()
       await addAccountData(unsyncedAccountData(saved!))
@@ -152,6 +169,7 @@ export const confirmAccountData = (account: string): Promise<boolean> => alone((
 /** A change of hands the app was killed in the middle of. Returns true when the data was replaced. */
 export async function finishInterruptedSwitch(): Promise<boolean> {
   return alone(async () => {
+    await finishRenumbering()
     const unfinished = localStorage.getItem(STORAGE.DATA_SWITCH)
     if (unfinished !== null) await finishSwitch(unfinished)
     // Before anything is changed here: what was put aside would come back as it was then

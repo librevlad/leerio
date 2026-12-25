@@ -75,9 +75,12 @@ type Pieces = string[]
 /** Puts together a part that both sides changed */
 type Resolve = (base: Pieces, mine: Pieces, theirs: Pieces) => Pieces
 
+const placeOf = (part: Pieces, whole: Pieces) =>
+  whole.findIndex((_, i) => part.every((piece, k) => whole[i + k] === piece))
+
 /** `part` with something added before and after it */
 function around(part: Pieces, whole: Pieces): [Pieces, Pieces] | undefined {
-  const at = whole.findIndex((_, i) => part.every((piece, k) => whole[i + k] === piece))
+  const at = placeOf(part, whole)
   return at < 0 ? undefined : [whole.slice(0, at), whole.slice(at + part.length)]
 }
 
@@ -111,10 +114,10 @@ function mergePart(base: Pieces, mine: Pieces, theirs: Pieces, resolve: Resolve)
   return resolve(base, mine, theirs)
 }
 
-/** One inside the other is the longer one */
-function inside(mine: string, theirs: string): string | undefined {
-  if (theirs.includes(mine)) return theirs
-  return mine.includes(theirs) ? mine : undefined
+/** One inside the other, whole pieces of it, is the longer one */
+function inside(mine: Pieces, theirs: Pieces): Pieces | undefined {
+  if (placeOf(mine, theirs) >= 0) return theirs
+  return placeOf(theirs, mine) >= 0 ? mine : undefined
 }
 
 class Conflict extends Error {}
@@ -123,10 +126,9 @@ class Conflict extends Error {}
 function mergeWords(base: string, mine: string, theirs: string): string | undefined {
   try {
     const merged = mergePieces(words(base), words(mine), words(theirs), (part, my, their) => {
-      const whole = inside(my.join(''), their.join(''))
-      if (part.length === 0 && whole !== undefined) return [whole]
-      if (part.length === 0) return [...their, ...my]
-      throw new Conflict()
+      if (part.length) throw new Conflict()
+      const apart = /\S$/.test(their.join('')) && /^\S/.test(my.join('')) ? [' '] : []
+      return inside(my, their) ?? [...their, ...apart, ...my]
     })
     return merged.join('')
   } catch (e) {
@@ -150,8 +152,9 @@ function mergeLines(base: Pieces, mine: Pieces, theirs: Pieces): Pieces {
   return mergePieces(base, mine, theirs, (part, my, their) => {
     if (!my.length || !their.length) return [...their, ...my]
     const [a, b] = [my.join('\n'), their.join('\n')]
-    const whole = inside(a, b)
-    if (whole !== undefined) return lines(whole)
+    const added = met && !part.length
+    const whole = added ? inside(my, their) : inside(words(a), words(b))?.join('').split('\n')
+    if (whole) return whole
     // Never met, but mostly the same words: two versions of one text
     const shared = part.length ? part.join('\n') : met ? undefined : sharedWords(a, b)
     if (shared !== undefined) {

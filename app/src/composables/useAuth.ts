@@ -5,7 +5,7 @@ import { apiUrl } from '../api'
 import { STORAGE } from '../constants/storage'
 import { exclusive } from '../utils/exclusive'
 import { toApiError } from '../utils/apiError'
-import { sessionAccount } from '../utils/sessionAccount'
+import { APP_PROTOCOL, sessionAccount } from '../utils/sessionAccount'
 import {
   adoptFormerAccount,
   claimAccountData,
@@ -117,6 +117,7 @@ export function useAuth() {
         if (signedOut() && sessionAccount() !== '' && (await claimAccountData(''))) replacedAnother = true
         if (!(await finishSignOut())) throw new Error('The sign-out has not reached the server')
         const res = await fetch(apiUrl('/auth/me'), {
+          headers: APP_PROTOCOL,
           credentials: 'include',
           signal: controller.signal,
         })
@@ -190,7 +191,7 @@ export function useAuth() {
   const post = (path: string, body: unknown) =>
     fetch(apiUrl(path), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...APP_PROTOCOL },
       credentials: 'include',
       body: JSON.stringify(body),
     }).then(async (res) => {
@@ -247,7 +248,7 @@ export function useAuth() {
     const res = await fetch(apiUrl(`/auth/deletion${suffix}`), {
       method: action === 'status' ? 'GET' : 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-Leerio-Account': user.value.user_id },
+      headers: { 'Content-Type': 'application/json', ...APP_PROTOCOL, 'X-Leerio-Account': user.value.user_id },
       body: action === 'confirm' ? JSON.stringify({ code }) : undefined,
     })
     if (!res.ok) throw await toApiError(res)
