@@ -74,7 +74,6 @@ export default {
     resetFilters: 'Reset filters',
   },
   history: {
-    emptyDesc: 'Start listening to books and they will appear here',
     title: 'History',
     search: 'Search by book...',
     filterAll: 'All',
@@ -411,6 +410,7 @@ export default {
     toTop: 'Back to top',
   },
   errors: {
+    mail: 'The email was not sent',
     wrongPassword: 'Wrong password',
     noServer: 'No connection to the Leerio server. Check the internet',
     server: 'The Leerio server is not responding. Try again later',

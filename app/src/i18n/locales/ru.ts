@@ -74,7 +74,6 @@ export default {
     resetFilters: 'Сбросить фильтры',
   },
   history: {
-    emptyDesc: 'Начните слушать книги, и они появятся здесь',
     title: 'История',
     search: 'Поиск по книге...',
     filterAll: 'Все',
@@ -411,6 +410,7 @@ export default {
     toTop: 'Наверх',
   },
   errors: {
+    mail: 'Письмо не отправилось',
     wrongPassword: 'Неверный пароль',
     noServer: 'Нет связи с сервером Leerio. Проверьте интернет',
     server: 'Сервер Leerio не отвечает. Попробуйте позже',

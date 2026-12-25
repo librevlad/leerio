@@ -182,12 +182,17 @@ function formatTime(ts: string): string {
             {{ t('history.clear') }}
           </button>
         </div>
-        <p v-if="!loading && !error" class="mt-1 text-[13px] text-(--t3)">
+        <p v-if="!loading && !error && entries.length" class="mt-1 text-[13px] text-(--t3)">
           <span class="font-bold text-(--accent)">{{ entries.length }}</span>
           {{ t('plural.entry', entries.length) }}
         </p>
       </div>
-      <SearchInput v-model="search" :placeholder="t('history.search')" class="w-full sm:w-56" />
+      <SearchInput
+        v-if="loading || entries.length || search || actionFilter"
+        v-model="search"
+        :placeholder="t('history.search')"
+        class="w-full sm:w-56"
+      />
     </div>
 
     <!-- Filters -->
@@ -275,6 +280,6 @@ function formatTime(ts: string): string {
 
     <EmptyState v-else-if="search || actionFilter" :title="t('global.noResults')" />
 
-    <EmptyState v-else :title="t('history.emptyTitle')" :description="t('history.emptyDesc')" />
+    <EmptyState v-else :title="t('history.emptyTitle')" />
   </div>
 </template>

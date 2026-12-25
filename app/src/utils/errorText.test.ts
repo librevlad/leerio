@@ -46,6 +46,7 @@ describe('errorText', () => {
     expect(errorText(new ApiError(401, ''), 'signIn')).toBe('Неверный email или пароль')
     expect(errorText(new ApiError(400, ''), 'code')).toBe('Код неверный или устарел')
     expect(errorText(new ApiError(409, ''), 'register')).toBe('Этот email уже зарегистрирован')
+    expect(errorText(new ApiError(503, ''), 'code')).toBe('Письмо не отправилось')
   })
 
   it('a mistake in the code is not blamed on the network', () => {
