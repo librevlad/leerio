@@ -24,7 +24,7 @@ import { ApiError } from '@/utils/apiError'
 import { coverFile } from '@/utils/cover'
 import { errorText } from '@/utils/errorText'
 import { titleInitial } from '@/utils/format'
-import { matchesQuery } from '@/utils/search'
+import { compareNames, matchesQuery } from '@/utils/search'
 import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload, IconWifiOff } from '@/components/shared/icons'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import FilterChips from '@/components/shared/FilterChips.vue'
@@ -174,10 +174,8 @@ const items = computed(() => {
 
 const totalCount = computed(() => allItems.value.length - inCloud.value.size)
 
-const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
-
 // ── Tags ──
-const tags = computed(() => [...new Set(items.value.flatMap((item) => tagsOf(item.id)))].sort(byText))
+const tags = computed(() => [...new Set(items.value.flatMap((item) => tagsOf(item.id)))].sort(compareNames))
 const chosenTag = ref('')
 const activeTag = computed(() => (tags.value.includes(chosenTag.value) ? chosenTag.value : ''))
 
@@ -191,9 +189,9 @@ type ListItem = UnifiedItem & { pos: ReturnType<typeof resumePosition> }
 const sorts = {
   // Last played first, then started books, then the rest
   recent: (a: ListItem, b: ListItem) => rank(a) - rank(b),
-  title: (a: ListItem, b: ListItem) => byText(a.title, b.title),
+  title: (a: ListItem, b: ListItem) => compareNames(a.title, b.title),
   author: (a: ListItem, b: ListItem) =>
-    Number(!a.author) - Number(!b.author) || byText(a.author, b.author) || byText(a.title, b.title),
+    Number(!a.author) - Number(!b.author) || compareNames(a.author, b.author) || compareNames(a.title, b.title),
   added: (a: ListItem, b: ListItem) => (b.addedAt ?? '').localeCompare(a.addedAt ?? ''),
 }
 type Sort = keyof typeof sorts

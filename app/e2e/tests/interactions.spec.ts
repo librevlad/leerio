@@ -35,7 +35,7 @@ test.describe('Book status interaction', { tag: '@needs-books' }, () => {
 
     // Find status pills
     const pills = page.locator(
-      'button:has-text("Хочу прочесть"), button:has-text("Слушаю"), button:has-text("Прослушано"), button:has-text("На паузе"), button:has-text("Забраковано")',
+      'button:has-text("Хочу прочесть"), button:has-text("Слушаю"), button:has-text("Прослушано"), button:has-text("На паузе"), button:has-text("Не интересно")',
     )
     await expect(pills.first()).toBeVisible()
 

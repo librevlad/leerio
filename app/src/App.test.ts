@@ -78,6 +78,7 @@ async function openApp(path = '/library') {
 beforeEach(() => {
   clearAll()
   localStorage.clear()
+  getBook.mockReset()
   authLoading.value = false
   broken.value = false
   currentBook.value = null
@@ -146,6 +147,7 @@ describe('App', () => {
       let answer = (_book: Book) => {}
       getBook.mockReturnValueOnce(new Promise<Book>((resolve) => (answer = resolve)))
       const w = await openApp('/car')
+      await vi.waitFor(() => expect(getBook).toHaveBeenCalled())
       expect(w.text()).toBe('car')
       answer({ id: '7', title: 'Кобзар' } as Book)
       await flushPromises()
@@ -164,7 +166,8 @@ describe('App', () => {
       ],
     ])('gives way to the library when %s', async (_when, prepare) => {
       prepare()
-      expect((await openApp('/car')).find('#page').exists()).toBe(true)
+      const w = await openApp('/car')
+      await vi.waitFor(() => expect(w.find('#page').exists()).toBe(true))
     })
   })
 })

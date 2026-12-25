@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useBackLayer } from '../composables/useBackLayers'
 import { useBooks } from '../composables/useBooks'
+import { useCategories } from '../composables/useCategories'
 import BookCard from '../components/shared/BookCard.vue'
 import { IconWifiOff } from '../components/shared/icons'
 import EmptyState from '../components/shared/EmptyState.vue'
@@ -12,6 +13,7 @@ import { useNetwork } from '../composables/useNetwork'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 import { errorText } from '../utils/errorText'
 import { matchesQuery } from '../utils/search'
+import { STATUS_LABELS } from '../constants/bookStatus'
 import type { BookStatusValue } from '../types'
 import AddBookFab from '../components/library/AddBookFab.vue'
 
@@ -19,6 +21,7 @@ const route = useRoute()
 const { t } = useI18n()
 const router = useRouter()
 const { books, loading, error, load, categories } = useBooks()
+const { label: categoryLabel } = useCategories()
 
 const search = ref((route.query.q as string) || '')
 const category = ref((route.query.category as string) || '')
@@ -88,13 +91,13 @@ const statusCounts = computed(() => {
 })
 
 // Status pills with live counts
-const statusPills = computed(() => [
-  { value: '' as BookStatusValue | '', label: t('library.filterAll') },
-  { value: 'reading' as BookStatusValue | '', label: t('library.filterListening'), count: statusCounts.value.reading },
-  { value: 'want_to_read' as BookStatusValue | '', label: t('library.filterWant') },
-  { value: 'done' as BookStatusValue | '', label: t('library.filterDone'), count: statusCounts.value.done },
-  { value: 'paused' as BookStatusValue | '', label: t('library.filterPaused') },
-  { value: 'rejected' as BookStatusValue | '', label: t('library.filterRejected') },
+const statusPills = computed<{ value: BookStatusValue | ''; label: string; count?: number }[]>(() => [
+  { value: '', label: t('library.filterAll') },
+  { value: 'reading', label: t(STATUS_LABELS.reading), count: statusCounts.value.reading },
+  { value: 'want_to_read', label: t(STATUS_LABELS.want_to_read) },
+  { value: 'done', label: t(STATUS_LABELS.done), count: statusCounts.value.done },
+  { value: 'paused', label: t(STATUS_LABELS.paused) },
+  { value: 'rejected', label: t(STATUS_LABELS.rejected) },
 ])
 
 function selectStatus(value: BookStatusValue | '') {
@@ -180,7 +183,7 @@ watch(loadMoreRef, (el) => {
         "
         @click="category = cat"
       >
-        {{ cat }}
+        {{ categoryLabel(cat) }}
         <span class="text-[10px] text-(--t3)">{{ categoryCounts[cat] || 0 }}</span>
       </button>
     </div>
@@ -226,7 +229,7 @@ watch(loadMoreRef, (el) => {
         {{ t('library.found') }} <span class="font-bold text-(--t1)">{{ filtered.length }}</span>
         {{ t('plural.book', filtered.length) }}
       </span>
-      <span v-if="category" class="rounded-full bg-white/[0.06] px-2 py-0.5">{{ category }}</span>
+      <span v-if="category" class="rounded-full bg-white/[0.06] px-2 py-0.5">{{ categoryLabel(category) }}</span>
       <span v-if="statusFilter" class="rounded-full bg-white/[0.06] px-2 py-0.5">
         {{ statusPills.find((p) => p.value === statusFilter)?.label }}
       </span>

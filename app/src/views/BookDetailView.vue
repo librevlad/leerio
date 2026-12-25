@@ -52,7 +52,7 @@ const player = usePlayer()
 const dl = useDownloads()
 const { isLoggedIn, user } = useAuth()
 const { saidByBar } = useNetwork()
-const { gradient: catGradient } = useCategories()
+const { gradient: catGradient, label: categoryLabel } = useCategories()
 const local = useLocalData()
 const { withStatus, saveStatus } = useBookStatus()
 const toast = useToast()
@@ -341,7 +341,7 @@ watch(() => route.params.id, loadBook)
         @click="router.back()"
       >
         <IconArrowLeft :size="15" />
-        <span class="font-medium">{{ book?.category || t('book.back') }}</span>
+        <span class="font-medium">{{ book?.category ? categoryLabel(book.category) : t('book.back') }}</span>
       </button>
       <button
         v-if="isOwn && !loading"
@@ -418,6 +418,9 @@ watch(() => route.params.id, loadBook)
                 {{ book.title }}
               </h1>
               <p class="mt-1 text-[13px] text-(--t3)">{{ book.author }}</p>
+              <p v-if="book.reader && book.reader !== book.author" class="mt-1 text-[12px] text-(--t3)">
+                {{ t('book.readBy', { name: book.reader }) }}
+              </p>
             </div>
           </div>
 

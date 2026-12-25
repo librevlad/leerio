@@ -39,6 +39,13 @@ describe('useBooks', () => {
     expect(await useLocalData().getBooks()).toMatchObject([{ id: '1', title: 'Book 1' }])
   })
 
+  it('orders the parts of a series by number', async () => {
+    api.getBooks.mockResolvedValue(['1', '10', '11', '2'].map((id) => make(id)))
+    const b = useBooks()
+    await b.load()
+    expect(b.books.value.map((x) => x.id)).toEqual(['1', '2', '10', '11'])
+  })
+
   it('shows a guest the statuses kept on the device', async () => {
     await useLocalData().setRecord('statuses', '2', 'reading')
     api.getBooks.mockResolvedValue([make('1'), make('2')])
