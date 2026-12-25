@@ -9,7 +9,12 @@ import FullscreenPlayer from './FullscreenPlayer.vue'
 import MiniPlayer from './MiniPlayer.vue'
 
 vi.mock('idb-keyval', async () => await import('../../test/idbMemory'))
-vi.mock('../../api', () => ({ api: {}, coverUrl: (id: string) => `/cover/${id}`, userBookCoverUrl: () => '' }))
+vi.mock('../../api', () => ({
+  apiUrl: (path: string) => path,
+  api: {},
+  coverUrl: (id: string) => `/cover/${id}`,
+  userBookCoverUrl: () => '',
+}))
 
 const cover = 'data:image/png;base64,own'
 const book = {

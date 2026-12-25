@@ -30,7 +30,10 @@ const api = {
     rows = rows.filter((r) => r.id !== id)
   }),
 }
-vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, key) => api[key as keyof typeof api] }) }))
+vi.mock('../api', () => ({
+  apiUrl: (path: string) => path,
+  api: new Proxy({}, { get: (_, key) => api[key as keyof typeof api] }),
+}))
 
 const { useBookmarks, reconcileBookmarks } = await import('./useBookmarks')
 const { useLocalData, readMemoryData } = await import('./useLocalData')

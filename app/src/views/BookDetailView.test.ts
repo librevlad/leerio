@@ -40,7 +40,7 @@ const api = vi.hoisted(() => ({
   removeBookStatus: vi.fn(),
   deleteOwnedBook: vi.fn(),
 }))
-vi.mock('../api', () => ({ api, coverUrl: () => '', audioUrl: () => '' }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', audioUrl: () => '' }))
 
 const meta = { title: 'track 01', author: '', tracks: [], addedAt: '' }
 
@@ -312,7 +312,7 @@ describe('correcting a device book: cover and chapters', () => {
     } finally {
       write.mockRestore()
     }
-    expect(toast.error).toHaveBeenCalledWith('Не хватает места. Удалите ненужные книги и попробуйте снова')
+    expect(toast.error).toHaveBeenCalledWith('Не хватает места. Удалите книги и попробуйте снова')
     expect(w.get('form img').attributes('src')).toBe('data:image/jpeg;base64,new')
     expect(stored().coverDataUrl).toBeUndefined()
   })

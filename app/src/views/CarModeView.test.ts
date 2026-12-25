@@ -7,7 +7,7 @@ import CarModeView from './CarModeView.vue'
 
 vi.mock('idb-keyval', async () => await import('../test/idbMemory'))
 vi.mock('vue-router', () => ({ useRouter: () => ({ back: vi.fn() }) }))
-vi.mock('../api', () => ({ api: {}, coverUrl: () => '', userBookCoverUrl: () => '' }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api: {}, coverUrl: () => '', userBookCoverUrl: () => '' }))
 
 const player = usePlayer()
 let id = 0

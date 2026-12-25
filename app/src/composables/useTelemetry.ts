@@ -5,10 +5,10 @@
  * Falls back silently — telemetry never blocks UX.
  */
 
-import { Capacitor } from '@capacitor/core'
+import { apiUrl } from '../api'
 import { STORAGE } from '../constants/storage'
 
-const ENDPOINT = Capacitor.isNativePlatform() ? 'https://app.leerio.app/api/telemetry' : '/api/telemetry'
+const ENDPOINT = apiUrl('/telemetry')
 
 // Consent is device-local and off by default. Local-only users are never tracked.
 function trackingAllowed(): boolean {

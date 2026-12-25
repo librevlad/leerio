@@ -19,7 +19,7 @@ vi.mock('../../composables/useDownloads', () => ({ useDownloads: () => dl }))
 const toast = vi.hoisted(() => ({ error: vi.fn() }))
 vi.mock('../../composables/useToast', () => ({ useToast: () => toast }))
 const api = vi.hoisted(() => ({ getBookTracks: vi.fn() }))
-vi.mock('../../api', () => ({ api }))
+vi.mock('../../api', () => ({ apiUrl: (path: string) => path, api }))
 
 const open = () =>
   mount(BookDownload, { props: { book: { id: '7', title: 'Кобзар' } as Book }, global: { plugins: [i18n] } })

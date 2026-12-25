@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures'
+import { credentials } from '../credentials'
 
 test.describe('Data sync', () => {
   test('dashboard loads without errors after login', async ({ page }) => {
@@ -20,7 +21,7 @@ test.describe('Data sync', () => {
 
     // User info should be visible (synced from server)
     const profileSection = page.locator('main')
-    await expect(profileSection).toContainText(/Vlad|librevlad|admin/i, { timeout: 5_000 })
+    await expect(profileSection).toContainText(credentials().email, { timeout: 5_000 })
   })
 
   test('book statuses persist across page reload', { tag: '@needs-books' }, async ({ page }) => {

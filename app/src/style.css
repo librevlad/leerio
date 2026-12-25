@@ -323,16 +323,6 @@ button:not(.btn):not(:disabled):active {
   border-color: var(--border-light);
 }
 
-.btn-danger {
-  background: rgba(239, 68, 68, 0.08);
-  color: #f87171;
-  border: 1px solid transparent;
-}
-.btn-danger:hover {
-  background: rgba(239, 68, 68, 0.15);
-  border-color: rgba(239, 68, 68, 0.2);
-}
-
 /* ── Input ────────────────────────────────────────────────────────────── */
 
 .input-field {
@@ -629,12 +619,6 @@ select option {
 .fade-mask-r {
   -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
   mask-image: linear-gradient(to right, black 85%, transparent 100%);
-}
-
-/* ── Glow accent utilities ───────────────────────────────────────────── */
-
-.glow-accent {
-  box-shadow: 0 0 40px var(--accent-bg);
 }
 
 .stat-icon {

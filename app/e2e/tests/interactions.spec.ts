@@ -34,7 +34,9 @@ test.describe('Book status interaction', { tag: '@needs-books' }, () => {
     await openBookDetail(page)
 
     // Find status pills
-    const pills = page.locator('button:has-text("Хочу прочесть"), button:has-text("Слушаю"), button:has-text("Прослушано"), button:has-text("На паузе"), button:has-text("Забраковано")')
+    const pills = page.locator(
+      'button:has-text("Хочу прочесть"), button:has-text("Слушаю"), button:has-text("Прослушано"), button:has-text("На паузе"), button:has-text("Забраковано")',
+    )
     await expect(pills.first()).toBeVisible()
 
     // Click a different status pill
@@ -42,9 +44,9 @@ test.describe('Book status interaction', { tag: '@needs-books' }, () => {
     if (await target.isVisible()) {
       await target.click()
       // Verify status changed — toast or visual feedback
-      await expect(
-        page.locator('.toast, [class*="accent"]:has-text("Хочу прочесть")').first(),
-      ).toBeVisible({ timeout: 5_000 })
+      await expect(page.locator('.toast, [class*="accent"]:has-text("Хочу прочесть")').first()).toBeVisible({
+        timeout: 5_000,
+      })
     }
   })
 })
@@ -136,10 +138,12 @@ test.describe('Player interactions', { tag: '@needs-books' }, () => {
     const speedAfter = await speedBtn.textContent()
     const speedMenu = page.locator('text=/0\\.5x|0\\.75x|1\\.25x|1\\.5x|1\\.75x|2x/')
     const changed = speedBefore !== speedAfter
-    const menuVisible = await speedMenu.first().isVisible().catch(() => false)
+    const menuVisible = await speedMenu
+      .first()
+      .isVisible()
+      .catch(() => false)
     expect(changed || menuVisible).toBeTruthy()
   })
-
 })
 
 // ── Settings: Logout ─────────────────────────────────────────────────────
@@ -223,5 +227,4 @@ test.describe('Library interactions', { tag: '@needs-books' }, () => {
       expect(countAfter).toBeLessThanOrEqual(countBefore)
     }
   })
-
 })

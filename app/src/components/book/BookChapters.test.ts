@@ -4,7 +4,7 @@ import { createI18n } from 'vue-i18n'
 import type { Book } from '../../types'
 
 /**
- * Promise to the listener (live hunt, 27.11.2026): a book page shows that book's chapters —
+ * A book page shows that book's chapters —
  * also after moving straight from one book's page to another (search, "Book page" in the player).
  */
 
@@ -38,7 +38,7 @@ vi.mock('../../composables/usePlayer', () => ({
     openFullscreen: vi.fn(),
   }),
 }))
-vi.mock('../../api', () => ({ api: { getBookTracks: vi.fn() } }))
+vi.mock('../../api', () => ({ apiUrl: (path: string) => path, api: { getBookTracks: vi.fn() } }))
 
 const book = (id: string, title: string): Book =>
   ({

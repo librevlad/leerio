@@ -293,7 +293,7 @@ async function handleLogout() {
           line
           :removable="false"
           :text="user.name"
-          :label="t('login.name')"
+          :label="t('settings.name')"
           @save="saveName"
           @cancel="editingName = false"
         />

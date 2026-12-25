@@ -1,7 +1,11 @@
 import { expect, it, vi } from 'vitest'
 import type { Book } from '../types'
 
-vi.mock('../api', () => ({ coverUrl: (id: string) => `/c/${id}`, userBookCoverUrl: (slug: string) => `/u/${slug}` }))
+vi.mock('../api', () => ({
+  apiUrl: (path: string) => path,
+  coverUrl: (id: string) => `/c/${id}`,
+  userBookCoverUrl: (slug: string) => `/u/${slug}`,
+}))
 
 localStorage.setItem('leerio_local_books', JSON.stringify([{ id: 'lb:1', coverDataUrl: 'data:own' }, { id: 'lb:2' }]))
 localStorage.setItem(

@@ -1,7 +1,7 @@
 import { test as setup, expect } from '@playwright/test'
+import { credentials } from './credentials'
 
-const email = process.env.E2E_EMAIL || 'librevlad@gmail.com'
-const password = process.env.E2E_PASSWORD || 'librevlad@gmail.com'
+const { email, password } = credentials()
 
 setup('authenticate', async ({ page }) => {
   // Skip onboarding for E2E tests

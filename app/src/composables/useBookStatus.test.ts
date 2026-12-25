@@ -9,7 +9,7 @@ const online = ref(true)
 vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn }) }))
 vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: online }) }))
 const api = vi.hoisted(() => ({ setBookStatus: vi.fn(async () => ({})), removeBookStatus: vi.fn(async () => ({})) }))
-vi.mock('../api', () => ({ api }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
 const { useBookStatus } = await import('./useBookStatus')
 const { saveStatus, withStatus } = useBookStatus()

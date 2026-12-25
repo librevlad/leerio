@@ -23,7 +23,6 @@ function goBack() {
     </div>
 
     <h1 class="text-[20px] font-bold text-(--t1)">{{ t('notFound.title') }}</h1>
-    <p class="mt-2 max-w-sm text-[13px] text-(--t3)">{{ t('notFound.subtitle') }}</p>
 
     <!-- Actions -->
     <div class="mt-6 flex flex-col items-center gap-3">

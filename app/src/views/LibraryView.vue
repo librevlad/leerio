@@ -263,7 +263,6 @@ watch(loadMoreRef, (el) => {
     <EmptyState
       v-else
       :title="t('library.notFound')"
-      :description="t('library.notFoundDesc')"
       :action-label="t('library.resetFilters')"
       @action="resetFilters"
     />

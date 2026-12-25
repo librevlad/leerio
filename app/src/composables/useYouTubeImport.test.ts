@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('../api', () => ({
+  apiUrl: (path: string) => path,
   api: {
     youtubeResolve: vi.fn(),
     youtubeStreamUrl: vi.fn((id: string) => `/api/youtube/stream/${id}`),

@@ -56,6 +56,7 @@ const mockApi = {
 }
 
 vi.mock('../api', () => ({
+  apiUrl: (path: string) => path,
   api: mockApi,
 }))
 

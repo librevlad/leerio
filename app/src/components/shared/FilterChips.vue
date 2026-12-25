@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="K extends string">
 /** One of several, in a row that scrolls */
-defineProps<{ options: { key: K; label: string; hint?: string }[] }>()
+defineProps<{ options: { key: K; label: string }[] }>()
 const chosen = defineModel<K>({ required: true })
 </script>
 
@@ -15,7 +15,6 @@ const chosen = defineModel<K>({ required: true })
           ? 'border-(--accent)/20 bg-(--accent-soft) text-(--accent)'
           : 'border-white/[0.08] bg-transparent text-(--t2) hover:bg-white/5'
       "
-      :title="option.hint"
       :aria-pressed="chosen === option.key"
       @click="chosen = option.key"
     >

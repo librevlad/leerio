@@ -4,7 +4,7 @@ import i18n from '../i18n'
 import HistoryView from './HistoryView.vue'
 
 const api = vi.hoisted(() => ({ getHistory: vi.fn(), deleteHistoryEntry: vi.fn(), clearHistory: vi.fn() }))
-vi.mock('../api', () => ({ api, coverUrl: () => '' }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '' }))
 
 async function open() {
   const w = mount(HistoryView, {

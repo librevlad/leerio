@@ -84,7 +84,7 @@ describe('My Library, empty: every button leads somewhere that works', () => {
     ])
   })
 
-  it("APK with the owner's cloud key: the cloud first, then the device", async () => {
+  it('APK with a cloud key: the cloud first, then the device', async () => {
     env.cloud = true
     expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/collections', '/memory', '/cloud', '/scan-results'])
   })

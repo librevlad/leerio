@@ -1,16 +1,11 @@
 """
 server/core.py — Business logic for the audiobook library.
-
-Extracted from _library.py (lines 1-1085). No TUI dependencies (rich, InquirerPy).
 """
 
-import calendar
-import csv
 import json
 import os
 import re
 import shutil
-import time as _time
 import unicodedata
 from collections import Counter
 from datetime import datetime
@@ -46,7 +41,6 @@ PLAYBACK_PATH = DATA_DIR / "playback.json"
 QUOTES_PATH = DATA_DIR / "quotes.json"
 SESSIONS_PATH = DATA_DIR / "sessions.json"
 USERS_DIR = DATA_DIR / "users"
-BACKUP_DIR = BASE / "_backups"
 
 CATEGORIES = ["Бизнес", "Отношения", "Саморазвитие", "Художественная", "Языки"]
 
@@ -87,10 +81,7 @@ FOLDER_TO_LABEL = {
 }
 
 # Fuzzy match thresholds
-MATCH_EXACT = 0.85
 MATCH_STRONG = 0.6
-MATCH_LIKELY = 0.5
-MATCH_WEAK = 0.4
 
 HISTORY_LIMIT = 500
 
@@ -124,8 +115,6 @@ ACTION_LABELS = {
     "rated": "Оценено",
 }
 
-TRELLO_BOARD_URL = "https://trello.com/b/62d4e115/библиотека"
-
 
 # ── Utilities ────────────────────────────────────────────────────────────────
 
@@ -137,15 +126,6 @@ def _load_json(path: Path, default_factory=dict):
         except Exception:
             pass
     return default_factory()
-
-
-def _format_stars(rating: int, total: int = 5) -> str:
-    return chr(9733) * rating + chr(9734) * (total - rating)
-
-
-def _progress_bar(pct: int, width: int = 20) -> str:
-    filled = max(0, min(width, pct * width // 100))
-    return chr(9608) * filled + chr(9617) * (width - filled)
 
 
 def parse_folder_name(name: str):
@@ -219,20 +199,6 @@ def fuzzy_match(a: str, b: str) -> float:
     if not na or not nb:
         return 0.0
     return SequenceMatcher(None, na, nb).ratio()
-
-
-def find_book_on_disk(card_name: str, all_books: list) -> dict | None:
-    best, bs = None, 0.0
-    ca, ct, _ = parse_folder_name(card_name)
-    for b in all_books:
-        s = max(
-            fuzzy_match(card_name, b["folder"]),
-            fuzzy_match(card_name, f"{b['author']} - {b['title']}"),
-            fuzzy_match(ct, b["title"]) * 0.95 if ct else 0,
-        )
-        if s > bs:
-            bs, best = s, b
-    return best if bs >= MATCH_WEAK else None
 
 
 def standardize_name(author: str, title: str, reader: str | None) -> str:
@@ -388,104 +354,23 @@ def _safe_json_write(path: Path, data, indent=1):
         raise
 
 
-# ── History log ──────────────────────────────────────────────────────────────
-# Used by TUI (_library.py)
-
-
-def history_load() -> list[dict]:
-    return _load_json(HISTORY_PATH, list)
-
-
-def history_add(action: str, book: str, detail: str = "", rating: int = 0):
-    log = history_load()
-    entry = {
-        "ts": datetime.now().isoformat(timespec="seconds"),
-        "action": action,
-        "book": book,
-        "detail": detail,
-    }
-    if rating:
-        entry["rating"] = rating
-    log.append(entry)
-    if len(log) > HISTORY_LIMIT:
-        log = log[-HISTORY_LIMIT:]
-    _safe_json_write(HISTORY_PATH, log)
-
-
 # ── Notes ────────────────────────────────────────────────────────────────────
-# Used by TUI (_library.py)
 
 
 def notes_load() -> dict[str, str]:
     return _load_json(NOTES_PATH, dict)
 
 
-def notes_save(data: dict[str, str]):
-    _safe_json_write(NOTES_PATH, data)
-
-
-def note_get(title: str) -> str:
-    data = notes_load()
-    key = normalize(title)
-    return data.get(key, "")
-
-
-def note_set(title: str, text: str):
-    data = notes_load()
-    key = normalize(title)
-    if text.strip():
-        data[key] = text.strip()
-    elif key in data:
-        del data[key]
-    notes_save(data)
-
-
 # ── Tags ────────────────────────────────────────────────────────────────────
-# Used by TUI (_library.py)
 
 
 def tags_load() -> dict[str, list[str]]:
     return _load_json(TAGS_PATH, dict)
 
 
-def tags_save(data: dict[str, list[str]]):
-    _safe_json_write(TAGS_PATH, data)
-
-
 def tags_get(title: str) -> list[str]:
     data = tags_load()
     return data.get(normalize(title), [])
-
-
-def tags_set(title: str, tags: list[str]):
-    data = tags_load()
-    key = normalize(title)
-    if tags:
-        data[key] = [t.strip() for t in tags if t.strip()]
-    elif key in data:
-        del data[key]
-    tags_save(data)
-
-
-def tags_all() -> list[str]:
-    """All unique tags across all books."""
-    data = tags_load()
-    s = set()
-    for ts in data.values():
-        s.update(ts)
-    return sorted(s)
-
-
-# ── Collections ─────────────────────────────────────────────────────────────
-# Used by TUI (_library.py)
-
-
-def collections_load() -> list[dict]:
-    return _load_json(COLLECTIONS_PATH, list)
-
-
-def collections_save(data: list[dict]):
-    _safe_json_write(COLLECTIONS_PATH, data)
 
 
 # ── Achievements ────────────────────────────────────────────────────────────
@@ -651,152 +536,6 @@ def reading_velocity(hist: list[dict]) -> dict:
     }
 
 
-# ── Progress tracking ──────────────────────────────────────────────────────
-# Used by TUI (_library.py)
-
-
-def progress_load() -> dict[str, dict]:
-    return _load_json(PROGRESS_PATH, dict)
-
-
-def progress_save(data: dict[str, dict]):
-    _safe_json_write(PROGRESS_PATH, data)
-
-
-def progress_get(title: str) -> int:
-    data = progress_load()
-    entry = data.get(normalize(title), {})
-    return entry.get("pct", 0)
-
-
-def progress_set(title: str, pct: int, note: str = ""):
-    data = progress_load()
-    key = normalize(title)
-    data[key] = {
-        "pct": max(0, min(100, pct)),
-        "updated": datetime.now().isoformat(timespec="seconds"),
-        "note": note,
-    }
-    progress_save(data)
-
-
-# ── Playback position ─────────────────────────────────────────────────────
-# Used by TUI (_library.py)
-
-
-def playback_load() -> dict:
-    return _load_json(PLAYBACK_PATH, dict)
-
-
-def playback_save(data: dict):
-    _safe_json_write(PLAYBACK_PATH, data)
-
-
-def playback_get(book_id: str) -> dict | None:
-    data = playback_load()
-    return data.get(book_id)
-
-
-def playback_set(book_id: str, track_index: int, position: float, filename: str = ""):
-    data = playback_load()
-    data[book_id] = {
-        "track_index": track_index,
-        "position": position,
-        "filename": filename,
-        "updated": datetime.now().isoformat(timespec="seconds"),
-    }
-    playback_save(data)
-
-
-# ── Quotes ──────────────────────────────────────────────────────────────────
-# Used by TUI (_library.py)
-
-
-def quotes_load() -> list[dict]:
-    return _load_json(QUOTES_PATH, list)
-
-
-def quotes_save(data: list[dict]):
-    _safe_json_write(QUOTES_PATH, data)
-
-
-def quotes_add(text: str, book: str, author: str = ""):
-    data = quotes_load()
-    data.append(
-        {
-            "text": text.strip(),
-            "book": book,
-            "author": author,
-            "ts": datetime.now().isoformat(timespec="seconds"),
-        }
-    )
-    quotes_save(data)
-
-
-# ── Sessions ───────────────────────────────────────────────────────────────
-# Used by TUI (_library.py)
-
-
-def sessions_load() -> list[dict]:
-    return _load_json(SESSIONS_PATH, list)
-
-
-def sessions_save(data: list[dict]):
-    _safe_json_write(SESSIONS_PATH, data)
-
-
-def session_start(book: str) -> dict:
-    data = sessions_load()
-    entry = {
-        "book": book,
-        "start": datetime.now().isoformat(timespec="seconds"),
-        "end": None,
-        "minutes": 0,
-    }
-    data.append(entry)
-    sessions_save(data)
-    return entry
-
-
-def session_stop(book: str) -> int:
-    data = sessions_load()
-    for s in reversed(data):
-        if s["book"] == book and s["end"] is None:
-            s["end"] = datetime.now().isoformat(timespec="seconds")
-            start = datetime.fromisoformat(s["start"])
-            s["minutes"] = int((datetime.now() - start).total_seconds() / 60)
-            sessions_save(data)
-            return s["minutes"]
-    return 0
-
-
-def session_stats(days: int = 7) -> dict:
-    data = sessions_load()
-    cutoff = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    total_min = 0
-    today_min = 0
-    week_min = 0
-    by_hour = Counter()
-    for s in data:
-        if not s.get("end"):
-            continue
-        mins = s.get("minutes", 0)
-        total_min += mins
-        start = datetime.fromisoformat(s["start"])
-        if (cutoff - start).days == 0:
-            today_min += mins
-        if (cutoff - start).days < days:
-            week_min += mins
-        by_hour[start.hour] += mins
-    peak_hour = by_hour.most_common(1)[0][0] if by_hour else None
-    return {
-        "total_hours": total_min / 60,
-        "today_min": today_min,
-        "week_hours": week_min / 60,
-        "peak_hour": peak_hour,
-    }
-
-
 # ── Similar books engine ────────────────────────────────────────────────────
 
 
@@ -856,222 +595,6 @@ def sparkline(values: list[int], width: int = 12) -> str:
         return ""
     mx = max(values) or 1
     return "".join(SPARKLINE_CHARS[min(int(v / mx * 8), 8)] for v in values[-width:])
-
-
-def calendar_heatmap(done_entries: list[dict], months: int = 6, all_hist: list[dict] | None = None) -> list[str]:
-    """Generate a text-based calendar heatmap of listening activity."""
-    now = datetime.now()
-    lines = []
-    day_counts: dict[str, int] = Counter()
-    for h in done_entries:
-        day_counts[h["ts"][:10]] += 1
-
-    hist = all_hist if all_hist is not None else history_load()
-    for h in hist:
-        if h["action"] in ("listen", "phone", "done"):
-            day_counts[h["ts"][:10]] = day_counts.get(h["ts"][:10], 0) + 1
-
-    intensity = [" ", chr(9617), chr(9618), chr(9619), chr(9608)]
-
-    for m_offset in range(months - 1, -1, -1):
-        month = now.month - m_offset
-        year = now.year
-        while month <= 0:
-            month += 12
-            year -= 1
-        label = f"{year}-{month:02d}"
-        days_in_month = calendar.monthrange(year, month)[1]
-        cells = []
-        for d in range(1, days_in_month + 1):
-            key = f"{year}-{month:02d}-{d:02d}"
-            n = day_counts.get(key, 0)
-            idx = min(n, 4) if n > 0 else 0
-            cells.append(intensity[idx])
-        lines.append(f"  [dim]{label}[/dim] [cyan]{''.join(cells)}[/cyan]")
-
-    return lines
-
-
-# ── Category inference ────────────────────────────────────────────────────────
-
-
-class CategoryInferrer:
-    def __init__(self, library: "Library"):
-        self._author_map: dict[str, str] = {}
-        for book in library.find_all_books():
-            a = book["author"].strip().lower()
-            if a:
-                self._author_map[a] = book["category"]
-                parts = a.split()
-                if len(parts) >= 2:
-                    self._author_map[parts[-1]] = book["category"]
-        self._rec_map: list[tuple[str, str, str]] = []
-        self._parse_recommendations()
-
-    def _parse_recommendations(self):
-        if not RECOMMENDATIONS_PATH.exists():
-            return
-        text = RECOMMENDATIONS_PATH.read_text(encoding="utf-8")
-        section_map = {
-            "Привычки и продуктивность": "Саморазвитие",
-            "Мышление и психология": "Саморазвитие",
-            "Мотивация и дисциплина": "Саморазвитие",
-            "Коммуникация и влияние": "Саморазвитие",
-            "Здоровье": "Саморазвитие",
-            "Деньги и финансы": "Бизнес",
-            "Стоицизм и философия": "Саморазвитие",
-            "Психология и отношения": "Саморазвитие",
-            "Биографии и истории": "Бизнес",
-            "Смысл": "Саморазвитие",
-        }
-        current_cat = None
-        for line in text.split("\n"):
-            if line.startswith("## "):
-                for key, cat in section_map.items():
-                    if key.lower() in line.lower():
-                        current_cat = cat
-                        break
-            if current_cat and "|" in line:
-                cols = [c.strip() for c in line.split("|")]
-                if len(cols) >= 4:
-                    author = re.sub(r"^[\d\-\s]+", "", cols[2]).strip()
-                    title = cols[3].strip()
-                    if author and title and not author.startswith("---"):
-                        self._rec_map.append((author.lower(), title.lower(), current_cat))
-
-    def infer(self, author: str, title: str, trello_category: str | None = None) -> str | None:
-        if trello_category:
-            return trello_category
-        a_low = author.strip().lower()
-        t_low = title.strip().lower()
-        if a_low in self._author_map:
-            return self._author_map[a_low]
-        parts = a_low.split()
-        if parts and parts[-1] in self._author_map:
-            return self._author_map[parts[-1]]
-        for ra, rt, cat in self._rec_map:
-            if t_low and rt and (fuzzy_match(t_low, rt) > MATCH_STRONG or (a_low and ra in a_low)):
-                return cat
-        if title and not re.search(r"[а-яёА-ЯЁ]", title):
-            return "Языки"
-        return None
-
-
-# ── Recommendations parser ────────────────────────────────────────────────────
-
-
-def parse_recommendations() -> list[dict]:
-    """Parse recommendations.md into structured list with priorities."""
-    if not RECOMMENDATIONS_PATH.exists():
-        return []
-    text = RECOMMENDATIONS_PATH.read_text(encoding="utf-8")
-    recs = []
-    section = ""
-    for line in text.split("\n"):
-        if line.startswith("## "):
-            section = re.sub(r"^##\s*\d+\.\s*", "", line).strip()
-        if "|" not in line or line.startswith("|---") or line.startswith("| #"):
-            continue
-        cols = [c.strip() for c in line.split("|")]
-        if len(cols) < 5:
-            continue
-        author_raw = cols[2].strip()
-        m = re.match(r"^([12\-])\s*(.+)$", author_raw)
-        if m:
-            priority, author = m.group(1), m.group(2).strip()
-        else:
-            priority, author = "-", author_raw
-        title = cols[3].strip()
-        if not author or not title or author.startswith("---") or author == "Автор":
-            continue
-        recs.append(
-            {
-                "author": author,
-                "title": title,
-                "priority": priority,
-                "section": section,
-            }
-        )
-    return recs
-
-
-# ── Library ───────────────────────────────────────────────────────────────────
-# Used by TUI (_library.py)
-
-
-class Library:
-    def __init__(self):
-        self.base = BOOKS_DIR
-        self._books_cache: list[dict] | None = None
-        self._cache_ts: float = 0
-
-    def find_all_books(self) -> list[dict]:
-        now = _time.time()
-        if self._books_cache is not None and now - self._cache_ts < 5:
-            return self._books_cache
-        books = []
-        for cat in CATEGORIES:
-            p = self.base / cat
-            if not p.exists():
-                continue
-            for d in sorted(p.iterdir()):
-                if d.is_dir() and not d.name.startswith("_"):
-                    a, t, r = parse_folder_name(d.name)
-                    books.append({"path": d, "folder": d.name, "category": cat, "author": a, "title": t, "reader": r})
-        self._books_cache = books
-        self._cache_ts = now
-        return books
-
-    def invalidate_cache(self):
-        self._books_cache = None
-
-    def count_by_category(self):
-        return {
-            cat: sum(1 for d in (self.base / cat).iterdir() if d.is_dir() and not d.name.startswith("_"))
-            if (self.base / cat).exists()
-            else 0
-            for cat in CATEGORIES
-        }
-
-    def move_to_category(self, src, category, new_name=None):
-        dest_dir = self.base / category
-        dest_dir.mkdir(exist_ok=True)
-        dest = dest_dir / (new_name or src.name)
-        if dest.exists():
-            return dest
-        shutil.move(str(src), str(dest))
-        self.invalidate_cache()
-        return dest
-
-    def rename_book(self, old_path: Path, new_name: str) -> Path:
-        new_path = old_path.parent / new_name
-        if new_path == old_path or new_path.exists():
-            return old_path
-        old_path.rename(new_path)
-        self.invalidate_cache()
-        return new_path
-
-    def load_tracker(self):
-        if not TRACKER_PATH.exists():
-            return []
-        with open(TRACKER_PATH, encoding="utf-8-sig") as f:
-            return list(csv.DictReader(f))
-
-    def save_tracker(self, rows):
-        if not rows:
-            return
-        if TRACKER_PATH.exists():
-            bak = TRACKER_PATH.with_suffix(".csv.bak")
-            try:
-                shutil.copy2(TRACKER_PATH, bak)
-            except Exception:
-                pass
-        fields = ["Автор", "Название", "Чтец", "Категория", "Статус"]
-        with open(TRACKER_PATH, "w", encoding="utf-8-sig", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=fields)
-            w.writeheader()
-            for r in rows:
-                w.writerow({k: r.get(k, "") for k in fields})
 
 
 # ── Per-user data ─────────────────────────────────────────────────────────────
@@ -1415,14 +938,3 @@ class UserData:
                 j.update(kwargs)
                 break
         self.tts_jobs_save(jobs)
-
-
-# ── Config ───────────────────────────────────────────────────────────────────
-
-
-def load_config() -> dict:
-    if not CONFIG_PATH.exists():
-        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_PATH.write_text(json.dumps({}, indent=2, ensure_ascii=False), encoding="utf-8")
-    with open(CONFIG_PATH, encoding="utf-8") as f:
-        return json.load(f)

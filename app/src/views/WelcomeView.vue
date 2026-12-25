@@ -116,7 +116,6 @@ async function finish() {
             🎧
           </div>
           <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.title') }}</h1>
-          <p class="mt-3 text-[14px] leading-relaxed text-(--t2)">{{ t('welcome.subtitle') }}</p>
           <div class="mt-8 space-y-2 text-left">
             <button v-if="isNative" class="btn btn-primary w-full justify-start gap-3 py-3" @click="scanDevice">
               <IconFolder :size="20" />
@@ -228,7 +227,6 @@ async function finish() {
             ✨
           </div>
           <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.doneTitle') }}</h1>
-          <p class="mt-3 text-[14px] leading-relaxed text-(--t2)">{{ t('welcome.doneSubtitle') }}</p>
           <p v-if="files.length" class="mt-2 text-[13px] text-(--accent)">
             {{ t('welcome.filesReady', { n: files.length }) }}
           </p>

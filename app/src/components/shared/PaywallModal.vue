@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-const props = defineProps<{ open: boolean; bookCount?: number; reason?: 'books' | 'narration' }>()
+const props = defineProps<{ open: boolean; reason?: 'books' | 'narration' }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const { user } = useAuth()
@@ -47,7 +47,7 @@ const why = computed(() =>
     ? t('pro.whyBooks', { n: FREE_BOOKS })
     : props.reason === 'narration'
       ? t('pro.whyNarration')
-      : t('pro.why'),
+      : '',
 )
 
 /** "14,99 $ в год" */
@@ -180,7 +180,7 @@ function openCheckout() {
           <!-- App: Leerio Pro through Google Play -->
           <template v-if="native">
             <h2 class="text-[18px] font-extrabold text-(--t1)">{{ t('pro.title') }}</h2>
-            <p class="mt-2 text-[13px] text-(--t2)">{{ why }}</p>
+            <p v-if="why" class="mt-2 text-[13px] text-(--t2)">{{ why }}</p>
 
             <div class="mt-5 space-y-2 text-left">
               <div class="flex items-center gap-2.5 rounded-lg px-3 py-2" style="background: rgba(255, 255, 255, 0.03)">
@@ -242,10 +242,7 @@ function openCheckout() {
 
           <template v-else>
             <h2 class="text-[18px] font-extrabold text-(--t1)">{{ t('paywall.title') }}</h2>
-            <p v-if="props.bookCount" class="mt-2 text-[13px] text-(--t2)">
-              {{ t('paywall.subtitleDynamic', { count: props.bookCount }) }}
-            </p>
-            <p v-else class="mt-2 text-[13px] text-(--t2)">{{ t('paywall.subtitle', { n: freeLimit }) }}</p>
+            <p class="mt-2 text-[13px] text-(--t2)">{{ t('paywall.subtitle', { n: freeLimit }) }}</p>
 
             <div class="mt-5 space-y-2 text-left">
               <div class="flex items-center gap-2.5 rounded-lg px-3 py-2" style="background: rgba(255, 255, 255, 0.03)">

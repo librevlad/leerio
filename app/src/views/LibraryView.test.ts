@@ -13,7 +13,7 @@ vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(fal
 const router = vi.hoisted(() => ({ replace: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => router }))
 const api = vi.hoisted(() => ({ getBooks: vi.fn() }))
-vi.mock('../api', () => ({ api }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
 const books = [
   { id: '1', title: 'Кобзар', author: 'Тарас Шевченко', reader: 'Богдан Ступка', category: 'Поезія', folder: 'a' },

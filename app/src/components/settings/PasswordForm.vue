@@ -25,7 +25,7 @@ function close() {
 async function save() {
   if (!canSave.value) return
   if (password.value.length < MIN_LENGTH) {
-    error.value = t('login.passwordTooShort')
+    error.value = t('settings.passwordTooShort')
     return
   }
   busy.value = true

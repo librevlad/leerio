@@ -49,7 +49,7 @@ it('a book that could not be added is not "done": the reason is said, the files 
   const { w, press } = await toLastStep('1.mp3')
   await press('Начать слушать')
   await flushPromises()
-  expect(toast.error).toHaveBeenCalledWith('Не хватает места. Удалите ненужные книги и попробуйте снова')
+  expect(toast.error).toHaveBeenCalledWith('Не хватает места. Удалите книги и попробуйте снова')
   expect(push).not.toHaveBeenCalled()
   expect(w.text()).toContain('Файлов: 1')
 })

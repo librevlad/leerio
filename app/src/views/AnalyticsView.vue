@@ -74,6 +74,6 @@ onMounted(load)
       <AchievementGrid :achievements="achievements" />
     </div>
 
-    <EmptyState v-else :title="t('analytics.emptyTitle')" :description="t('analytics.emptyDesc')" />
+    <EmptyState v-else :title="t('analytics.emptyTitle')" />
   </div>
 </template>

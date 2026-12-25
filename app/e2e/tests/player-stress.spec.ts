@@ -69,7 +69,9 @@ async function injectAudioDebug(page: Page) {
 
 async function getAudioDebug(page: Page): Promise<AudioDebug> {
   type W = Window & { __getAudioDebug?: () => AudioDebug }
-  return page.evaluate(() => (window as unknown as W).__getAudioDebug?.() ?? { instanceCount: 0, playingCount: 0, states: [] })
+  return page.evaluate(
+    () => (window as unknown as W).__getAudioDebug?.() ?? { instanceCount: 0, playingCount: 0, states: [] },
+  )
 }
 
 /** Collect JS errors, filtering known-benign ones */
@@ -246,15 +248,12 @@ test.describe('Player stress tests', { tag: '@needs-books' }, () => {
     const positions = [0.1, 0.9, 0.5, 0.2, 0.8, 0.05, 0.7, 0.3, 0.95, 0.5]
     for (const pct of positions) {
       const seekTime = Math.round(dur * pct * 10) / 10
-      await seekBar.evaluate(
-        (el, val) => {
-          const input = el as HTMLInputElement
-          input.value = String(val)
-          input.dispatchEvent(new Event('input', { bubbles: true }))
-          input.dispatchEvent(new Event('change', { bubbles: true }))
-        },
-        seekTime,
-      )
+      await seekBar.evaluate((el, val) => {
+        const input = el as HTMLInputElement
+        input.value = String(val)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }, seekTime)
       await page.waitForTimeout(100)
     }
 
@@ -441,7 +440,10 @@ test.describe('Player stress tests', { tag: '@needs-books' }, () => {
       await nextBtn.click({ force: true })
 
       // Loading spinner may appear briefly (animate-spin class)
-      await page.locator(`${FP} .animate-spin`).isVisible({ timeout: 8_000 }).catch(() => false)
+      await page
+        .locator(`${FP} .animate-spin`)
+        .isVisible({ timeout: 8_000 })
+        .catch(() => false)
 
       // Player should still be responsive (not frozen)
       await expect(page.locator(FP)).toBeVisible()
@@ -572,7 +574,11 @@ test.describe('Player stress tests', { tag: '@needs-books' }, () => {
 
     // Track info should be the same
     if (trackTextBefore) {
-      const trackTextAfter = await page.locator(FP).locator('text=/Трек \\d+/').textContent().catch(() => '')
+      const trackTextAfter = await page
+        .locator(FP)
+        .locator('text=/Трек \\d+/')
+        .textContent()
+        .catch(() => '')
       expect(trackTextAfter).toBe(trackTextBefore)
     }
   })

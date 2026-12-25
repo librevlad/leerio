@@ -38,7 +38,7 @@ const api = vi.hoisted(() => ({
   updateProfile: vi.fn(),
   changePassword: vi.fn(),
 }))
-vi.mock('../api', () => ({ api }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
 const anna = { user_id: 'anna', name: 'Анна', email: 'anna@example.com', role: 'user' } as User
 

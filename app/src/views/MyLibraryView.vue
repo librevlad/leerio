@@ -234,7 +234,7 @@ const sourceCounts = computed<Record<string, number>>(() => ({
 const visibleFilters = computed(() => {
   const present = filters.filter((f) => f.key !== 'all' && (sourceCounts.value[f.key] ?? 0) > 0)
   if (present.length < 2) return []
-  return [filters[0]!, ...present].map((f) => ({ key: f.key, label: t(f.labelKey), hint: f.titleKey && t(f.titleKey) }))
+  return [filters[0]!, ...present].map((f) => ({ key: f.key, label: t(f.labelKey) }))
 })
 
 onMounted(async () => {
@@ -286,11 +286,11 @@ async function handleDelete(item: UnifiedItem) {
   }
 }
 
-const filters: { key: 'all' | 'downloaded' | 'local' | 'uploaded'; labelKey: string; titleKey?: string }[] = [
+const filters: { key: 'all' | 'downloaded' | 'local' | 'uploaded'; labelKey: string }[] = [
   { key: 'all', labelKey: 'myLibrary.filterAll' },
-  { key: 'downloaded', labelKey: 'myLibrary.filterDownloaded', titleKey: 'myLibrary.filterDownloadedHint' },
-  { key: 'local', labelKey: 'myLibrary.filterLocal', titleKey: 'myLibrary.filterLocalHint' },
-  { key: 'uploaded', labelKey: 'myLibrary.filterUploaded', titleKey: 'myLibrary.filterUploadedHint' },
+  { key: 'downloaded', labelKey: 'myLibrary.filterDownloaded' },
+  { key: 'local', labelKey: 'myLibrary.filterLocal' },
+  { key: 'uploaded', labelKey: 'myLibrary.filterUploaded' },
 ]
 
 const uploadingToCloud = ref<string | null>(null)
@@ -300,7 +300,7 @@ async function uploadToCloud(item: UnifiedItem) {
 
   const book = getLocalBook(item.id)
   if (!book || !book.tracks.length) {
-    toast.error(t('myLibrary.fsNotFound'))
+    toast.error(t('book.fsNotFound'))
     return
   }
 
@@ -317,12 +317,12 @@ async function uploadToCloud(item: UnifiedItem) {
     }
 
     if (!files.length) {
-      toast.error(t('myLibrary.noTracks'))
+      toast.error(t('book.noTracks'))
       return
     }
 
     if (files.length !== book.tracks.length) {
-      toast.error(t('myLibrary.cloudUploadFailed'))
+      toast.error(t('book.cloudUploadFailed'))
       return
     }
 
@@ -351,9 +351,7 @@ async function uploadToCloud(item: UnifiedItem) {
     <!-- Header (adding books lives in the "+" button) -->
     <div class="mb-5">
       <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
-      <p class="mt-1 text-[13px] text-(--t3)">
-        {{ totalCount > 0 ? `${totalCount} ${t('plural.book', totalCount)}` : t('myLibrary.noBooks') }}
-      </p>
+      <p v-if="totalCount" class="mt-1 text-[13px] text-(--t3)">{{ totalCount }} {{ t('plural.book', totalCount) }}</p>
       <nav class="scrollbar-hide mt-3 flex gap-2 overflow-x-auto">
         <router-link to="/collections" class="btn btn-ghost min-h-11 shrink-0">{{
           t('collections.title')
@@ -412,11 +410,8 @@ async function uploadToCloud(item: UnifiedItem) {
     <!-- Empty state -->
     <div v-else-if="items.length === 0" class="flex flex-col items-center justify-center py-16 text-center">
       <IconFolder :size="48" class="mb-4 text-(--t3)" />
-      <p class="mb-2 text-[14px] font-medium text-(--t2)">
+      <p class="mb-5 text-[14px] font-medium text-(--t2)">
         {{ activeFilter === 'all' ? t('myLibrary.emptyTitle') : t('myLibrary.emptyCategory') }}
-      </p>
-      <p class="mb-5 text-[13px] text-(--t3)">
-        {{ serverActions ? t('myLibrary.emptyDesc') : t('myLibrary.emptyDescDevice') }}
       </p>
       <div v-if="serverActions" class="flex gap-3">
         <router-link to="/library" class="btn btn-secondary flex items-center gap-2 text-[13px]">
@@ -427,7 +422,7 @@ async function uploadToCloud(item: UnifiedItem) {
           {{ t('fab.addBook') }}
         </router-link>
       </div>
-      <!-- APK without the server: the owner's cloud first when its key is here, then the device's own folders -->
+      <!-- APK without the server: the user's cloud first when its key is here, then the device's own folders -->
       <div v-else class="flex gap-3">
         <router-link v-if="cloud.available.value" to="/cloud" class="btn btn-primary text-[13px]">
           {{ t('fab.cloud') }}
@@ -493,7 +488,7 @@ async function uploadToCloud(item: UnifiedItem) {
         <!-- Separate visible actions: touch, keyboard and mouse, without nested links. -->
         <div class="flex flex-shrink-0 items-center gap-1">
           <div v-if="uploadingToCloud === item.id" class="text-[11px] text-(--accent)">
-            {{ t('myLibrary.uploading') }}
+            {{ t('upload.uploadingIndeterminate') }}
           </div>
           <button
             v-else-if="serverActions && item.id.startsWith('lb:') && !inCloud.has(item.id)"

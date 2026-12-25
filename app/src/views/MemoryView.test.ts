@@ -16,7 +16,7 @@ vi.mock('../composables/usePlayer', () => ({
   usePlayer: () => ({ loadBook, formatTime: (seconds: number) => String(seconds) }),
 }))
 const api = vi.hoisted(() => ({ getBooks: vi.fn() }))
-vi.mock('../api', () => ({ api }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
 const kobzar = { id: '7', title: 'Кобзар', author: 'Тарас Шевченко', mp3_count: 5 } as Book
 const local = useLocalData()

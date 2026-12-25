@@ -6,7 +6,7 @@ import type { Book } from '../types'
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(false) }) }))
 const api = vi.hoisted(() => ({ getBooks: vi.fn() }))
-vi.mock('../api', () => ({ api }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
 import { useBooks } from './useBooks'
 import { useLocalData } from './useLocalData'

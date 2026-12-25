@@ -121,7 +121,7 @@ def set_auth_cookie(response, user_id: str, request=None):
     """Set the JWT cookie on a response.
 
     For APK (Capacitor) requests from https://localhost, we need SameSite=None
-    so the cookie is sent in cross-origin requests back to app.leerio.app.
+    so the cookie is sent in cross-origin requests back to the server.
     """
     token = create_jwt(user_id)
     # Detect cross-origin APK requests by checking the Origin header

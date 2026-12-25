@@ -88,7 +88,8 @@ if [ ! -f /etc/leerio/env ]; then
     { echo "JWT_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
       echo "GOOGLE_CLIENT_ID=$client"
       echo "CORS_ORIGINS=https://app.leerio.app"
-      echo "ALLOWED_EMAILS=${ALLOWED_EMAILS:?set ALLOWED_EMAILS for the first install}"; } > /etc/leerio/env )
+      echo "ALLOWED_EMAILS=${ALLOWED_EMAILS:?set ALLOWED_EMAILS for the first install}"
+      echo "LEERIO_ADMIN_EMAIL=${ALLOWED_EMAILS%%,*}"; } > /etc/leerio/env )
   say "new settings written, Google sign-in: $([ -n "$client" ] && echo yes || echo no)"
 fi
 

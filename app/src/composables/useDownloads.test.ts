@@ -5,7 +5,10 @@ vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true, convertFileSrc: (uri: string) => uri },
 }))
-vi.mock('../api', () => ({ audioUrl: (id: string, track: number) => `/audio/${id}/${track}` }))
+vi.mock('../api', () => ({
+  apiUrl: (path: string) => path,
+  audioUrl: (id: string, track: number) => `/audio/${id}/${track}`,
+}))
 
 /** Files on the phone, by path */
 const disk = new Map<string, string>()

@@ -1,4 +1,4 @@
-leerio.app {
+{$LANDING_DOMAIN:leerio.app} {
 	root * /srv/landing
 	file_server
 	header {
@@ -11,7 +11,7 @@ leerio.app {
 	header /style.css Cache-Control "no-cache, must-revalidate"
 }
 
-app.leerio.app {
+{$APP_DOMAIN:app.leerio.app} {
 	header {
 		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 		X-Content-Type-Options "nosniff"

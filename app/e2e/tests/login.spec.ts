@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures'
+import { credentials } from '../credentials'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -47,8 +48,7 @@ test.describe('Login page', () => {
   })
 
   test('successful login redirects to dashboard', async ({ page }) => {
-    const email = process.env.E2E_EMAIL || 'librevlad@gmail.com'
-    const password = process.env.E2E_PASSWORD || 'librevlad@gmail.com'
+    const { email, password } = credentials()
 
     // Skip onboarding
     await page.evaluate(() => localStorage.setItem('leerio_onboarded', '1'))

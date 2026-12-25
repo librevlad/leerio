@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { DMCA_EMAIL } from '../config'
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -33,7 +34,7 @@ const updated = computed(() =>
       <h2 class="dmca-heading">{{ t('dmca.agentTitle') }}</h2>
       <p class="dmca-text">
         {{ t('dmca.agentText') }}
-        <a href="mailto:dmca@leerio.app" class="dmca-link">dmca@leerio.app</a>
+        <a :href="`mailto:${DMCA_EMAIL}`" class="dmca-link">{{ DMCA_EMAIL }}</a>
       </p>
       <p class="dmca-text">{{ t('dmca.agentSubject') }}</p>
     </section>

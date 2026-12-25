@@ -15,7 +15,7 @@ jobs:
           VPS_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
           # Download release asset
-          gh release download books-upload --repo librevlad/leerio --pattern "test-books.tar.gz" --dir .
+          gh release download books-upload --repo "$GITHUB_REPOSITORY" --pattern "test-books.tar.gz" --dir .
           ls -lh test-books.tar.gz
 
           # Setup SSH key
@@ -41,10 +41,12 @@ jobs:
 
             # ── 1. Add SSH public key ──────────────────────────────────
             mkdir -p ~/.ssh && chmod 700 ~/.ssh
-            PUB_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKhYGTAbB1TMNsntTXTZFhGj6yorDy1+Sdp3LG7EiEsQ user@User-PC"
-            grep -qF "$PUB_KEY" ~/.ssh/authorized_keys 2>/dev/null || echo "$PUB_KEY" >> ~/.ssh/authorized_keys
-            chmod 600 ~/.ssh/authorized_keys
-            echo ">>> SSH key added to ~/.ssh/authorized_keys"
+            PUB_KEY="${{ vars.VPS_PUBLIC_KEY }}"
+            if [ -n "$PUB_KEY" ]; then
+              grep -qF "$PUB_KEY" ~/.ssh/authorized_keys 2>/dev/null || echo "$PUB_KEY" >> ~/.ssh/authorized_keys
+              chmod 600 ~/.ssh/authorized_keys
+              echo ">>> SSH key added to ~/.ssh/authorized_keys"
+            fi
 
             # ── 2. Check sudo access ───────────────────────────────────
             if sudo -n true 2>/dev/null; then

@@ -25,19 +25,6 @@ const data = ref<DashboardData | null>(null)
 const loading = ref(true)
 const coverErrors = reactive(new Set<string>())
 
-const greeting = computed(() => {
-  const h = new Date().getHours()
-  const base =
-    h < 6
-      ? t('dashboard.greetNight')
-      : h < 12
-        ? t('dashboard.greetMorning')
-        : h < 18
-          ? t('dashboard.greetDay')
-          : t('dashboard.greetEvening')
-  return base
-})
-
 const userName = computed(() => user.value?.name?.split(' ')[0] ?? '')
 
 const heroBook = computed(() => {
@@ -102,8 +89,7 @@ onMounted(loadData)
     <!-- Guest welcome -->
     <div v-else-if="isGuest" class="fade-in flex flex-col gap-5">
       <div>
-        <p class="text-[12px] font-semibold tracking-widest text-(--t3) uppercase">{{ greeting }}</p>
-        <h1 class="mt-1 text-[22px] font-extrabold text-(--t1) md:text-[26px]">Leerio</h1>
+        <h1 class="text-[22px] font-extrabold text-(--t1) md:text-[26px]">Leerio</h1>
       </div>
 
       <div
@@ -115,7 +101,6 @@ onMounted(loadData)
       >
         <p class="text-[32px]">🎧</p>
         <h2 class="mt-3 text-[16px] font-bold text-(--t1)">{{ t('dashboard.guestTitle') }}</h2>
-        <p class="mt-2 text-[13px] text-(--t2)">{{ t('dashboard.guestSubtitle') }}</p>
         <div class="mt-5 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
           <router-link to="/library" class="btn btn-primary px-6 py-2.5 text-[13px] no-underline">
             {{ t('dashboard.guestBrowse') }}
@@ -128,10 +113,8 @@ onMounted(loadData)
     </div>
 
     <div v-else-if="data" class="fade-in flex flex-col gap-5">
-      <!-- Greeting -->
       <div>
-        <p class="text-[12px] font-semibold tracking-widest text-(--t3) uppercase">{{ greeting }}</p>
-        <h1 class="mt-1 text-[22px] font-extrabold text-(--t1) md:text-[26px]">{{ userName }}</h1>
+        <h1 class="text-[22px] font-extrabold text-(--t1) md:text-[26px]">{{ userName }}</h1>
       </div>
 
       <!-- Hero Card -->
@@ -214,7 +197,6 @@ onMounted(loadData)
         <EmptyState
           v-else-if="!data.active_books.length && !data.recent.length"
           :title="t('dashboard.welcomeTitle')"
-          :description="t('dashboard.welcomeDesc')"
           :action-label="t('dashboard.welcomeAction')"
           @action="$router.push('/library')"
         />

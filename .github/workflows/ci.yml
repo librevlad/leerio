@@ -116,6 +116,10 @@ jobs:
           npx playwright install chromium --with-deps
       - name: Create data dirs
         run: mkdir -p data books
+      - name: Create a throwaway test account
+        run: |
+          echo "E2E_EMAIL=e2e@example.com" >> "$GITHUB_ENV"
+          echo "E2E_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
       - name: Run E2E tests
         working-directory: app
         env:
@@ -370,9 +374,8 @@ jobs:
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Web build of ${{ github.sha }}"
           git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" web-build
 
-  # Disabled 2026-11-27: the VPS is shared (car navigator, Point, JARVIS; 1 GB RAM).
-  # This job ran `docker compose up` there with its own Caddy on 80/443 and a multi-GB TTS
-  # container on every push to main. Deploy by hand, only with the owner's OK.
+  # Off: the server is shared, and this compose file brings its own Caddy on 80/443
+  # and a multi-GB TTS container. Deploy by hand.
   deploy:
     if: false
     needs: [server-lint, app-build]
