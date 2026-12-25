@@ -42,6 +42,9 @@ export default {
     resetPassword: 'Reset Password',
     passwordsDoNotMatch: 'Passwords do not match',
     nameRequired: 'Name is required',
+    strengthWeak: 'Weak',
+    strengthMedium: 'Medium',
+    strengthStrong: 'Strong',
   },
   landing: {
     title: 'Your library.\nYour time.',

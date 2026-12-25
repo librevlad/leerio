@@ -42,6 +42,9 @@ export default {
     resetPassword: 'Скинути пароль',
     passwordsDoNotMatch: 'Паролі не збігаються',
     nameRequired: "Введіть ім'я",
+    strengthWeak: 'Слабкий',
+    strengthMedium: 'Середній',
+    strengthStrong: 'Надійний',
   },
   landing: {
     title: 'Ваша бібліотека.\nВаш час.',

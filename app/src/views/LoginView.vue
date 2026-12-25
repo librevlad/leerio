@@ -28,18 +28,21 @@ const loading = ref(false)
 const resendCooldown = ref(0)
 let resendTimer: ReturnType<typeof setInterval> | null = null
 
+const isTooShort = (pw: string) => pw.length < 8
+
 // Password strength
 function getStrength(pw: string): 'weak' | 'medium' | 'strong' {
-  if (pw.length < 8) return 'weak'
+  if (isTooShort(pw)) return 'weak'
   const checks = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z0-9]/].filter((r) => r.test(pw)).length
   if (pw.length >= 12 && checks >= 3) return 'strong'
-  if (pw.length >= 8 && checks >= 2) return 'medium'
+  if (checks >= 2) return 'medium'
   return 'weak'
 }
 
 const strength = computed(() => getStrength(password.value))
+const strengthLabels = { weak: 'login.strengthWeak', medium: 'login.strengthMedium', strong: 'login.strengthStrong' }
 const strengthLabel = computed(() =>
-  t(`login.strength${strength.value.charAt(0).toUpperCase() + strength.value.slice(1)}`),
+  t(isTooShort(password.value) ? 'settings.passwordTooShort' : strengthLabels[strength.value]),
 )
 const strengthTextClass = computed(
   () =>
@@ -88,8 +91,18 @@ async function handleLogin() {
   }
 }
 
+/** What the server would refuse without saying which of the fields is wrong */
+function registerProblem(): string {
+  if (!name.value.trim()) return 'login.nameRequired'
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())) return 'errors.email'
+  if (isTooShort(password.value)) return 'settings.passwordTooShort'
+  return password.value === confirmPassword.value ? '' : 'login.passwordsDoNotMatch'
+}
+
 async function handleRegister() {
-  error.value = ''
+  const problem = registerProblem()
+  error.value = problem && t(problem)
+  if (problem) return
   loading.value = true
   try {
     await auth.register(name.value, email.value, password.value)
@@ -335,6 +348,7 @@ onMounted(() => {
               type="text"
               :placeholder="t('login.namePlaceholder')"
               autocomplete="name"
+              maxlength="100"
               class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
             <p v-if="name.length > 0 && !name.trim()" class="mt-1 text-[11px] text-red-400">
@@ -355,6 +369,7 @@ onMounted(() => {
               v-model="password"
               type="password"
               :placeholder="t('login.password')"
+              maxlength="128"
               autocomplete="new-password"
               class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
@@ -383,7 +398,7 @@ onMounted(() => {
           <button
             type="submit"
             class="btn btn-primary min-h-11 w-full justify-center"
-            :disabled="!name.trim() || !email || password.length < 8 || password !== confirmPassword || loading"
+            :disabled="!name || !email || !password || !confirmPassword || loading"
           >
             {{ loading ? t('login.registering') : t('login.register') }}
           </button>
@@ -519,13 +534,16 @@ onMounted(() => {
             :placeholder="t('login.confirmNewPassword')"
             class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
-          <p v-if="confirmNewPassword && newPassword !== confirmNewPassword" class="text-[11px] text-red-400">
+          <p v-if="newPassword && isTooShort(newPassword)" class="text-[11px] text-red-400">
+            {{ t('settings.passwordTooShort') }}
+          </p>
+          <p v-else-if="confirmNewPassword && newPassword !== confirmNewPassword" class="text-[11px] text-red-400">
             {{ t('login.passwordsDoNotMatch') }}
           </p>
           <button
             type="submit"
             class="btn btn-primary min-h-11 w-full justify-center"
-            :disabled="newPassword.length < 8 || newPassword !== confirmNewPassword || loading"
+            :disabled="isTooShort(newPassword) || newPassword !== confirmNewPassword || loading"
           >
             {{ loading ? '...' : t('login.resetPassword') }}
           </button>

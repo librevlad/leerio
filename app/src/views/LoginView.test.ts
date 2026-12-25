@@ -6,6 +6,7 @@ import LoginView from './LoginView.vue'
 
 const auth = vi.hoisted(() => ({
   loginWithPassword: vi.fn(),
+  register: vi.fn(async () => {}),
   forgotPassword: vi.fn(async () => {}),
   resetPassword: vi.fn(),
   continueTo: vi.fn(),
@@ -54,6 +55,47 @@ it('the button of Google is still there after a look at the lost password', asyn
 
 const button = (w: ReturnType<typeof open>, text: string) => w.findAll('button').find((b) => b.text() === text)!
 
+describe('LoginView: a new account', () => {
+  async function fill(changes: { name?: string; email?: string; password?: string; again?: string }) {
+    const w = open()
+    await button(w, 'Создать аккаунт').trigger('click')
+    const { name = 'Леся', email = 'me@example.com', password = 'secret123', again = password } = changes
+    const fields = w.findAll('form input')
+    for (const [i, value] of [name, email, password, again].entries()) await fields[i]!.setValue(value)
+    return w
+  }
+
+  it.each([
+    [{ name: ' ' }, 'Введите имя'],
+    [{ email: 'me@example' }, 'Проверьте email'],
+    [{ password: 'short' }, 'Минимум 8 символов'],
+    [{ again: 'another123' }, 'Пароли не совпадают'],
+  ])('%o is named before anything is sent', async (changes, says) => {
+    const w = await fill(changes)
+    expect(w.get('form button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await w.get('form').trigger('submit')
+    expect(w.get('.shake').text()).toBe(says)
+    expect(auth.register).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['short', 'Минимум 8 символов'],
+    ['longenough', 'Слабый'],
+    ['LongEnough', 'Средний'],
+    ['Long-Enough-1', 'Надёжный'],
+  ])('the password "%s" is rated: %s', async (password, says) => {
+    expect((await fill({ password })).text()).toContain(says)
+  })
+
+  it('goes on to the code when everything is right', async () => {
+    const w = await fill({})
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(auth.register).toHaveBeenCalledWith('Леся', 'me@example.com', 'secret123')
+    expect(w.text()).toContain('Проверьте почту')
+  })
+})
+
 describe('LoginView: a forgotten password', () => {
   async function toCode() {
     const w = open()
@@ -86,6 +128,8 @@ describe('LoginView: a forgotten password', () => {
     const { w, enter } = await toCode()
     api.checkResetCode.mockResolvedValue({ ok: true })
     await enter('123456')
+    await w.get('input[name="new-password"]').setValue('short')
+    expect(w.text()).toContain('Минимум 8 символов')
     await w.get('input[name="new-password"]').setValue('password-2')
     await w.get('input[name="confirm-password"]').setValue('password-2')
     auth.resetPassword.mockRejectedValueOnce(new ApiError(400, 'Invalid or expired code'))
