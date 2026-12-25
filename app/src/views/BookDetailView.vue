@@ -429,7 +429,7 @@ watch(() => route.params.id, loadBook)
           >
             <div class="flex items-center justify-between text-[12px]">
               <span class="font-semibold text-(--t1)">{{ book.progress }}%</span>
-              <span v-if="book.duration_hours" class="text-(--t3)">
+              <span v-if="book.duration_hours && book.progress < 100" class="text-(--t3)">
                 {{ formatRemaining(book.duration_hours, book.progress) }} {{ t('common.remaining') }}
               </span>
             </div>

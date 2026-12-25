@@ -555,7 +555,7 @@ async function handleLogout() {
                 <span class="text-[12px] text-(--t3)">{{ fmtSize(cacheBytes) }}</span>
                 <button
                   v-if="cacheBytes > 0"
-                  class="min-h-11 text-[12px] font-medium text-(--accent) transition-colors hover:text-(--accent-2)"
+                  class="-my-3 min-h-11 text-[12px] font-medium text-(--accent) transition-colors hover:text-(--accent-2)"
                   @click="clearCache"
                 >
                   {{ t('settings.clearCache') }}

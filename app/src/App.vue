@@ -293,6 +293,9 @@ onUnmounted(() => {
         </div>
       </transition>
 
+      <!-- The page starts below the offline bar -->
+      <div v-if="!isOnline && !downloads.isNative.value" class="h-7" />
+
       <!-- APK install banner (mobile web only) -->
       <div
         v-if="showApkBanner"

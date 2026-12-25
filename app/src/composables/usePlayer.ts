@@ -765,15 +765,25 @@ async function resolveAudioSrc(bookId: string, trackIndex: number): Promise<stri
       return localUrl
     }
   }
-  // If offline — server URL won't work, tell user
-  const { isOnline } = useNetwork()
-  if (!isOnline.value) {
-    toast.error(t('player.unavailableOffline'))
-    playingOffline.value = false
-    return ''
-  }
   playingOffline.value = false
-  return audioUrl(bookId, trackIndex)
+  // The chapters of the server are out of reach without a connection
+  return useNetwork().isOnline.value ? audioUrl(bookId, trackIndex) : ''
+}
+
+/** Without a source the player says why and offers to try again */
+function openSource(a: HTMLAudioElement, src: string): boolean {
+  if (src) {
+    a.src = src
+    a.load()
+    return true
+  }
+  audioError.value = true
+  isLoading.value = false
+  isPlaying.value = false
+  stopSaveTimer()
+  stopPlaybackIntent()
+  toast.error(t(useNetwork().isOnline.value ? 'player.loadError' : 'player.unavailableOffline'))
+  return false
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────
@@ -1050,9 +1060,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       const a = ensureAudio()
       const fsUrl = await resolveAudioSrc(book.id, start.trackIndex)
       if (loadOpId !== opId) return
-      a.src = fsUrl || ''
-      a.load()
-      startAt(a, start.seekPos, autoplay, opId, token)
+      if (openSource(a, fsUrl)) startAt(a, start.seekPos, autoplay, opId, token)
 
       await loadArtwork(book)
       if (loadOpId !== opId) return
@@ -1146,9 +1154,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
     const a = ensureAudio()
     const src = await resolveAudioSrc(book.id, start.trackIndex)
     if (loadOpId !== opId) return
-    a.src = src
-    a.load()
-    startAt(a, start.seekPos, autoplay, opId, token)
+    if (openSource(a, src)) startAt(a, start.seekPos, autoplay, opId, token)
 
     await loadArtwork(book)
     if (loadOpId !== opId) return
@@ -1209,17 +1215,15 @@ async function openTrack(index: number, seekTo: number, autoplay: boolean) {
   audioError.value = false
   isLoading.value = true
 
-  if (nextTrackUrl && nextTrackIndex === index) {
-    a.src = nextTrackUrl
-  } else {
-    const src = await resolveAudioSrc(currentBook.value.id, index)
+  let src = nextTrackIndex === index ? nextTrackUrl : null
+  if (!src) {
+    src = await resolveAudioSrc(currentBook.value.id, index)
     if (playOpId !== opId) return // stale — newer operation started
-    a.src = src
   }
   nextTrackUrl = null
   nextTrackIndex = null
 
-  a.load()
+  if (!openSource(a, src)) return updateMediaSession()
 
   const start = () => {
     playWithFocus(a, token).catch((e) => {
@@ -1689,19 +1693,12 @@ function retryAudio() {
     issueNative('retry')
     return
   }
-  if (!audio || !currentBook.value) return
-  const opId = playOpId // Capture current opId
-  const token = playbackIntent.start()
-  audioError.value = false
-  isLoading.value = true
-  audio.load()
-  playWithFocus(audio, token).catch((e) => {
-    if (playOpId !== opId) return // Stale — ignore
-    if (e instanceof DOMException && e.name === 'AbortError') return
-    audioError.value = true
-    isLoading.value = false
-    toast.error(t('player.playbackError'))
-  })
+  if (!currentBook.value) return
+  // The list of chapters never came
+  if (!tracks.value.length) return void loadBook(currentBook.value)
+  // The address is asked again: the first one may have been taken without a connection
+  const place = pendingPosition?.position ?? currentTime.value
+  void openTrack(currentTrackIndex.value, Number.isFinite(place) ? place : -CHAPTER_END, true)
 }
 
 function skipErrorTrack() {

@@ -43,6 +43,9 @@ const chapterName = computed(() => {
   return trackDisplayName(currentTrack.value.filename, currentTrackIndex.value, t)
 })
 
+// Opened by its address, with nothing to play
+if (!currentBook.value) void router.replace('/my-library')
+
 function exit() {
   router.back()
 }

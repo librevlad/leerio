@@ -186,7 +186,7 @@ declare global {
 }
 
 const googleBtnRef = ref<HTMLElement | null>(null)
-const googleFailed = ref(false)
+const googleReady = ref(false)
 
 function initializeGsi() {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -197,6 +197,7 @@ function initializeGsi() {
     callback: handleCredentialResponse,
   })
 
+  googleReady.value = true
   if (googleBtnRef.value) {
     window.google.accounts.id.renderButton(googleBtnRef.value, {
       theme: 'filled_black',
@@ -225,9 +226,6 @@ onMounted(() => {
     initializeGsi()
     return
   }
-  setTimeout(() => {
-    if (!window.google?.accounts?.id) googleFailed.value = true
-  }, 5000)
   const existing = document.querySelector('script[src*="accounts.google.com/gsi/client"]')
   if (existing) {
     existing.addEventListener('load', initializeGsi, { once: true })
@@ -237,9 +235,6 @@ onMounted(() => {
   script.src = 'https://accounts.google.com/gsi/client'
   script.async = true
   script.onload = initializeGsi
-  script.onerror = () => {
-    googleFailed.value = true
-  }
   document.head.appendChild(script)
 })
 </script>
@@ -439,7 +434,6 @@ onMounted(() => {
         <form v-if="view === 'forgot-step1'" class="space-y-4" @submit.prevent="handleForgotSend">
           <div class="mb-2 text-center">
             <h2 class="text-[16px] font-bold text-(--t1)">{{ t('login.forgotTitle') }}</h2>
-            <p class="mt-1 text-[12px] text-(--t3)">{{ t('login.forgotSubtitle') }}</p>
           </div>
           <input
             v-model="email"
@@ -538,7 +532,7 @@ onMounted(() => {
         </form>
 
         <!-- Hidden, not removed: Google draws its button once -->
-        <div v-if="!googleFailed" v-show="view === 'login' || view === 'register'">
+        <div v-show="googleReady && (view === 'login' || view === 'register')">
           <div class="my-5 flex items-center gap-3">
             <div class="h-px flex-1 bg-white/[0.06]" />
             <span class="text-[11px] text-(--t3)">{{ t('login.or') }}</span>

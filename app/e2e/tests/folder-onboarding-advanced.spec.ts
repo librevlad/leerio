@@ -235,6 +235,7 @@ test('files stand in reading order, a broken one is refused, leaving asks first'
   const chapters = page.getByTestId('chapter')
   await expect(chapters).toHaveText([/1 broken\.mp3/, /2\.mp3/, /10\.mp3/])
 
+  await page.getByPlaceholder('Название книги').fill('Моя книга')
   await page.getByRole('button', { name: 'Добавить на устройство' }).click()
   await expect(page.getByText(/Не воспроизводится: .*1 broken\.mp3/)).toBeVisible({ timeout: 15_000 })
   await expect(chapters).toHaveCount(3)

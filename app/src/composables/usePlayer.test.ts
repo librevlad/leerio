@@ -65,18 +65,15 @@ vi.mock('./useBookStatus', () => ({
   useBookStatus: () => ({ saveStatus: async (id: string, status: string) => void (store.statuses[id] = status) }),
 }))
 
-vi.mock('./useNetwork', () => ({
-  useNetwork: () => ({
-    isOnline: { value: true },
-  }),
-}))
+const outside = vi.hoisted(() => ({ isOnline: { value: true }, sayError: vi.fn() }))
+vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: outside.isOnline }) }))
 
 vi.mock('./useToast', () => ({
   useToast: () => ({
     toasts: { value: [] },
     add: vi.fn(),
     success: vi.fn(),
-    error: vi.fn(),
+    error: outside.sayError,
     info: vi.fn(),
     warning: vi.fn(),
   }),
@@ -869,7 +866,7 @@ describe('usePlayer', () => {
 
   // ── retryAudio ────────────────────────────────────────────────────────
   describe('retryAudio', () => {
-    it('clears audioError and calls load + play', () => {
+    it('clears audioError and calls load + play', async () => {
       const p = usePlayer()
       p.currentBook.value = {
         id: 'retry-test',
@@ -885,6 +882,8 @@ describe('usePlayer', () => {
       }
       p.audioError.value = true
 
+      p.tracks.value = [{ index: 0, filename: '01.mp3', path: '', duration: 60 }]
+      p.currentTime.value = 0
       mockAudio.load.mockClear()
       mockAudio.play.mockClear()
 
@@ -892,8 +891,42 @@ describe('usePlayer', () => {
 
       expect(p.audioError.value).toBe(false)
       expect(p.isLoading.value).toBe(true)
+      await vi.waitFor(() => expect(mockAudio.play).toHaveBeenCalled())
       expect(mockAudio.load).toHaveBeenCalled()
-      expect(mockAudio.play).toHaveBeenCalled()
+    })
+
+    it('a chapter opened without a connection says so once and plays after a retry', async () => {
+      const p = usePlayer()
+      p.currentBook.value = {
+        id: '7',
+        folder: '',
+        category: '',
+        author: '',
+        title: 'Кобзар',
+        reader: '',
+        path: '',
+        progress: 0,
+        tags: [],
+        note: '',
+      }
+      p.tracks.value = [
+        { index: 0, filename: '01.mp3', path: '', duration: 60 },
+        { index: 1, filename: '02.mp3', path: '', duration: 60 },
+      ]
+      outside.isOnline.value = false
+      outside.sayError.mockClear()
+      mockAudio.load.mockClear()
+      p.playTrack(1)
+      await vi.waitFor(() => expect(p.audioError.value).toBe(true))
+      expect(p.isLoading.value).toBe(false)
+      expect(mockAudio.load).not.toHaveBeenCalled()
+      expect(outside.sayError).toHaveBeenCalledTimes(1)
+
+      outside.isOnline.value = true
+      p.retryAudio()
+      await vi.waitFor(() => expect(mockAudio.load).toHaveBeenCalled())
+      expect(mockAudio.src).toContain('/7/1')
+      expect(p.audioError.value).toBe(false)
     })
 
     it('returns early when no book is loaded', () => {

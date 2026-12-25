@@ -28,6 +28,7 @@ export const STORAGE = {
   POSITION_PREFIX: 'leerio_pos_',
   CACHE_PREFIX: 'leerio_cache_',
   LAST_PLAYED: 'leerio_last_played',
+  CATEGORIES: 'leerio_categories',
   COVER_CACHE: 'leerio_cover_cache',
   /** Leerio Pro: last answer from Google Play — { active, offers } */
   PRO: 'leerio_pro',
