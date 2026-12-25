@@ -19,6 +19,7 @@ function add(message: string, type: Toast['type'] = 'info', action?: ToastAction
   const id = nextId++
   toasts.value.push(action ? { id, message, type, action } : { id, message, type })
   setTimeout(() => remove(id), action ? 6000 : 3000)
+  return id
 }
 
 function remove(id: number) {

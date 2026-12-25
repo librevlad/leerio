@@ -15,6 +15,14 @@ import { useNetwork } from './useNetwork'
 /** The server stores positions rounded; two marks this close are the same mark */
 const SAME_SPOT_SECONDS = 0.5
 
+/** Grows with every change: a list on another screen is read again */
+const version = ref(0)
+
+/** The bookmarks were changed in the storage itself */
+export function bookmarksChanged() {
+  version.value++
+}
+
 /** Only catalog books have statuses, progress and bookmarks on the server */
 export function isCatalogBook(bookId: string): boolean {
   return /^\d+$/.test(bookId)
@@ -46,16 +54,21 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
     bookmarks.value = list.sort((a, b) => a.track - b.track || a.time - b.time)
   }
 
+  function changed() {
+    bookmarksChanged()
+    return load()
+  }
+
   async function add(track: number, time: number, note = '') {
     const id = bookId.value
     if (!id) return
     const entry = await local.addBookmark(id, { track, time, note, ts: new Date().toISOString() })
-    await load()
+    await changed()
     if (!canPush(id)) return
     try {
       const row = await api.addBookmark(id, track, time, note)
       await local.patchBookmark(id, entry.id, { serverId: row.id })
-      await load()
+      await changed()
     } catch {
       /* sync pushes it later */
     }
@@ -65,7 +78,7 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
     const id = bookId.value
     if (!id) return
     await local.patchBookmark(id, bm.id, { note, dirty: true })
-    await load()
+    await changed()
     const { serverId } = bookmarks.value.find((b) => b.id === bm.id) ?? bm
     if (!serverId || !canPush(id)) return
     try {
@@ -82,10 +95,10 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
     const serverId = bookmarks.value.find((b) => b.id === bm.id)?.serverId ?? bm.serverId
     if (!serverId) {
       await local.removeBookmark(id, bm.id)
-      return load()
+      return changed()
     }
     await local.patchBookmark(id, bm.id, { deleted: true })
-    await load()
+    await changed()
     if (!canPush(id)) return
     try {
       await api.removeBookmark(serverId)
@@ -95,7 +108,7 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
     }
   }
 
-  watch(bookId, load, { immediate: true })
+  watch([bookId, version], load, { immediate: true })
 
   return { bookmarks, load, add, setNote, remove }
 }
@@ -139,4 +152,5 @@ export async function reconcileBookmarks(local: ReturnType<typeof useLocalData>)
     }
     await local.mergeBookmarks(bookId, before, [...after, ...rows.map(fromServer)])
   }
+  bookmarksChanged()
 }

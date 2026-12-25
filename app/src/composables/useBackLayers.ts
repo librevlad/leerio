@@ -1,5 +1,5 @@
 /**
- * Overlays the system or browser "Back" closes before it leaves the page, the topmost first.
+ * Overlays the system or browser "Back" closes before it leaves the page, the topmost first; Esc closes them too.
  *
  * Every open overlay stands on its own history entry with the page's URL, marked with how many overlays
  * are open there. "Back" steps down one entry and the overlay above it closes. An overlay closed by a
@@ -59,6 +59,11 @@ function onPopState(e: PopStateEvent) {
 // Registered on import, ahead of the router's own listener
 window.addEventListener('popstate', onPopState, { capture: true })
 
+// On the window, after the page: a field that uses Esc itself stops the event
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') open[open.length - 1]?.close()
+})
+
 function drop(layer: Layer) {
   const i = open.indexOf(layer)
   if (i < 0) return
@@ -66,7 +71,7 @@ function drop(layer: Layer) {
   settle()
 }
 
-/** Call in setup: while `isOpen` holds, "Back" calls `close` */
+/** Call in setup: while `isOpen` holds, "Back" and Esc call `close` */
 export function useBackLayer(isOpen: () => boolean, close: () => void) {
   const layer = { close }
   watch(

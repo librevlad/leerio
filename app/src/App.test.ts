@@ -12,7 +12,10 @@ vi.mock('idb-keyval', () => import('./test/idbMemory'))
 const authLoading = ref(false)
 vi.mock('./composables/useAuth', () => ({ useAuth: () => ({ loading: authLoading, isLoggedIn: ref(false) }) }))
 const currentBook = ref<Book | null>(null)
-vi.mock('./composables/usePlayer', () => ({ usePlayer: () => ({ currentBook, isPlayerVisible: ref(false) }) }))
+const isPlayerVisible = ref(false)
+vi.mock('./composables/usePlayer', () => ({
+  usePlayer: () => ({ currentBook, isPlayerVisible, shownTime: { percent: 0 }, formatTime: () => '' }),
+}))
 vi.mock('./composables/useDownloads', () => ({ useDownloads: () => ({ isNative: ref(false), init: vi.fn() }) }))
 vi.mock('./composables/useCategories', () => ({ useCategories: () => ({ load: vi.fn() }) }))
 vi.mock('./composables/useSync', () => ({ useSync: vi.fn() }))
@@ -22,8 +25,14 @@ vi.mock('./composables/useFileScanner', () => ({
   useFileScanner: () => ({ validateFsBooks: vi.fn(), getFsBook: vi.fn(), checkFsBook: vi.fn(), fsBooks: ref({}) }),
 }))
 vi.mock('./components/player/FullscreenPlayer.vue', () => ({ default: { render: () => null } }))
-vi.mock('./components/player/MiniPlayer.vue', () => ({ default: { render: () => null } }))
-vi.mock('./components/layout/AppSidebar.vue', () => ({ default: { render: () => null } }))
+vi.mock('./components/layout/AppSidebar.vue', () => ({
+  default: {
+    emits: ['update:collapsed'],
+    render(this: { $emit: (event: string, value: boolean) => void }) {
+      return h('nav', { onClick: () => this.$emit('update:collapsed', true) })
+    },
+  },
+}))
 vi.mock('./components/layout/BottomNav.vue', () => ({ default: { render: () => null } }))
 vi.mock('/logo.png', () => ({ default: '/logo.png' }))
 
@@ -61,6 +70,18 @@ beforeEach(() => {
 })
 
 describe('App', () => {
+  it('the mini player starts where the side menu ends', async () => {
+    isPlayerVisible.value = true
+    currentBook.value = { id: 'lb:1', title: 'Своя' } as Book
+    const w = await openApp()
+    const left = () =>
+      [w.get('.mini-player-position'), w.get('main')].map((el) => /md:(left|ml)-\d+/.exec(el.classes().join(' '))![0])
+    expect(left()).toEqual(['md:left-60', 'md:ml-60'])
+    await w.get('nav').trigger('click')
+    expect(left()).toEqual(['md:left-16', 'md:ml-16'])
+    isPlayerVisible.value = false
+  })
+
   it('while the auth check waits a public page shows a skeleton, not a black screen', async () => {
     authLoading.value = true
     const w = await openApp()

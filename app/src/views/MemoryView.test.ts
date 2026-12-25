@@ -3,6 +3,7 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import i18n from '../i18n'
 import { useBooks } from '../composables/useBooks'
+import { useLocalBooks } from '../composables/useLocalBooks'
 import { useLocalData } from '../composables/useLocalData'
 import { useToast } from '../composables/useToast'
 import { clearAll } from '../test/idbMemory'
@@ -15,6 +16,7 @@ const loadBook = vi.hoisted(() => vi.fn())
 vi.mock('../composables/usePlayer', () => ({
   usePlayer: () => ({ loadBook, formatTime: (seconds: number) => String(seconds) }),
 }))
+const chapter = (filename: string, index = 0) => ({ index, filename, path: '', duration: 60 })
 const api = vi.hoisted(() => ({ getBooks: vi.fn() }))
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
@@ -46,6 +48,22 @@ describe('Memory', () => {
     expect(api.getBooks).not.toHaveBeenCalled()
     await w.find('button.btn-primary').trigger('click')
     expect(loadBook).toHaveBeenCalledWith(expect.objectContaining({ id: '7' }), 2, true, 40)
+  })
+
+  it('names the chapter: of a server book once its list is known, of a device book always', async () => {
+    const line = async () => (await open()).findAll('article').map((a) => a.findAll('p').slice(-2)[0]!.text())
+    expect(await line()).toEqual(['Глава 3 · 40'])
+    await local.setTrackMeta('7', ['1.mp3', '2.mp3', 'Дорога.mp3'].map(chapter))
+    expect(await line()).toEqual(['Дорога · 40'])
+
+    clearAll()
+    const { localBooks } = useLocalBooks()
+    localBooks.value = [{ id: 'lb:1', title: 'Своя', author: '', tracks: [chapter('10.mp3')], addedAt: '' }]
+    localStorage.setItem('leerio_local_books', JSON.stringify(localBooks.value))
+    await local.addBookmark('lb:1', { track: 0, time: 5, note: 'x', ts: '' })
+    expect(await line()).toEqual(['Глава 10 · 5'])
+    localBooks.value = []
+    localStorage.clear()
   })
 
   it('names a book seen only in the catalog', async () => {

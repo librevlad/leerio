@@ -62,7 +62,12 @@ function save(bm: Bookmark) {
           <IconEdit :size="16" />
         </button>
       </div>
-      <form v-if="editingId === bm.id" class="px-3 pb-3" @submit.prevent="save(bm)">
+      <form
+        v-if="editingId === bm.id"
+        class="px-3 pb-3"
+        @submit.prevent="save(bm)"
+        @keydown.esc.stop="editingId = null"
+      >
         <input
           v-model="draft"
           type="text"

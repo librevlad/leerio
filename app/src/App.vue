@@ -329,7 +329,7 @@ onUnmounted(() => {
         </router-view>
       </div>
     </main>
-    <MiniPlayer />
+    <MiniPlayer :class="[sidebarCollapsed ? 'md:left-16' : 'md:left-60']" />
     <Teleport to="body">
       <FullscreenPlayer />
     </Teleport>

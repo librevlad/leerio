@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import i18n from '../../i18n'
 import BookmarkList from './BookmarkList.vue'
@@ -41,5 +41,16 @@ describe('BookmarkList', () => {
     await edit.trigger('click')
     await row.find('form').trigger('submit')
     expect(w.emitted('note')).toHaveLength(1)
+  })
+
+  it('Esc leaves the note as it was and goes no further', async () => {
+    const w = list()
+    const row = w.findAll('[data-testid="bookmark"]')[1]!
+    await row.findAll('button')[1]!.trigger('click')
+    const further = vi.fn()
+    w.element.addEventListener('keydown', further)
+    await row.find('input').trigger('keydown', { key: 'Escape' })
+    expect(row.find('form').exists()).toBe(false)
+    expect(further).not.toHaveBeenCalled()
   })
 })

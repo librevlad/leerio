@@ -44,7 +44,7 @@ function trackName(track: Track, index: number): string {
 
 async function handleTrackClick(index: number) {
   if (isCurrentBook.value) {
-    player.playTrack(index)
+    player.jumpTo(index)
   } else {
     await player.loadBook(props.book, index)
   }
