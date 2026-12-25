@@ -1501,9 +1501,10 @@ def get_dashboard_data(user_id: str, year: str) -> dict:
             (SELECT COALESCE(SUM(duration_min), 0) / 60.0
              FROM user_sessions
              WHERE user_id = ? AND duration_min > 0) AS total_hours,
-            (SELECT COUNT(*) FROM user_history
-             WHERE user_id = ? AND action = 'done'
-               AND ts >= ?) AS this_year_done
+            (SELECT COUNT(DISTINCT h.book_id) FROM user_history h
+             JOIN user_book_status s ON s.user_id = h.user_id AND s.book_id = h.book_id
+             WHERE h.user_id = ? AND h.action = 'done' AND s.status = 'done'
+               AND h.ts >= ?) AS this_year_done
         FROM (SELECT 1)
         """,
         (user_id, user_id, user_id, f"{year}-01-01"),

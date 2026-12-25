@@ -162,15 +162,22 @@ describe('Settings', () => {
     user.value = anna
     api.getSessionStats.mockResolvedValue({ total_hours: 0.01, today_min: 0, week_hours: 0, peak_hour: null })
     api.getStreak.mockResolvedValue({ current: 0, best: 0 })
-    api.getDashboard.mockResolvedValue({ total_books: 0, total_done: 0 })
+    api.getDashboard.mockResolvedValue({ total_books: 0, total_done: 0, this_year_done: 0 })
     let w = await open()
     expect(w.find('.settings-stat-bar').exists()).toBe(false)
     expect(w.text()).not.toContain('Книг в каталоге')
     api.getSessionStats.mockResolvedValue({ total_hours: 2, today_min: 5, week_hours: 2, peak_hour: 0 })
-    api.getDashboard.mockResolvedValue({ total_books: 12, total_done: 0 })
+    api.getDashboard.mockResolvedValue({ total_books: 12, total_done: 0, this_year_done: 0 })
     w = await open()
     expect(w.text()).toContain(`${new Date(Date.UTC(2026, 11, 25)).getHours()}:00Пик активности`)
     expect(w.text()).toContain('Книг в каталоге12')
+  })
+
+  it('the goal of the year counts the books of this year', async () => {
+    user.value = anna
+    api.getSessionStats.mockResolvedValue({ total_hours: 2, today_min: 5, week_hours: 2, peak_hour: 0 })
+    api.getDashboard.mockResolvedValue({ total_books: 12, total_done: 9, this_year_done: 4 })
+    expect((await open()).get('.settings-stat-bar').text()).toContain('4/24Годовая цель')
   })
 
   it('Pro is offered on the web only where it can be bought', async () => {
