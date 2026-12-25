@@ -89,4 +89,36 @@ describe('portable backup', () => {
     expect(await local.getKnownBooks()).toMatchObject([{ id: 'lb:1', title: 'Свій запис', mp3_count: 0 }])
     expect(parseBackup(await createBackup()).books).toEqual([{ id: 'lb:1', title: 'Свій запис', author: 'Автор' }])
   })
+
+  it('what a book has here and what it has in the file stand together', async () => {
+    const local = useLocalData()
+    const mark = (time: number, note: string) => ({ track: 0, time, note, ts: '' })
+    await local.setRecord('notes', '7', 'Рядок\nз копії')
+    await local.setRecord('tags', '7', ['дорога'])
+    await local.setRecord('ratings', '7', 5)
+    await local.addBookmark('7', mark(5, 'з копії'))
+    await local.addBookmark('7', mark(9, 'спільна'))
+    const file = await createBackup()
+    clearAll()
+    await local.setRecord('notes', '7', 'Рядок\nзвідси')
+    await local.setRecord('tags', '7', ['вечір'])
+    await local.setRecord('ratings', '7', 3)
+    await local.addBookmark('7', mark(9, 'спільна'))
+    for (let i = 0; i < 2; i++) {
+      await restoreBackup(file)
+      expect(await local.getRecord('notes', '7')).toBe('Рядок\nзвідси\nз копії')
+      expect((await local.getRecord('tags', '7'))!.sort()).toEqual(['вечір', 'дорога'])
+      expect(await local.getRecord('ratings', '7')).toBe(3)
+      expect((await local.getBookmarks('7')).map((b) => b.note).sort()).toEqual(['з копії', 'спільна'])
+    }
+  })
+
+  it.each([
+    ['quotes', { id: 1, book: 'Кобзар' }],
+    ['collections', { id: 1, name: 'Полиця' }],
+  ])('a damaged entry of %s is refused as a whole', async (domain, entry) => {
+    const file = { ...JSON.parse(documentOf({})), data: { notes: [['7', 'Думка']], [domain]: [['1', entry]] } }
+    await expect(restoreBackup(JSON.stringify(file))).rejects.toThrow()
+    expect(await useLocalData().getRecords('notes')).toEqual({})
+  })
 })

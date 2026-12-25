@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ref } from 'vue'
-import { anotherDevice, clearAll } from '../test/idbMemory'
+import { anotherDevice, clearAll, storage } from '../test/idbMemory'
 import type { Collection, Quote } from '../types'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
@@ -399,11 +399,25 @@ describe('changed on two devices', () => {
   })
 })
 
+it('with nothing changed, a sync writes nothing', async () => {
+  await records.saveBookRecord('notes', '7', 'Думка')
+  await records.addQuote(quote('Рядок'))
+  await records.addCollection('Дорога', ['lb:1', '7'])
+  await records.addBookmark({ bookId: '7', track: 1, time: 5, note: '', ts: '' })
+  await syncRecords()
+  await syncRecords()
+  const wrote = vi.fn()
+  storage.beforeWrite = wrote
+  await syncRecords()
+  storage.beforeWrite = undefined
+  expect(wrote).not.toHaveBeenCalled()
+})
+
 describe('an answer lost on its way', () => {
   /** The server does it, the device does not hear of it */
-  const unheard = <A extends unknown[], R>(call: { getMockImplementation(): unknown; mockImplementationOnce: any }) => {
-    const work = call.getMockImplementation() as (...args: A) => Promise<R>
-    call.mockImplementationOnce(async (...args: A) => {
+  function unheard(call: Mock) {
+    const work = call.getMockImplementation()!
+    call.mockImplementationOnce(async (...args: unknown[]) => {
       await work(...args)
       throw new TypeError('Failed to fetch')
     })
@@ -589,14 +603,11 @@ it("a guest signs in: the account's records stay, the guest's come next to them"
 it('whatever happens in whatever order, no text is lost and nothing is doubled', { timeout: 60_000 }, async () => {
   /** The connection breaks on the way there or on the way back */
   let breaks: 'there' | 'back' | undefined
-  const calls = [api.setNote, api.addQuote, api.updateQuote] as {
-    getMockImplementation(): any
-    mockImplementation: any
-  }[]
-  const works = calls.map((call) => call.getMockImplementation())
+  const calls = [api.setNote, api.addQuote, api.updateQuote] as Mock[]
+  const works = calls.map((call) => call.getMockImplementation()!)
   calls.forEach((call, i) =>
     call.mockImplementation(async (...args: unknown[]) => {
-      const answer = breaks !== 'there' && (await works[i](...args))
+      const answer = breaks !== 'there' && (await works[i]!(...args))
       if (breaks) throw new TypeError('Failed to fetch')
       return answer
     }),
@@ -656,5 +667,5 @@ it('whatever happens in whatever order, no text is lost and nothing is doubled',
       if (round % 2 === 0) expect(times, said).toBe(1)
     }
   }
-  calls.forEach((call, i) => call.mockImplementation(works[i]))
+  calls.forEach((call, i) => call.mockImplementation(works[i]!))
 })

@@ -55,7 +55,7 @@ describe('keys in the code', () => {
   /** Such a key looks unused, and its text gets removed */
   it('no key is put together from pieces', () => {
     const pieces = found(new RegExp(`('(?:${spaces})\\.[\\w.]*' \\+|\`(?:${spaces})\\.[\\w.]*\\$\\{)`, 'g'))
-    expect(pieces.filter(({ file }) => !file.endsWith('/MemoryView.vue'))).toEqual([])
+    expect(pieces).toEqual([])
   })
 })
 

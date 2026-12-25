@@ -53,4 +53,34 @@ describe('BookmarkList', () => {
     expect(row.find('form').exists()).toBe(false)
     expect(further).not.toHaveBeenCalled()
   })
+
+  it('a typed text is not left without a question', async () => {
+    const answer = vi.fn(() => false)
+    vi.stubGlobal('confirm', answer)
+    const w = list()
+    const row = w.findAll('[data-testid="bookmark"]')[1]!
+    const pencil = row.findAll('button')[1]!
+    await pencil.trigger('click')
+    await row.find('input').setValue('Новая')
+    await row.find('input').trigger('keydown', { key: 'Escape' })
+    await pencil.trigger('click')
+    expect(answer).toHaveBeenCalledTimes(2)
+    expect((row.find('input').element as HTMLInputElement).value).toBe('Новая')
+    answer.mockReturnValue(true)
+    await row.find('input').trigger('keydown', { key: 'Escape' })
+    expect(row.find('form').exists()).toBe(false)
+    expect(w.emitted('note')).toBeUndefined()
+    vi.unstubAllGlobals()
+  })
+
+  it('a mark changed or deleted elsewhere meanwhile: the field stays, and tells what it was opened with', async () => {
+    const w = list()
+    await w.findAll('[data-testid="bookmark"]')[1]!.findAll('button')[1]!.trigger('click')
+    await w.find('input').setValue('Новая')
+    await w.setProps({ bookmarks: [{ ...bookmarks[1]!, note: 'С планшета' }] })
+    await w.setProps({ bookmarks: [] })
+    expect((w.find('input').element as HTMLInputElement).value).toBe('Новая')
+    await w.find('form').trigger('submit')
+    expect(w.emitted('note')).toEqual([[bookmarks[1], 'Новая']])
+  })
 })

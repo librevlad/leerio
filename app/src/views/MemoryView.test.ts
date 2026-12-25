@@ -5,6 +5,7 @@ import i18n from '../i18n'
 import { useBooks } from '../composables/useBooks'
 import { useLocalBooks } from '../composables/useLocalBooks'
 import { useLocalData } from '../composables/useLocalData'
+import { recordsChanged } from '../composables/useRecords'
 import { useToast } from '../composables/useToast'
 import { clearAll, storage } from '../test/idbMemory'
 import type { Book } from '../types'
@@ -115,6 +116,38 @@ describe('Memory', () => {
     toasts.value[toasts.value.length - 1]!.action!.run()
     await flushPromises()
     expect(await stored()).toEqual(['Нова думка'])
+  })
+
+  it.each([
+    ['Закладка', async (note: string) => local.saveMark({ ...(await local.getBookmarks('7'))[0]!, bookId: '7', note })],
+    ['Заметка', async (text: string) => local.setRecord('notes', '7', text)],
+    ['Цитата', async (text: string) => local.saveQuote({ ...(await local.getQuotes())[0]!, text })],
+  ])('%s: what came from another device while the field was open stays too', async (kind, sync) => {
+    await local.setRecord('notes', '7', 'Думка')
+    await local.addQuote({ text: 'Думка', book: 'Кобзар', author: '', ts: '', bookId: '7' })
+    const w = await open()
+    const card = () => w.findAll('article').find((a) => a.text().startsWith(kind))!
+    await card().get('button[aria-label="Изменить"]').trigger('click')
+    await card().get('textarea').setValue('Думка\nзвідси')
+    await sync('Думка\nз телефона')
+    recordsChanged()
+    await flushPromises()
+    expect((card().get('textarea').element as HTMLTextAreaElement).value).toBe('Думка\nзвідси')
+    await card().get('form').trigger('submit')
+    await flushPromises()
+    expect(card().text()).toContain('Думка\nз телефона\nзвідси')
+  })
+
+  it('a field stays open when another device deletes the entry, and its text is saved', async () => {
+    const w = await open()
+    await w.get('button[aria-label="Изменить"]').trigger('click')
+    await w.get('textarea').setValue('Думка і далі')
+    await local.dropMark({ ...(await local.getBookmarks('7'))[0]!, bookId: '7' })
+    recordsChanged()
+    await flushPromises()
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect((await local.getBookmarks('7')).map((b) => b.note)).toEqual(['Думка і далі'])
   })
 
   it('a change that cannot be saved stays in its field', async () => {

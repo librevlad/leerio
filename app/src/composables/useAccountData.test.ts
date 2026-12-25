@@ -13,6 +13,8 @@ type Account = {
 let accounts: Record<string, Account>
 let cookie: string | null
 let bookmarkId = 0
+/** Address → account, where they differ */
+let ids: Record<string, string> = {}
 const refused: string[] = []
 /** No connection: every request fails */
 let offline = false
@@ -25,8 +27,8 @@ function server(url: string, init: RequestInit = {}): Response {
   const body = init.body ? JSON.parse(String(init.body)) : {}
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
   if (path === '/auth/login') {
-    cookie = body.email as string
-    return json({ user_id: cookie, email: cookie, name: cookie, role: 'user' })
+    cookie = ids[body.email as string] ?? (body.email as string)
+    return json({ user_id: cookie, email: body.email, name: cookie, role: 'user' })
   }
   if (path === '/auth/logout') {
     cookie = null
@@ -43,6 +45,7 @@ function server(url: string, init: RequestInit = {}): Response {
     refused.push(`${method} ${path}`)
     return json({ detail: 'Account changed' }, 409)
   }
+  if (path.startsWith('/auth/accounts/')) return json({ exists: path.slice('/auth/accounts/'.length) in accounts })
   const me = accounts[cookie]!
   const [, a, b, c] = path.split('/')
   if (path === '/progress')
@@ -102,6 +105,7 @@ beforeEach(() => {
   localStorage.clear()
   accounts = { anna: empty(), boris: empty() }
   cookie = null
+  ids = {}
   refused.length = 0
   offline = false
   slow = null
@@ -563,5 +567,54 @@ describe('one person, two devices', () => {
     await back.signIn('anna')
     expect(accounts.anna!.status['7']!.status).toBe('done')
     expect(await back.local.getRecord('statuses', '7')).toBe('done')
+  })
+})
+
+describe('a server set up anew, where the same person has another account', () => {
+  const readAccountStash = async (account: string) => (await import('./useLocalData')).readAccountStash(account)
+  /** What Anna did is put aside; the address is hers on the new server as well */
+  async function moved(accountsThere: Record<string, Account>) {
+    const app = await annaListens()
+    await app.local.setRecord('notes', '7', 'Аннина заметка')
+    await app.settle()
+    await app.auth.logout()
+    accounts = accountsThere
+    ids = { anna: 'anna-2', Anna: 'anna-2' }
+  }
+
+  it('they find everything back, and the server gets it', async () => {
+    await moved({ 'anna-2': empty(), boris: empty() })
+    const other = await openApp()
+    await other.signIn('boris')
+    expect(await other.local.getRecords('notes')).toEqual({})
+    await other.auth.logout()
+
+    const app = await openApp()
+    await app.signIn('Anna')
+    expect(await app.local.getRecords('notes')).toEqual({ '7': 'Аннина заметка' })
+    expect(await app.local.getProgress('7')).toBe(40)
+    expect((await app.local.getBookmarks('7')).map((b) => b.note)).toEqual(['Аннина'])
+    expect(accounts['anna-2']!.bookmarks['7']).toMatchObject([{ note: 'Аннина' }])
+    expect(accounts['anna-2']!.progress).toEqual({ '7': 40 })
+    expect(await readAccountStash('anna')).toBeUndefined()
+  })
+
+  it('an account that is still there keeps what is its own', async () => {
+    await moved({ anna: empty(), 'anna-2': empty() })
+    const app = await openApp()
+    await app.signIn('anna')
+    expect(await app.local.getRecords('notes')).toEqual({})
+    expect(await readAccountStash('anna')).toBeDefined()
+  })
+
+  it('what was asked to be deleted with the account does not come back', async () => {
+    const app = await annaListens()
+    localStorage.setItem('leerio_data_email', '')
+    await app.auth.logout()
+    accounts = { 'anna-2': empty() }
+    ids = { anna: 'anna-2' }
+    const next = await openApp()
+    await next.signIn('anna')
+    expect(await next.local.getBookmarks('7')).toEqual([])
   })
 })

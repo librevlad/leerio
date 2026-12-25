@@ -196,14 +196,15 @@ async function syncBookRecords<K extends keyof BookRecords>(
       await noteSending(kind, bookId, { base, sent: { value: merged, from: mine } })
       sentAt = (await push(bookId, merged))?.updated
     }
+    const agreed: Synced<Value> = { base: merged, ...agreedAt(change, sentAt) }
+    if (same(merged, mine) && same(agreed, row)) return
     await inTurn(async () => {
       const now = await local.getRecord(kind, bookId)
       const next = same(now, mine) ? merged : merge({ base: mine, mine: now, theirs: merged }, true)
       if (!same(next, now)) await local.setRecord(kind, bookId, next)
       const before = await local.getSyncRow<Value>(kind, bookId)
       // Changed here while the server was answering: that goes with the next sync
-      const at = same(next, merged) ? undefined : before?.at
-      const after: Synced<Value> = { base: merged, ...agreedAt(change, sentAt), at }
+      const after = { ...agreed, at: same(next, merged) ? undefined : before?.at }
       if (!same(before, after)) await local.setSyncRow(kind, bookId, after)
     })
   }
@@ -380,25 +381,31 @@ async function syncList<T extends SyncedEntry<C>, Row extends { id: number; uid?
     })
 
   /** Both sides have `content` now, and what was changed here meanwhile is still to be sent */
-  const settle = (entry: T, content: C, agreed: Omit<SyncedEntry<C>, 'id'>) =>
-    inTurn(async () => {
+  async function settle(entry: T, content: C, agreed: Omit<SyncedEntry<C>, 'id'>) {
+    const settled = (now: T, next: C) => ({
+      ...fromServer(now, next),
+      sent: undefined,
+      ...agreed,
+      at: same(next, content) ? undefined : now.at,
+      deleted: undefined,
+    })
+    if (same(settled(entry, content), entry)) return
+    await inTurn(async () => {
       const now = await stored(entry)
       if (!now) return
       if (now.deleted && !entry.deleted) return list.save({ ...now, ...agreed })
       const mine = contentOf(entry)
       const mineNow = contentOf(now)
       const next = same(mineNow, mine) ? content : mergeContents({ base: mine, mine: mineNow, theirs: content }, true)!
-      const at = same(next, content) ? undefined : now.at
-      const after = { ...fromServer(now, next), sent: undefined, ...agreed, at, deleted: undefined }
-      if (!same(after, now)) await list.save(after)
+      await list.save(settled(now, next))
     })
+  }
 
   async function sync(entry: T, row: Row | undefined) {
     const uid = row?.uid ?? entry.uid ?? nameOnServer(entry)
     const change = uid ? of[uid] : undefined
     let sentAt: string | null | undefined
     const there = row && { value: list.contentOfRow(row) }
-    // Without a name the server cannot tell what became of it
     // It is there under the name given here: what was sent has arrived, though the answer has not
     const arrived = row && !entry.serverId && entry.sent ? { base: entry.sent.from } : {}
     const { base, theirs } = sides({ ...entry, ...arrived }, there, change, known)
