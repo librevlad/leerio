@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { api, coverUrl } from '../api'
 import { STATUS_LABELS } from '../constants/bookStatus'
 import type { HistoryEntry } from '../types'
@@ -21,12 +22,15 @@ import {
   IconDownload,
   IconMusic,
 } from '../components/shared/icons'
+import { useAuth } from '../composables/useAuth'
 import { useToast } from '../composables/useToast'
 import { errorText } from '../utils/errorText'
 import { timeOf } from '../utils/serverTime'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 
 const { t, locale } = useI18n()
+const router = useRouter()
+const { isLoggedIn } = useAuth()
 const toast = useToast()
 const entries = ref<HistoryEntry[]>([])
 const loading = ref(true)
@@ -276,6 +280,13 @@ function formatTime(ts: string): string {
         </div>
       </div>
     </div>
+
+    <EmptyState
+      v-else-if="!isLoggedIn"
+      :title="t('errors.signIn')"
+      :action-label="t('nav.login')"
+      @action="router.push('/login')"
+    />
 
     <EmptyState v-else-if="error" :title="errorText(error)" :action-label="t('common.retry')" @action="refresh" />
 
