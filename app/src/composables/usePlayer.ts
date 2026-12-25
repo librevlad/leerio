@@ -777,6 +777,8 @@ function openSource(a: HTMLAudioElement, src: string): boolean {
     a.load()
     return true
   }
+  if (Number.isFinite(pendingPosition?.position)) currentTime.value = pendingPosition!.position
+  duration.value = tracks.value[currentTrackIndex.value]?.duration ?? 0
   audioError.value = true
   isLoading.value = false
   isPlaying.value = false
