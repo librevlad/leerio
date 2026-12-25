@@ -177,6 +177,7 @@ export const api = {
     const qs = params ? '?' + new URLSearchParams(params).toString() : ''
     return get<HistoryEntry[]>(`/history${qs}`)
   },
+  getHistoryActions: () => get<string[]>('/history/actions'),
   deleteHistoryEntry: (id: number) => del<{ ok: boolean }>(`/history/${id}`),
   clearHistory: () => del<{ ok: boolean }>('/history'),
 
@@ -252,6 +253,13 @@ export const api = {
     request<{ name: string }>('/auth/me', { method: 'PUT', body: JSON.stringify({ name }) }),
   changePassword: (current: string, password: string) =>
     request<{ ok: boolean }>('/auth/password', { method: 'PUT', body: JSON.stringify({ current, password }) }),
+
+  requestEmailChange: (email: string, password: string) =>
+    request<{ ok: boolean }>('/auth/email/code', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  confirmEmailChange: (email: string, code: string) =>
+    request<{ email: string }>('/auth/email/confirm', { method: 'POST', body: JSON.stringify({ email, code }) }),
+  checkResetCode: (email: string, code: string) =>
+    request<{ ok: boolean }>('/auth/reset-password/check', { method: 'POST', body: JSON.stringify({ email, code }) }),
 
   // Auth registration
   register: (name: string, email: string, password: string) =>
