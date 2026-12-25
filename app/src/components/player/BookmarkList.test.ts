@@ -32,6 +32,7 @@ describe('BookmarkList', () => {
     await buttons[2]!.trigger('click')
     expect(w.emitted('share')).toEqual([[bookmarks[1]]])
     expect(w.emitted('remove')).toEqual([[bookmarks[1]]])
+    await edit.trigger('click')
 
     await row.find('input').setValue('  Новая заметка ')
     await row.find('form').trigger('submit')
@@ -52,6 +53,15 @@ describe('BookmarkList', () => {
     await row.find('input').trigger('keydown', { key: 'Escape' })
     expect(row.find('form').exists()).toBe(false)
     expect(further).not.toHaveBeenCalled()
+  })
+
+  it('a mark deleted while it is open for a change is gone', async () => {
+    const w = list()
+    const row = w.findAll('[data-testid="bookmark"]')[1]!
+    await row.findAll('button')[1]!.trigger('click')
+    await row.findAll('form button')[2]!.trigger('click')
+    await w.setProps({ bookmarks: [bookmarks[0]!] })
+    expect(w.findAll('[data-testid="bookmark"]')).toHaveLength(1)
   })
 
   it('a typed text is not left without a question', async () => {

@@ -41,6 +41,11 @@ function toggleEdit(bm: Bookmark) {
   draft.value = bm.note
 }
 
+function remove(bm: Bookmark) {
+  emit('remove', bm)
+  editing.value = null
+}
+
 function save() {
   if (changed()) emit('note', editing.value!, draft.value.trim())
   editing.value = null
@@ -98,7 +103,7 @@ function save() {
           <button
             type="button"
             class="ml-auto min-h-11 cursor-pointer border-0 bg-transparent px-2 text-[13px] text-red-400"
-            @click="emit('remove', bm)"
+            @click="remove(bm)"
           >
             {{ t('common.delete') }}
           </button>
