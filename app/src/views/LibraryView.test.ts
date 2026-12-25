@@ -83,4 +83,42 @@ describe('the catalog', () => {
     expect(shown(w)).toEqual(['Кобзар', 'Маруся Чурай'])
     expect(api.getBooks).toHaveBeenCalledTimes(1)
   })
+
+  it('Back closes the list of statuses', async () => {
+    const w = await open()
+    await press(w, 'Статус')
+    expect(w.text()).toContain('Отклонено')
+    history.back()
+    await vi.waitFor(() => expect(w.text()).not.toContain('Отклонено'))
+  })
+
+  it('Back to the catalog finds as many books as were shown before', async () => {
+    api.getBooks.mockResolvedValue(Array.from({ length: 200 }, (_, i) => ({ ...books[0], id: String(i) })))
+    history.replaceState({ shown: 120 }, '')
+    const w = await open()
+    expect(shown(w)).toHaveLength(120)
+    history.replaceState(null, '')
+  })
+
+  it('a refresh keeps the list on the screen, and the return of the connection is one', async () => {
+    const w = await open()
+    let answer = (_: Book[]) => {}
+    api.getBooks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    window.dispatchEvent(new Event('online'))
+    await flushPromises()
+    expect(shown(w)).toHaveLength(3)
+    answer(books.slice(0, 1))
+    await flushPromises()
+    expect(shown(w)).toEqual(['Кобзар'])
+  })
+
+  it('on the web without a connection the bar over the page says it, the page only offers to repeat', async () => {
+    api.getBooks.mockReset().mockRejectedValue(new TypeError('Failed to fetch'))
+    window.dispatchEvent(new Event('offline'))
+    const w = await open()
+    expect(w.text()).toContain('Повторить')
+    expect(w.text()).not.toContain('Нет связи')
+    window.dispatchEvent(new Event('online'))
+    await flushPromises()
+  })
 })

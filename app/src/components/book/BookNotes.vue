@@ -4,14 +4,14 @@ import { useI18n } from 'vue-i18n'
 import { mergeText } from '../../utils/merge'
 
 /** Typed text saves itself: a note is not lost to a stray tap, a closed app or a sign-out in another window */
-const props = defineProps<{ note: string }>()
+const props = defineProps<{ note: string; draft?: string }>()
 const emit = defineEmits<{ save: [note: string]; close: [] }>()
 const { t } = useI18n()
 
 const PAUSE_MS = 800
 
-const text = ref(props.note)
-const vFocus = { mounted: (el: HTMLElement) => props.note || el.focus() }
+const text = ref(props.draft ?? props.note)
+const vFocus = { mounted: (el: HTMLElement) => text.value || el.focus() }
 
 let saved = props.note
 const own = new Set([saved])
@@ -53,7 +53,8 @@ onMounted(() => document.addEventListener('visibilitychange', onHide))
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onHide)
   clearTimeout(pause)
-  save()
+  if (props.draft !== undefined) emit('save', text.value.trim())
+  else save()
 })
 </script>
 

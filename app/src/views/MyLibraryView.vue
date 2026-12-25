@@ -10,25 +10,47 @@ import { useDownloads } from '@/composables/useDownloads'
 import { useFileScanner } from '@/composables/useFileScanner'
 import { useToast } from '@/composables/useToast'
 import { usePlayer, resumePosition } from '@/composables/usePlayer'
+import { useBooks } from '@/composables/useBooks'
+import { isCatalogBook } from '@/composables/useBookmarks'
+import { useDeleteBook } from '@/composables/useDeleteBook'
+import { useKnownBooks } from '@/composables/useKnownBooks'
+import { useLocalData } from '@/composables/useLocalData'
+import { useNetwork } from '@/composables/useNetwork'
 import { useRecords } from '@/composables/useRecords'
-import { api, userBookCoverUrl, coverUrl } from '@/api'
+import { api } from '@/api'
 import { STORAGE } from '@/constants/storage'
+import { serverBookCover } from '@/utils/bookCover'
 import { errorText } from '@/utils/errorText'
 import { titleInitial } from '@/utils/format'
 import { matchesQuery } from '@/utils/search'
-import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload } from '@/components/shared/icons'
+import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload, IconWifiOff } from '@/components/shared/icons'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import FilterChips from '@/components/shared/FilterChips.vue'
 import SearchInput from '@/components/shared/SearchInput.vue'
 import AddBookFab from '@/components/library/AddBookFab.vue'
-import type { TTSJob, UserBook } from '@/types'
+import StatusBadge from '@/components/shared/StatusBadge.vue'
+import EmptyState from '@/components/shared/EmptyState.vue'
+import type { TTSJob } from '@/types'
 
 const { t } = useI18n()
 const toast = useToast()
-const { userBooks, ttsJobs, loading: ubLoading, loadUserBooks, loadTTSJobs, deleteBook, pollJob } = useUserBooks()
-const { localBooks, removeLocalBook, linkToCloud, getLocalBook, getLocalAudioUrl } = useLocalBooks()
+const {
+  userBooks,
+  ttsJobs,
+  loading: ubLoading,
+  error: userBooksError,
+  loadUserBooks,
+  loadTTSJobs,
+  pollJob,
+} = useUserBooks()
+const { books: catalog, loading: catalogLoading, error: catalogError } = useBooks()
+const { books: knownBooks, loadSeen, loadCatalog } = useKnownBooks()
+const local = useLocalData()
+const { onReconnect, saidByBar } = useNetwork()
+const { deleteBook, takeOutOfLibrary } = useDeleteBook()
+const { localBooks, linkToCloud, getLocalBook, getLocalAudioUrl } = useLocalBooks()
 const downloads = useDownloads()
-const { fsBooks, fetchMissingCovers, removeFsBook } = useFileScanner()
+const { fsBooks, fetchMissingCovers } = useFileScanner()
 const scannedBooks = computed(() => Object.values(fsBooks.value))
 
 // Catalog and upload need the server: the APK without it offers what works on the device (as the "+" menu does)
@@ -36,23 +58,22 @@ const { serverReachable, isLoggedIn } = useAuth()
 const serverActions = computed(() => !Capacitor.isNativePlatform() || serverReachable.value)
 const cloud = useCloud()
 
-const activeFilter = ref<'all' | 'downloaded' | 'local' | 'uploaded'>('all')
+const activeFilter = ref<'all' | Source>('all')
 const coverErrors = ref(new Set<string>())
 const activeJobs = computed(() => ttsJobs.value.filter((j: TTSJob) => j.status === 'processing'))
 
+type Source = 'downloaded' | 'local' | 'uploaded'
 interface UnifiedItem {
   id: string
   title: string
   author: string
-  source: 'downloaded' | 'local' | 'uploaded' | 'catalog'
-  category?: string
-  hasCover: boolean
+  /** Where the book lives; none for a book of the catalog that is only listened to */
+  sources: Source[]
   coverSrc?: string
   trackCount?: number
-  slug?: string
-  isPersonal?: boolean
   reader?: string
   addedAt?: string
+  finished: boolean
 }
 
 /** Books of the device whose copy is on the server: one row for both */
@@ -63,105 +84,96 @@ const inCloud = computed(() => {
   )
 })
 
-const items = computed<UnifiedItem[]>(() => {
-  const result: UnifiedItem[] = []
+// ── What the listener did with a book ──
+const { version, statusesSynced, getBookRecords } = useRecords()
+const tagsByBook = ref<Record<string, string[]>>({})
+const statuses = ref<Record<string, string>>({})
+const progress = ref<Record<string, number>>({})
+async function loadMarks() {
+  ;[tagsByBook.value, statuses.value, progress.value] = await Promise.all([
+    getBookRecords('tags').catch(() => ({})),
+    getBookRecords('statuses').catch(() => ({})),
+    local.getAllProgress().catch(() => ({})),
+  ])
+}
+watch(version, loadMarks, { immediate: true })
+const tagsOf = (id: string) => tagsByBook.value[id] ?? []
 
-  // Downloaded books
-  if (activeFilter.value === 'all' || activeFilter.value === 'downloaded') {
-    for (const dm of downloads.downloadedBooks.value) {
-      result.push({
+const catalogById = computed(() => new Map(catalog.value.map((book) => [book.id, book])))
+/** Until the first sync the catalog may know of a status given on another device */
+const statusOf = (id: string) =>
+  statuses.value[id] ?? (statusesSynced.value ? undefined : catalogById.value.get(id)?.book_status)
+const isFinished = (id: string) => statusOf(id) === 'done' || !!resumePosition(id)?.finished
+
+/** A status, a started book or a tag puts a book of the catalog here; "not interested" says the opposite */
+function isMine(id: string) {
+  const status = statusOf(id)
+  if (tagsOf(id).length) return true
+  if (status) return status !== 'rejected'
+  return Math.max(progress.value[id] ?? 0, catalogById.value.get(id)?.progress ?? 0) > 0
+}
+
+/** Books that have a place here, but no name until the catalog comes */
+const unnamed = computed(() =>
+  [statuses.value, progress.value, tagsByBook.value]
+    .flatMap(Object.keys)
+    .some((id) => isCatalogBook(id) && isMine(id) && !knownBooks.value.has(id)),
+)
+const loading = computed(() => ubLoading.value || (catalogLoading.value && unnamed.value))
+
+const allItems = computed<UnifiedItem[]>(() => {
+  const result = new Map<string, UnifiedItem>()
+  function add(item: Omit<UnifiedItem, 'sources' | 'finished'>, source?: Source) {
+    const known = result.get(item.id)
+    if (known && source) known.sources.push(source)
+    if (!known) result.set(item.id, { ...item, sources: source ? [source] : [], finished: isFinished(item.id) })
+  }
+
+  for (const dm of downloads.downloadedBooks.value) {
+    add(
+      {
         id: dm.bookId,
         title: dm.title ?? dm.bookId,
         author: dm.author ?? '',
-        source: 'downloaded',
-        hasCover: true,
-        coverSrc: coverUrl(dm.bookId),
+        coverSrc: serverBookCover(dm.bookId),
         trackCount: dm.tracks?.length,
         addedAt: dm.downloadedAt,
-      })
-    }
+      },
+      'downloaded',
+    )
   }
-
-  // Local books
-  if (activeFilter.value === 'all' || activeFilter.value === 'local') {
-    for (const lb of localBooks.value) {
-      result.push({
-        id: lb.id,
-        title: lb.title,
-        author: lb.author,
-        source: 'local',
-        hasCover: !!lb.coverDataUrl,
-        coverSrc: lb.coverDataUrl,
-        trackCount: lb.tracks.length,
-        addedAt: lb.addedAt,
-      })
-    }
-    // Scanned device books
-    for (const sb of scannedBooks.value) {
-      const onlineCover = localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true' ? sb.coverUrl : undefined
-      const cover = sb.coverDataUrl || onlineCover
-      result.push({
-        id: sb.id,
-        title: sb.title,
-        author: sb.author,
-        source: 'local',
-        hasCover: !!cover,
-        coverSrc: cover,
-        trackCount: sb.tracks.length,
-        addedAt: sb.addedAt,
-      })
-    }
+  for (const { id, title, author, coverDataUrl, tracks, addedAt } of localBooks.value) {
+    add({ id, title, author, coverSrc: coverDataUrl, trackCount: tracks.length, addedAt }, 'local')
   }
-
-  // Uploaded / TTS books + owned catalog books
-  if (activeFilter.value === 'all' || activeFilter.value === 'uploaded') {
-    const copies = new Set(activeFilter.value === 'all' ? inCloud.value.values() : [])
-    for (const ub of userBooks.value) {
-      if (copies.has(ub.id)) continue
-      const isCatalog = (ub.source as string) === 'catalog'
-      result.push({
-        id: ub.id,
-        title: ub.title,
-        author: ub.author,
-        source: isCatalog ? 'catalog' : 'uploaded',
-        category: isCatalog ? (ub as UserBook & { category?: string }).category : undefined,
-        hasCover: ub.has_cover,
-        coverSrc: isCatalog
-          ? ub.has_cover
-            ? coverUrl(ub.id)
-            : undefined
-          : ub.has_cover
-            ? userBookCoverUrl(ub.slug)
-            : undefined,
-        trackCount: ub.mp3_count,
-        slug: ub.slug,
-        isPersonal: true,
-        reader: ub.reader,
-        addedAt: ub.created_at,
-      })
-    }
+  const onlineCovers = localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true'
+  for (const { id, title, author, coverDataUrl, coverUrl, tracks, addedAt } of scannedBooks.value) {
+    const coverSrc = coverDataUrl || (onlineCovers ? coverUrl : undefined)
+    add({ id, title, author, coverSrc, trackCount: tracks.length, addedAt }, 'local')
   }
-
-  return result
+  // Uploaded and narrated books, and owned books of the catalog
+  for (const { id, title, author, reader, has_cover, mp3_count, created_at } of userBooks.value) {
+    const coverSrc = has_cover ? serverBookCover(id) : undefined
+    add({ id, title, author, reader, coverSrc, trackCount: mp3_count, addedAt: created_at }, 'uploaded')
+  }
+  for (const { id, title, author, reader, has_cover, mp3_count } of knownBooks.value.values()) {
+    if (!isCatalogBook(id) || !isMine(id)) continue
+    add({ id, title, author, reader, coverSrc: has_cover ? serverBookCover(id) : undefined, trackCount: mp3_count })
+  }
+  return [...result.values()]
 })
 
-const totalCount = computed(() => {
-  return (
-    downloads.downloadedBooks.value.length +
-    localBooks.value.length +
-    scannedBooks.value.length +
-    userBooks.value.length -
-    inCloud.value.size
-  )
+const items = computed(() => {
+  const source = activeFilter.value
+  if (source !== 'all') return allItems.value.filter((item) => item.sources.includes(source))
+  const copies = new Set(inCloud.value.values())
+  return allItems.value.filter((item) => !copies.has(item.id))
 })
+
+const totalCount = computed(() => allItems.value.length - inCloud.value.size)
 
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 
 // ── Tags ──
-const { version, getBookRecords } = useRecords()
-const tagsByBook = ref<Record<string, string[]>>({})
-watch(version, async () => (tagsByBook.value = await getBookRecords('tags').catch(() => ({}))), { immediate: true })
-const tagsOf = (id: string) => tagsByBook.value[id] ?? []
 const tags = computed(() => [...new Set(items.value.flatMap((item) => tagsOf(item.id)))].sort(byText))
 const chosenTag = ref('')
 const activeTag = computed(() => (tags.value.includes(chosenTag.value) ? chosenTag.value : ''))
@@ -216,29 +228,26 @@ const listItems = computed(() =>
     .sort(sorts[showSearch.value ? sort.value : 'recent']),
 )
 
-function stopDeleted(id: string) {
-  if (player.currentBook.value?.id === id) player.closePlayer()
-}
-
 function rank(item: { id: string; pos: unknown }): number {
   if (item.id === currentId.value) return 0
   return item.pos ? 1 : 2
 }
 
 // Filter chips only when the library mixes sources (device-only library needs none)
-const sourceCounts = computed<Record<string, number>>(() => ({
-  downloaded: downloads.downloadedBooks.value.length,
-  local: localBooks.value.length + scannedBooks.value.length,
-  uploaded: userBooks.value.length,
-}))
 const visibleFilters = computed(() => {
-  const present = filters.filter((f) => f.key !== 'all' && (sourceCounts.value[f.key] ?? 0) > 0)
+  const present = filters.filter(({ key }) => key !== 'all' && allItems.value.some((i) => i.sources.includes(key)))
   if (present.length < 2) return []
   return [filters[0]!, ...present].map((f) => ({ key: f.key, label: t(f.labelKey) }))
 })
 
+const reload = () => Promise.all([loadUserBooks(), loadCatalog(), loadSeen().catch(() => {}), loadMarks()])
+onReconnect(() => void reload())
+/** What the server has of this listener did not come: the books of the device are not all there is */
+const serverError = computed(() => (isLoggedIn.value && (userBooksError.value ?? catalogError.value)) || null)
+const serverErrorText = computed(() => (saidByBar() ? undefined : errorText(serverError.value)))
+
 onMounted(async () => {
-  await Promise.all([loadUserBooks(), loadTTSJobs()])
+  await Promise.all([reload(), loadTTSJobs()])
 
   // Fetch covers in background for scanned books without covers
   fetchMissingCovers()
@@ -256,37 +265,21 @@ onMounted(async () => {
 })
 
 async function handleDelete(item: UnifiedItem) {
-  // A book from the device's own folders leaves the library only: its files stay, a scan brings it back
-  if (item.id.startsWith('fs:')) {
-    if (!confirm(t('myLibrary.removeFsConfirm', { title: item.title }))) return
-    try {
-      removeFsBook(item.id)
-      stopDeleted(item.id)
-      toast.success(t('myLibrary.removedFs'))
-    } catch {
-      toast.error(t('myLibrary.deleteError'))
-    }
-    return
+  if (item.sources.includes('local') || item.sources.includes('uploaded')) return void (await deleteBook(item))
+  if (!item.sources.includes('downloaded')) {
+    await takeOutOfLibrary(item)
+    return void (await Promise.all([loadCatalog(), loadMarks()]))
   }
-  if (!confirm(t('myLibrary.deleteConfirm', { title: item.title }))) return
+  if (!confirm(t('book.removeDownloadConfirm', { title: item.title }))) return
   try {
-    if (item.source === 'local') {
-      await removeLocalBook(item.id)
-    } else if (item.source === 'catalog') {
-      await api.deleteOwnedBook(item.id)
-    } else if (item.source === 'uploaded' && item.slug) {
-      await deleteBook(item.slug)
-    } else if (item.source === 'downloaded') {
-      await downloads.deleteBook(item.id)
-    }
-    stopDeleted(item.id)
-    toast.success(t('myLibrary.deleted'))
+    await downloads.deleteBook(item.id)
+    if (player.currentBook.value?.id === item.id && player.playingOffline.value) player.closePlayer()
   } catch {
     toast.error(t('myLibrary.deleteError'))
   }
 }
 
-const filters: { key: 'all' | 'downloaded' | 'local' | 'uploaded'; labelKey: string }[] = [
+const filters: { key: 'all' | Source; labelKey: string }[] = [
   { key: 'all', labelKey: 'myLibrary.filterAll' },
   { key: 'downloaded', labelKey: 'myLibrary.filterDownloaded' },
   { key: 'local', labelKey: 'myLibrary.filterLocal' },
@@ -396,8 +389,13 @@ async function uploadToCloud(item: UnifiedItem) {
       @update:model-value="chosenTag = $event === activeTag ? '' : $event"
     />
 
+    <div v-if="serverError && items.length" class="card mb-5 flex items-center gap-3 py-1.5 pr-2 pl-4">
+      <p class="min-w-0 flex-1 text-[13px] text-(--t2)">{{ serverErrorText }}</p>
+      <button class="btn btn-ghost min-h-11 shrink-0" @click="reload">{{ t('common.retry') }}</button>
+    </div>
+
     <!-- Loading (server list only — device books render immediately) -->
-    <div v-if="ubLoading && items.length === 0" class="space-y-1">
+    <div v-if="loading && items.length === 0" class="space-y-1">
       <div v-for="i in 6" :key="i" class="flex items-center gap-3 px-2 py-2.5">
         <div class="skeleton h-14 w-14 flex-shrink-0 rounded-lg" />
         <div class="flex-1 space-y-2">
@@ -406,6 +404,14 @@ async function uploadToCloud(item: UnifiedItem) {
         </div>
       </div>
     </div>
+
+    <EmptyState
+      v-else-if="items.length === 0 && serverError"
+      :icon="IconWifiOff"
+      :title="serverErrorText"
+      :action-label="t('common.retry')"
+      @action="reload"
+    />
 
     <!-- Empty state -->
     <div v-else-if="items.length === 0" class="flex flex-col items-center justify-center py-16 text-center">
@@ -476,7 +482,8 @@ async function uploadToCloud(item: UnifiedItem) {
               {{ item.title }}
             </p>
             <p v-if="item.author" class="mt-0.5 truncate text-[12px] text-(--t2)">{{ item.author }}</p>
-            <p v-if="item.trackCount" class="mt-0.5 text-[11px] text-(--t3)">
+            <StatusBadge v-if="item.finished" class="mt-1" book-status="done" />
+            <p v-else-if="item.trackCount" class="mt-0.5 text-[11px] text-(--t3)">
               <template v-if="item.pos">
                 {{ t('player.trackN', { n: item.pos.trackIndex + 1, total: item.trackCount }) }}
               </template>

@@ -10,6 +10,8 @@ vi.mock('../api', () => ({
   api,
   apiUrl: (path: string) => path,
   audioUrl: (id: string, track: number) => `/audio/${id}/${track}`,
+  coverUrl: (id: string) => `/cover/${id}`,
+  userBookCoverUrl: (slug: string) => `/user-cover/${slug}`,
 }))
 
 /** Files on the phone, by path */
@@ -147,5 +149,33 @@ describe('useDownloads', () => {
     api.getUserBooks.mockRejectedValue(new TypeError('Failed to fetch'))
     expect(await shownTo('anna')).toEqual(['7', '8', 'ub:anna:x'])
     expect(await shownTo('')).toEqual(['7'])
+  })
+
+  it('keeps the cover with the book, also after a restart, and drops it with the book', async () => {
+    const path = 'leerio/books/7/cover.jpg'
+    let dl = await openApp()
+    await dl.downloadBook({ ...book, has_cover: true }, tracks)
+    expect(disk.get(path)).toBe('/cover/7')
+    dl = await openApp()
+    expect(dl.coverOf('7')).toBe(path)
+    await dl.deleteBook('7')
+    expect(dl.coverOf('7')).toBeUndefined()
+    expect(audioFiles()).toEqual([])
+  })
+
+  it('a cover that did not come is no failure and is fetched at the next start', async () => {
+    let online = false
+    downloadFile.mockImplementation(async ({ url, path }) => {
+      if (url.startsWith('/cover') && !online) throw new Error('Unable to resolve host')
+      disk.set(path, url)
+    })
+    let dl = await openApp()
+    expect(await dl.downloadBook({ ...book, has_cover: true }, tracks)).toBe(true)
+    expect(dl.coverOf('7')).toBeUndefined()
+
+    await (await import('./useLocalData')).useLocalData().setBooks([{ ...book, has_cover: true }])
+    online = true
+    dl = await openApp()
+    await vi.waitFor(() => expect(dl.coverOf('7')).toBe('leerio/books/7/cover.jpg'))
   })
 })

@@ -128,7 +128,7 @@ function addSelected() {
   toast.success(t('scan.added', books.length))
   track('scan_books_added', { count: books.length })
   localStorage.setItem(STORAGE.ONBOARDED, '1')
-  router.push('/my-library')
+  router.replace('/my-library')
 }
 
 function fmtSize(bytes: number): string {

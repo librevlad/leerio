@@ -8,7 +8,7 @@ import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
 import { saveErrorText, useLocalBooks } from '../composables/useLocalBooks'
 import { useChapterFiles } from '../composables/useChapterFiles'
-import { AUDIO_ACCEPT, AUDIO_FORMATS, guessBookMeta, isAudioFile } from '../utils/audioFiles'
+import { AUDIO_ACCEPT, AUDIO_FORMATS, guessBookMeta, isAudioFile, stripAudioExtension } from '../utils/audioFiles'
 import { STORAGE } from '../constants/storage'
 import FileList from '../components/upload/FileList.vue'
 import { IconFolder, IconMicrophone, IconUpload } from '../components/shared/icons'
@@ -28,7 +28,11 @@ const step = ref(1)
 const { files, add: addFiles, move: moveFile, remove: removeFile } = useChapterFiles(isAudioFile)
 const uploading = ref(false)
 
-const bookTitle = computed(() => (files.value[0] ? guessBookMeta(files.value[0]).title : ''))
+/** With no name in common the book is called by its first file: there is no title field here */
+const bookMeta = computed(() => {
+  const { title, author } = guessBookMeta(files.value)
+  return { title: title || stripAudioExtension(files.value[0]?.name ?? ''), author }
+})
 
 const goTo = (to: 1 | 2 | 3) => () => {
   step.value = to
@@ -69,11 +73,10 @@ function openFirstAction(path: '/upload' | '/narrate' | '/my-library') {
 }
 
 async function finish() {
-  const [first] = files.value
-  if (first) {
+  if (files.value.length) {
     uploading.value = true
     try {
-      await addLocalBook(files.value, guessBookMeta(first))
+      await addLocalBook(files.value, bookMeta.value)
       toast.success(t('upload.successLocal'))
     } catch (e) {
       toast.error(saveErrorText(e, t, 'upload.errAddFailed'))
@@ -85,7 +88,7 @@ async function finish() {
 
   track('onboarding_completed', { files: files.value.length })
   localStorage.setItem(STORAGE.ONBOARDED, '1')
-  router.push(first ? '/my-library' : '/library')
+  router.push(files.value.length ? '/my-library' : '/library')
 }
 </script>
 
@@ -211,7 +214,7 @@ async function finish() {
             📖
           </div>
           <h1 class="line-clamp-3 text-[22px] font-extrabold tracking-tight break-words text-(--t1)">
-            {{ bookTitle }}
+            {{ bookMeta.title }}
           </h1>
           <p class="mt-2 text-[13px] text-(--accent)">
             {{ t('welcome.filesReady', { n: files.length }) }}

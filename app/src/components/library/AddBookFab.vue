@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Capacitor } from '@capacitor/core'
+import { useBackLayer } from '../../composables/useBackLayers'
 import { usePlayer } from '../../composables/usePlayer'
 import { useAuth } from '../../composables/useAuth'
 import { useNarration } from '../../composables/useNarration'
@@ -31,6 +32,7 @@ function toggle() {
 function close() {
   isOpen.value = false
 }
+useBackLayer(() => isOpen.value, close)
 
 function scanDevice() {
   close()

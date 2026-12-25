@@ -1011,6 +1011,8 @@ def delete_owned_book(book_id: int, owner_user_id: str) -> bool:
     conn.execute("DELETE FROM user_tags WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM user_book_status WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM collection_books WHERE book_id = ?", (book_id,))
+    # A quote is the listener's own text: it stays under the book's name
+    conn.execute("UPDATE user_quotes SET book_id = NULL WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM tracks WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
     conn.commit()

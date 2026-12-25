@@ -8,14 +8,9 @@ export function usePullToRefresh(onRefresh: () => Promise<void>) {
   let pulling = false
   const threshold = 80
 
-  function getScrollTop(): number {
-    const main = document.querySelector('main')
-    return main ? main.scrollTop : document.documentElement.scrollTop
-  }
-
   function onTouchStart(e: TouchEvent) {
     const touch = e.touches[0]
-    if (touch && getScrollTop() <= 0 && !refreshing.value) {
+    if (touch && document.documentElement.scrollTop <= 0 && !refreshing.value) {
       startY = touch.clientY
       pulling = true
       pullProgress.value = 0

@@ -166,6 +166,13 @@ class TestDeleteOwnedBook:
         r = api_client.get(f"/api/books/{own_ids[0]}")
         assert r.status_code == 404
 
+    def test_quote_of_deleted_book_stays_without_link(self, api_client):
+        _, own_ids = _insert_books_with_owner(TEST_USER["user_id"])
+        api_client.post("/api/quotes", json={"text": "Q", "book": "Own", "author": "", "book_id": own_ids[0]})
+        api_client.delete(f"/api/books/{own_ids[0]}")
+        quote = next(q for q in api_client.get("/api/quotes").json() if q["text"] == "Q")
+        assert (quote["book"], quote["book_id"]) == ("Own", None)
+
     def test_delete_public_book_fails(self, api_client):
         """Cannot delete books you don't own."""
         pub_ids, _ = _insert_books_with_owner(TEST_USER["user_id"])

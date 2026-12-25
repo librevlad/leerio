@@ -5,10 +5,11 @@
  * are open there. "Back" steps down one entry and the overlay above it closes. An overlay closed by a
  * button takes its entry away. A navigation first takes the entries away, so none is left between pages.
  */
-import { onScopeDispose, watch } from 'vue'
+import { nextTick, onScopeDispose, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType, START_LOCATION, type Router } from 'vue-router'
 
 interface Layer {
+  isOpen: () => boolean
   close: () => void
 }
 
@@ -49,10 +50,19 @@ function onPopState(e: PopStateEvent) {
 
   const closed = own ? [] : open.splice(samePage ? entries : 0)
   closed.reverse().forEach((layer) => layer.close())
+  if (closed.length) void nextTick(() => keepUnclosed(closed.reverse()))
   if (samePage && !own && !closed.length && entries < before) {
     history.go(-entries - 1) // an entry from before a reload: its overlay is long gone, "Back" means the page
     return
   }
+  settle()
+}
+
+/** The listener may have answered "no" to a question about unsaved text */
+function keepUnclosed(layers: Layer[]) {
+  const kept = layers.filter((layer) => layer.isOpen() && !open.includes(layer))
+  if (!kept.length) return
+  open.push(...kept)
   settle()
 }
 
@@ -71,9 +81,10 @@ function drop(layer: Layer) {
   settle()
 }
 
-/** Call in setup: while `isOpen` holds, "Back" and Esc call `close` */
+/** Call in setup: while `isOpen` holds, "Back" and Esc call `close`. A `close` that leaves it open is asked again next time. */
 export function useBackLayer(isOpen: () => boolean, close: () => void) {
-  const layer = { close }
+  let disposed = false
+  const layer = { isOpen: () => !disposed && isOpen(), close }
   watch(
     isOpen,
     (now) => {
@@ -83,7 +94,10 @@ export function useBackLayer(isOpen: () => boolean, close: () => void) {
     },
     { immediate: true },
   )
-  onScopeDispose(() => drop(layer))
+  onScopeDispose(() => {
+    disposed = true
+    drop(layer)
+  })
 }
 
 export function installBackLayers(router: Router) {

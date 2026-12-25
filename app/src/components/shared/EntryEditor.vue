@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useBackLayer } from '../../composables/useBackLayers'
+import { useTapOutside } from '../../composables/useTapOutside'
 
 /** Text of an entry being changed. `line`: a name, saved by Enter as well */
 const props = withDefaults(defineProps<{ text: string; label: string; line?: boolean; removable?: boolean }>(), {
@@ -18,10 +20,17 @@ function save() {
   if (text === props.text) emit('cancel')
   else emit('save', text)
 }
+
+const form = ref<HTMLElement>()
+function leave() {
+  if (draft.value.trim() === props.text || confirm(t('common.discardConfirm'))) emit('cancel')
+}
+useBackLayer(() => true, leave)
+useTapOutside(form, leave)
 </script>
 
 <template>
-  <form @submit.prevent="save" @keydown.esc.stop="emit('cancel')">
+  <form ref="form" @submit.prevent="save" @keydown.esc.stop="leave">
     <input
       v-if="line"
       v-model="draft"

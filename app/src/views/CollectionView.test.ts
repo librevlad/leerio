@@ -81,6 +81,16 @@ describe('collections', () => {
     expect(w.get('h1').text()).toBe('Далека дорога')
   })
 
+  it('books are put in another order', async () => {
+    const col = await records.addCollection('Дорога', ['7', 'lb:1'])
+    route.params.id = String(col.id)
+    await open(CollectionView)
+    await press(button('Порядок книг'))
+    await press(button('Поднять «Вий»'))
+    expect(await records.getCollections()).toMatchObject([{ books: ['lb:1', '7'] }])
+    expect(w.findAll('[data-testid="collection-book"]').map((b) => b.find('p').text())).toEqual(['Вий', 'Кобзар'])
+  })
+
   it('a deleted one leads back to the list and can be brought back', async () => {
     const col = await records.addCollection('Дорога', ['7'])
     route.params.id = String(col.id)

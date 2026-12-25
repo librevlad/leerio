@@ -5,9 +5,17 @@ import { useAuth } from './composables/useAuth'
 import { installBackLayers } from './composables/useBackLayers'
 import { STORAGE } from './constants/storage'
 import i18n from './i18n'
+import { nextPage, untilReachable } from './utils/pageScroll'
 
 const router = createRouter({
   history: createWebHistory(),
+  async scrollBehavior(to, from, saved) {
+    if (to.path === from.path) return saved ?? false
+    await nextPage()
+    if (router.currentRoute.value !== to) return false
+    if (!saved) return { left: 0, top: 0 }
+    return (await untilReachable(saved.top)) && router.currentRoute.value === to && saved
+  },
   routes: [
     {
       path: '/welcome',

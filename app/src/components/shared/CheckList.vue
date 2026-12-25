@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { matchesQuery } from '../../utils/search'
 import { IconCheck, IconEdit, IconPlus } from './icons'
@@ -22,8 +22,10 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 
-const LIMIT = 100
+const PAGE = 100
+const shown = ref(PAGE)
 const text = ref('')
+watch(text, () => (shown.value = PAGE))
 const editing = ref('')
 
 const found = computed(() => props.items.filter((item) => matchesQuery(text.value, item.label, item.note)))
@@ -62,7 +64,7 @@ function submit() {
       </button>
     </form>
     <ul class="m-0 max-h-[50dvh] list-none overflow-y-auto p-0">
-      <li v-for="item in found.slice(0, LIMIT)" :key="item.key">
+      <li v-for="item in found.slice(0, shown)" :key="item.key">
         <EntryEditor
           v-if="editing === item.key"
           class="px-3 py-2"
@@ -102,6 +104,11 @@ function submit() {
             <IconEdit :size="16" />
           </button>
         </div>
+      </li>
+      <li v-if="found.length > shown">
+        <button type="button" class="btn btn-ghost min-h-11 w-full justify-center" @click="shown += PAGE">
+          {{ t('memory.more') }}
+        </button>
       </li>
     </ul>
   </div>

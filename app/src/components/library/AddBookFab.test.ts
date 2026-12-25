@@ -48,3 +48,12 @@ it('the web: names only, and the server entry leads to its own tab', async () =>
   await choose('Загрузить на сервер')
   expect(push).toHaveBeenCalledWith('/upload?tab=upload')
 })
+
+it('Back closes the menu, not the page', async () => {
+  const w = mount(AddBookFab, { global: { plugins: [i18n], stubs: { teleport: true } } })
+  await w.get('button[aria-label="Добавить книгу"]').trigger('click')
+  const before = location.href
+  history.back()
+  await vi.waitFor(() => expect(w.find('[role="menu"]').exists()).toBe(false))
+  expect(location.href).toBe(before)
+})

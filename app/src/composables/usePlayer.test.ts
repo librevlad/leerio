@@ -36,6 +36,7 @@ vi.mock('./useDownloads', () => ({
     isTrackDownloaded: () => false,
     getLocalAudioUrl: vi.fn(),
     meta: { value: { books: {} } },
+    coverOf: () => undefined,
   }),
 }))
 
@@ -1414,6 +1415,28 @@ describe('position across switches', () => {
     expect(mockAudio.src).toBe('http://test/playing.mp3')
     expect(mockAudio.pause).not.toHaveBeenCalled()
     expect(saved('a')).toMatchObject({ track_index: 0, position: 40 })
+  })
+
+  it('a chapter removed, one renamed and one added while a book plays: the same file goes on', () => {
+    const p = usePlayer()
+    p.currentBook.value = book('a', 'A')
+    p.tracks.value = threeTracks
+    p.currentTrackIndex.value = 2
+    p.currentTime.value = 40
+    p.isLoading.value = false
+    const next = [
+      threeTracks[1]!,
+      { ...threeTracks[2]!, filename: 'Епілог.mp3' },
+      { ...threeTracks[0]!, filename: 'new.mp3' },
+    ]
+    p.reorderTracks('a', [1, 2, -1], next)
+    expect(p.currentTrackIndex.value).toBe(1)
+    expect(p.tracks.value.map((t) => [t.index, t.filename])).toEqual([
+      [0, threeTracks[1]!.filename],
+      [1, 'Епілог.mp3'],
+      [2, 'new.mp3'],
+    ])
+    expect(saved('a')).toMatchObject({ track_index: 1, position: 40 })
   })
 
   it('labels follow the book in the player; other books show where they were left', () => {

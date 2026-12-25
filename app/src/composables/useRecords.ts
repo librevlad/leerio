@@ -27,6 +27,9 @@ import { useNetwork } from './useNetwork'
 /** Grows with every change, made here or brought by a sync: what is on the screen is to be read again */
 const version = ref(0)
 
+/** The statuses here are the server's too: what a list of books brought before may be older */
+const statusesSynced = ref(false)
+
 const local = useLocalData()
 
 // ── A status, a note, tags, a rating ───────────────────────────────────────
@@ -240,7 +243,7 @@ async function syncList<T extends SyncedEntry<C>, Row extends { id: number }, C>
 // ── Sync ─────────────────────────────────────────────────────────
 
 const syncs = {
-  statuses: () => syncBookRecords('statuses'),
+  statuses: () => syncBookRecords('statuses').then(() => void (statusesSynced.value = true)),
   notes: () => syncBookRecords('notes'),
   tags: () => syncBookRecords('tags'),
   ratings: () => syncBookRecords('ratings'),
@@ -348,9 +351,25 @@ async function removeCollection(col: Collection) {
   changed('collections')
 }
 
+/**
+ * The book is deleted: its place, bookmarks, note, tags, rating and status go, collections are left without it.
+ * A quote is the listener's own text: it stays under the book's name, only the link is gone.
+ */
+async function forgetBook(bookId: string) {
+  await local.forgetBook(bookId)
+  for (const quote of await local.storedQuotes()) {
+    if (quote.bookId === bookId) await local.saveQuote({ ...quote, bookId: undefined })
+  }
+  for (const { id, books } of await local.getCollections()) {
+    if (books.includes(bookId)) await editCollection(id, { books: books.filter((other) => other !== bookId) })
+  }
+  version.value++
+}
+
 export function useRecords() {
   return {
     version,
+    statusesSynced,
     getBookRecord: local.getRecord,
     getBookRecords: local.getRecords,
     saveBookRecord,
@@ -363,5 +382,6 @@ export function useRecords() {
     addCollection,
     editCollection,
     removeCollection,
+    forgetBook,
   }
 }

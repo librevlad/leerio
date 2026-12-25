@@ -1,8 +1,16 @@
 import { coverUrl, userBookCoverUrl } from '../api'
+import { useDownloads } from '../composables/useDownloads'
 import { useFileScanner } from '../composables/useFileScanner'
 import { useLocalBooks } from '../composables/useLocalBooks'
 import { STORAGE } from '../constants/storage'
 import type { Book } from '../types'
+
+/** A downloaded book shows the cover that came with it: it needs no connection */
+export function serverBookCover(id: string): string {
+  const kept = useDownloads().coverOf(id)
+  if (kept) return kept
+  return id.startsWith('ub:') ? userBookCoverUrl(id.split(':')[2] ?? '') : coverUrl(id)
+}
 
 /** Address of a book's cover wherever the book lives; empty when it has none */
 export function bookCover(book: Book): string {
@@ -14,8 +22,7 @@ export function bookCover(book: Book): string {
     // Found online: shown only while the owner allows online covers
     return localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true' ? (meta?.coverUrl ?? '') : ''
   }
-  if (!book.has_cover) return ''
-  return id.startsWith('ub:') ? userBookCoverUrl(id.split(':')[2] ?? '') : coverUrl(id)
+  return book.has_cover ? serverBookCover(id) : ''
 }
 
 const ARTWORK_SIZE = 512
