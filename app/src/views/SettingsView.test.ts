@@ -10,8 +10,9 @@ import SettingsView from './SettingsView.vue'
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 const user = ref<User | null>(null)
 const deletionRequest = vi.fn()
+const setName = vi.fn()
 vi.mock('../composables/useAuth', () => ({
-  useAuth: () => ({ user, isAdmin: ref(false), logout: vi.fn(), deletionRequest }),
+  useAuth: () => ({ user, isAdmin: ref(false), setName, logout: vi.fn(), deletionRequest }),
 }))
 const deleteBook = vi.hoisted(() => vi.fn())
 const native = ref(false)
@@ -26,7 +27,7 @@ vi.mock('../composables/usePlayer', () => ({ PLAYBACK_SPEEDS: [1, 1.5], usePlaye
 vi.mock('../composables/useUserBooks', () => ({
   useUserBooks: () => ({ userBooks: ref([]), loadUserBooks: vi.fn(async () => {}) }),
 }))
-const toast = vi.hoisted(() => ({ error: vi.fn() }))
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock('../composables/useToast', () => ({ useToast: () => toast }))
 const api = vi.hoisted(() => ({
   getSessionStats: vi.fn(),
@@ -34,6 +35,8 @@ const api = vi.hoisted(() => ({
   getStreak: vi.fn(),
   getDashboard: vi.fn(),
   updateUserSettings: vi.fn(),
+  updateProfile: vi.fn(),
+  changePassword: vi.fn(),
 }))
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
@@ -143,5 +146,48 @@ describe('Settings', () => {
     for (const heading of w.findAll('.settings-group-label').map((p) => p.text())) {
       expect(w.findAll('.settings-row-label').map((row) => row.text())).not.toContain(heading)
     }
+  })
+})
+
+describe('the account in Settings', () => {
+  beforeEach(() => {
+    user.value = { ...anna, has_password: true }
+  })
+
+  it('the name is changed', async () => {
+    api.updateProfile.mockResolvedValue({ name: 'Ганна' })
+    const w = await open()
+    await button(w, 'Изменить')!.trigger('click')
+    await w.get('form input').setValue(' Ганна ')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.updateProfile).toHaveBeenCalledWith('Ганна')
+    expect(setName).toHaveBeenCalledWith('Ганна')
+    expect(w.find('form').exists()).toBe(false)
+  })
+
+  it('the password is changed only with the present one', async () => {
+    const w = await open()
+    await button(w, 'Сменить пароль')!.trigger('click')
+    const fill = async (now: string, next: string) => {
+      await w.get('input[name="current"]').setValue(now)
+      await w.get('input[name="password"]').setValue(next)
+      await w.get('form').trigger('submit')
+      await flushPromises()
+    }
+    await fill('password-1', 'short')
+    expect(w.get('[role="alert"]').text()).toBe('Минимум 8 символов')
+    api.changePassword.mockRejectedValueOnce(new ApiError(400, 'Wrong password'))
+    await fill('wrong-one', 'password-2')
+    expect(w.get('[role="alert"]').text()).toBe('Неверный пароль')
+    api.changePassword.mockResolvedValueOnce({ ok: true })
+    await fill('password-1', 'password-2')
+    expect(api.changePassword).toHaveBeenLastCalledWith('password-1', 'password-2')
+    expect(w.find('input[name="password"]').exists()).toBe(false)
+  })
+
+  it('an account that signs in with Google has no password to change', async () => {
+    user.value = { ...anna, has_password: false }
+    expect(button(await open(), 'Сменить пароль')).toBeUndefined()
   })
 })

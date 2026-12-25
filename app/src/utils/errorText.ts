@@ -20,6 +20,7 @@ const ACTIONS = {
   signIn: { ...SIGN_IN, 401: 'login.invalidCredentials' },
   google: { ...SIGN_IN, 401: 'errors.google', 403: 'login.registrationClosed' },
   register: { ...SIGN_IN, 400: 'errors.registerFields', 409: 'login.emailExists' },
+  password: { 400: 'errors.wrongPassword' },
   code: { ...SIGN_IN, 400: 'errors.wrongCode' },
   youtube: { 400: 'errors.video', 404: 'errors.video', 413: 'errors.videoTooLong' },
 } satisfies Record<string, Causes>

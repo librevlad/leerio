@@ -8,8 +8,15 @@ import { trackDisplayName } from '../../utils/format'
 import ChapterList from '../upload/ChapterList.vue'
 import CoverPicker from '../upload/CoverPicker.vue'
 
-const props = defineProps<{ open: boolean; bookId: string; title: string; author: string; busy: boolean }>()
-const emit = defineEmits<{ close: []; save: [title: string, author: string, changes: LocalBookChanges] }>()
+const props = defineProps<{
+  open: boolean
+  bookId: string
+  title: string
+  author: string
+  busy: boolean
+  removable?: boolean
+}>()
+const emit = defineEmits<{ close: []; remove: []; save: [title: string, author: string, changes: LocalBookChanges] }>()
 const { t } = useI18n()
 const { getLocalBook } = useLocalBooks()
 const { getFsBook } = useFileScanner()
@@ -107,6 +114,14 @@ function save() {
               {{ t('common.save') }}
             </button>
           </div>
+          <button
+            v-if="removable"
+            type="button"
+            class="min-h-11 w-full cursor-pointer border-0 bg-transparent text-[13px] text-red-400"
+            @click="emit('remove')"
+          >
+            {{ t('book.deleteBook') }}
+          </button>
         </form>
       </div>
     </transition>

@@ -10,6 +10,7 @@ import { useDownloads } from '@/composables/useDownloads'
 import { useFileScanner } from '@/composables/useFileScanner'
 import { useToast } from '@/composables/useToast'
 import { usePlayer, resumePosition } from '@/composables/usePlayer'
+import { useRecords } from '@/composables/useRecords'
 import { api, userBookCoverUrl, coverUrl } from '@/api'
 import { STORAGE } from '@/constants/storage'
 import { errorText } from '@/utils/errorText'
@@ -17,6 +18,7 @@ import { titleInitial } from '@/utils/format'
 import { matchesQuery } from '@/utils/search'
 import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload } from '@/components/shared/icons'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
+import FilterChips from '@/components/shared/FilterChips.vue'
 import SearchInput from '@/components/shared/SearchInput.vue'
 import AddBookFab from '@/components/library/AddBookFab.vue'
 import type { TTSJob, UserBook } from '@/types'
@@ -24,13 +26,13 @@ import type { TTSJob, UserBook } from '@/types'
 const { t } = useI18n()
 const toast = useToast()
 const { userBooks, ttsJobs, loading: ubLoading, loadUserBooks, loadTTSJobs, deleteBook, pollJob } = useUserBooks()
-const { localBooks, removeLocalBook, getLocalBook, getLocalAudioUrl } = useLocalBooks()
+const { localBooks, removeLocalBook, linkToCloud, getLocalBook, getLocalAudioUrl } = useLocalBooks()
 const downloads = useDownloads()
 const { fsBooks, fetchMissingCovers, removeFsBook } = useFileScanner()
 const scannedBooks = computed(() => Object.values(fsBooks.value))
 
 // Catalog and upload need the server: the APK without it offers what works on the device (as the "+" menu does)
-const { serverReachable } = useAuth()
+const { serverReachable, isLoggedIn } = useAuth()
 const serverActions = computed(() => !Capacitor.isNativePlatform() || serverReachable.value)
 const cloud = useCloud()
 
@@ -52,6 +54,14 @@ interface UnifiedItem {
   reader?: string
   addedAt?: string
 }
+
+/** Books of the device whose copy is on the server: one row for both */
+const inCloud = computed(() => {
+  const uploaded = new Set(userBooks.value.map((book) => book.id))
+  return new Map(
+    localBooks.value.flatMap(({ id, cloudId }) => (cloudId && uploaded.has(cloudId) ? [[id, cloudId]] : [])),
+  )
+})
 
 const items = computed<UnifiedItem[]>(() => {
   const result: UnifiedItem[] = []
@@ -105,7 +115,9 @@ const items = computed<UnifiedItem[]>(() => {
 
   // Uploaded / TTS books + owned catalog books
   if (activeFilter.value === 'all' || activeFilter.value === 'uploaded') {
+    const copies = new Set(activeFilter.value === 'all' ? inCloud.value.values() : [])
     for (const ub of userBooks.value) {
+      if (copies.has(ub.id)) continue
       const isCatalog = (ub.source as string) === 'catalog'
       result.push({
         id: ub.id,
@@ -138,9 +150,21 @@ const totalCount = computed(() => {
     downloads.downloadedBooks.value.length +
     localBooks.value.length +
     scannedBooks.value.length +
-    userBooks.value.length
+    userBooks.value.length -
+    inCloud.value.size
   )
 })
+
+const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+
+// ── Tags ──
+const { version, getBookRecords } = useRecords()
+const tagsByBook = ref<Record<string, string[]>>({})
+watch(version, async () => (tagsByBook.value = await getBookRecords('tags').catch(() => ({}))), { immediate: true })
+const tagsOf = (id: string) => tagsByBook.value[id] ?? []
+const tags = computed(() => [...new Set(items.value.flatMap((item) => tagsOf(item.id)))].sort(byText))
+const chosenTag = ref('')
+const activeTag = computed(() => (tags.value.includes(chosenTag.value) ? chosenTag.value : ''))
 
 // ── Search and order ──
 /** Fewer books than this are all in sight */
@@ -148,7 +172,6 @@ const SEARCH_FROM = 6
 const search = ref('')
 const showSearch = computed(() => totalCount.value >= SEARCH_FROM || !!search.value)
 
-const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 type ListItem = UnifiedItem & { pos: ReturnType<typeof resumePosition> }
 const sorts = {
   // Last played first, then started books, then the rest
@@ -187,7 +210,8 @@ const currentId = computed(() => player.currentBook.value?.id ?? lastPlayedId)
 
 const listItems = computed(() =>
   items.value
-    .filter((item) => matchesQuery(search.value, item.title, item.author, item.reader))
+    .filter((item) => !activeTag.value || tagsOf(item.id).includes(activeTag.value))
+    .filter((item) => matchesQuery(search.value, item.title, item.author, item.reader, ...tagsOf(item.id)))
     .map((item) => ({ ...item, pos: resumePosition(item.id) }))
     .sort(sorts[showSearch.value ? sort.value : 'recent']),
 )
@@ -209,7 +233,8 @@ const sourceCounts = computed<Record<string, number>>(() => ({
 }))
 const visibleFilters = computed(() => {
   const present = filters.filter((f) => f.key !== 'all' && (sourceCounts.value[f.key] ?? 0) > 0)
-  return present.length > 1 ? [filters[0]!, ...present] : []
+  if (present.length < 2) return []
+  return [filters[0]!, ...present].map((f) => ({ key: f.key, label: t(f.labelKey) }))
 })
 
 onMounted(async () => {
@@ -309,7 +334,7 @@ async function uploadToCloud(item: UnifiedItem) {
     }
 
     // The copy on the device stays: it is what plays offline, with its place and bookmarks
-    await api.uploadBook(formData)
+    linkToCloud(item.id, (await api.uploadBook(formData)).id)
 
     toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
@@ -325,11 +350,17 @@ async function uploadToCloud(item: UnifiedItem) {
   <div>
     <!-- Header (adding books lives in the "+" button) -->
     <div class="mb-5">
-      <div class="flex items-center justify-between gap-3">
-        <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
-        <router-link to="/memory" class="btn btn-ghost shrink-0 text-[12px]">{{ t('memory.title') }}</router-link>
-      </div>
+      <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
       <p v-if="totalCount" class="mt-1 text-[13px] text-(--t3)">{{ totalCount }} {{ t('plural.book', totalCount) }}</p>
+      <nav class="scrollbar-hide mt-3 flex gap-2 overflow-x-auto">
+        <router-link to="/collections" class="btn btn-ghost min-h-11 shrink-0">{{
+          t('collections.title')
+        }}</router-link>
+        <router-link to="/memory" class="btn btn-ghost min-h-11 shrink-0">{{ t('memory.title') }}</router-link>
+        <router-link v-if="isLoggedIn" to="/history" class="btn btn-ghost min-h-11 shrink-0">
+          {{ t('history.title') }}
+        </router-link>
+      </nav>
     </div>
 
     <!-- Active TTS Jobs -->
@@ -355,21 +386,15 @@ async function uploadToCloud(item: UnifiedItem) {
     </div>
 
     <!-- Filter tabs (only when sources are mixed) -->
-    <div v-if="visibleFilters.length" class="scrollbar-hide mb-5 flex gap-2 overflow-x-auto">
-      <button
-        v-for="f in visibleFilters"
-        :key="f.key"
-        class="min-h-11 flex-shrink-0 cursor-pointer rounded-full border px-4 text-[12px] font-medium transition-colors"
-        :class="
-          activeFilter === f.key
-            ? 'border-white/10 bg-white/[0.08] text-(--t1)'
-            : 'border-transparent text-(--t3) hover:bg-white/5 hover:text-(--t2)'
-        "
-        @click="activeFilter = f.key"
-      >
-        {{ t(f.labelKey) }}
-      </button>
-    </div>
+    <FilterChips v-if="visibleFilters.length" v-model="activeFilter" class="mb-5" :options="visibleFilters" />
+
+    <FilterChips
+      v-if="tags.length"
+      class="mb-5"
+      :options="tags.map((tag) => ({ key: tag, label: tag }))"
+      :model-value="activeTag"
+      @update:model-value="chosenTag = $event === activeTag ? '' : $event"
+    />
 
     <!-- Loading (server list only — device books render immediately) -->
     <div v-if="ubLoading && items.length === 0" class="space-y-1">
@@ -466,7 +491,7 @@ async function uploadToCloud(item: UnifiedItem) {
             {{ t('upload.uploadingIndeterminate') }}
           </div>
           <button
-            v-else-if="serverActions && item.id.startsWith('lb:')"
+            v-else-if="serverActions && item.id.startsWith('lb:') && !inCloud.has(item.id)"
             class="flex h-11 w-11 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-white/10 hover:text-(--accent)"
             :title="t('myLibrary.cloudHint')"
             :aria-label="t('myLibrary.cloudHint')"

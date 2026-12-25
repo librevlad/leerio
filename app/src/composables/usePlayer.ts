@@ -3,6 +3,8 @@ import { api, audioUrl, coverUrl, userBookCoverUrl } from '../api'
 import { useDownloads } from './useDownloads'
 import { useAuth } from './useAuth'
 import { validatedEdition } from '../utils/audioEdition'
+import { timeOf } from '../utils/serverTime'
+import { ownDataInPlace } from '../utils/sessionAccount'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving } from './useAccountData'
 import { isServerBook, useLocalData } from './useLocalData'
@@ -171,11 +173,7 @@ function adoptNativeState(state: NativePlaybackState) {
     tracks.value = book.tracks.map((track) => ({ ...track }))
     isPlayerVisible.value = true
     playingOffline.value = true
-    try {
-      localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id: book.id, title: book.title, author: book.author }))
-    } catch {
-      /* Full storage must not interrupt playback. */
-    }
+    rememberLastPlayed(book)
   }
   nativePlaylistCount = state.trackCount
   nativeRequested = state.requestedPlay
@@ -504,8 +502,17 @@ function settlePosition() {
   savePosition()
 }
 
+function rememberLastPlayed({ id, title, author }: Pick<Book, 'id' | 'title' | 'author'>) {
+  if (!ownDataInPlace()) return
+  try {
+    localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id, title, author }))
+  } catch {
+    /* Full storage must not interrupt playback. */
+  }
+}
+
 function savePosition() {
-  if (!currentBook.value || !currentTrack.value) return
+  if (!currentBook.value || !currentTrack.value || !ownDataInPlace()) return
   const pending = pendingPosition?.bookId === currentBook.value.id ? pendingPosition : null
   // Don't save position 0 during loading — seek hasn't happened yet
   if (!pending && isLoading.value && currentTime.value === 0) return
@@ -515,12 +522,7 @@ function savePosition() {
   const trackIdx = pending ? pending.trackIndex : currentTrackIndex.value
   const pos = pending ? pending.position : currentTime.value
   if (!Number.isInteger(trackIdx) || trackIdx < 0 || !Number.isFinite(pos) || pos < 0) return
-  let previous: PlaybackPosition | null = null
-  try {
-    previous = JSON.parse(localStorage.getItem(`${STORAGE.POSITION_PREFIX}${bookId}`) || 'null')
-  } catch {
-    /* Use the current valid position. */
-  }
+  const previous = storedPosition(bookId)
   const unchanged = previous?.track_index === trackIdx && previous.position === pos
   const snapshot = {
     track_index: trackIdx,
@@ -786,41 +788,52 @@ const placeOf = (pos: PlaybackPosition): ResumePlace => ({
   finished: pos.finished,
 })
 
-/** Saved listening position (localStorage — instant, offline). null if the book was never started. */
-export function savedPosition(bookId: string): ResumePlace | null {
+/** localStorage: instant and offline. A damaged row counts as none. */
+function storedPosition(bookId: string): PlaybackPosition | undefined {
   try {
-    const saved = localStorage.getItem(`${STORAGE.POSITION_PREFIX}${bookId}`)
-    if (!saved) return null
-    return placeOf(JSON.parse(saved))
+    return JSON.parse(localStorage.getItem(`${STORAGE.POSITION_PREFIX}${bookId}`) || 'null') ?? undefined
   } catch {
-    return null // corrupted
+    return undefined
   }
+}
+
+/** Saved listening position. null if the book was never started. */
+export function savedPosition(bookId: string): ResumePlace | null {
+  const saved = storedPosition(bookId)
+  return saved ? placeOf(saved) : null
+}
+
+/** Grows when a place comes from the server */
+const placesTaken = ref(0)
+
+/** Listened to further on another device: the place kept here follows, so that the labels tell the truth */
+export async function takeRemotePosition(bookId: string): Promise<void> {
+  const remote = await api.getPlaybackPosition(bookId)
+  if (currentBook.value?.id === bookId || !ownDataInPlace()) return
+  if (newestPosition(storedPosition(bookId), remote) !== remote) return
+  localStorage.setItem(`${STORAGE.POSITION_PREFIX}${bookId}`, JSON.stringify(remote))
+  placesTaken.value++
 }
 
 /**
  * Where listening resumes, for labels on screen: live for the book in the player (reactive —
- * a computed over it follows track changes), saved for every other book. localStorage alone is
- * not reactive: a label built on it freezes at the moment the page opened.
+ * a computed over it follows track changes), saved for every other book and read again once a
+ * newer place has come from the server.
  */
 export function resumePosition(bookId: string): ResumePlace | null {
   if (currentBook.value?.id === bookId) {
     return { trackIndex: currentTrackIndex.value, seekPos: currentTime.value, finished: bookFinished.value }
   }
+  void placesTaken.value // localStorage does not say when it changes
   return savedPosition(bookId)
 }
 
 function newestPosition(a?: PlaybackPosition, b?: PlaybackPosition): PlaybackPosition | undefined {
   const valid = (p?: PlaybackPosition) =>
     p && Number.isInteger(p.track_index) && p.track_index >= 0 && Number.isFinite(p.position) && p.position >= 0
-  const time = (p: PlaybackPosition) => {
-    const raw = p.updated || ''
-    // SQLite legacy timestamps are UTC, even without a timezone suffix.
-    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw
-    return Date.parse(iso) || 0
-  }
   if (!valid(a)) return valid(b) ? b : undefined
   if (!valid(b)) return a
-  return time(b!) > time(a!) ? b : a
+  return timeOf(b!.updated) > timeOf(a!.updated) ? b : a
 }
 
 function restorePosition(bookId: string, startTrackIndex?: number, startSeconds = 0): ResumePlace {
@@ -927,11 +940,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   const resume = restorePosition(book.id, startTrackIndex, startSeconds)
   pendingPosition = { bookId: book.id, trackIndex: resume.trackIndex, position: resume.seekPos }
   isPlayerVisible.value = true
-  try {
-    localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id: book.id, title: book.title, author: book.author }))
-  } catch {
-    /* full */
-  }
+  rememberLastPlayed(book)
   isFullscreen.value = true
 
   try {
@@ -967,13 +976,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
               api.getPlaybackPosition(verified, controller.signal).catch(() => undefined),
               localData.getPosition(book.id).catch(() => undefined),
             ])
-            let immediate: PlaybackPosition | undefined
-            try {
-              immediate = JSON.parse(localStorage.getItem(`${STORAGE.POSITION_PREFIX}${book.id}`) || 'null')
-            } catch {
-              /* Ignore damaged cache. */
-            }
-            const selected = newestPosition(newestPosition(immediate, cached), remote)
+            const selected = newestPosition(newestPosition(storedPosition(book.id), cached), remote)
             if (selected && selected.track_index < tracks.value.length) place = placeOf(selected)
           } finally {
             clearTimeout(timeout)
@@ -990,13 +993,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         if (startTrackIndex === undefined) {
           const saved = await nativePlayback.saved({ bookId: book.id }).catch(() => undefined)
           if (loadOpId !== opId) return
-          let updated = 0
-          try {
-            const raw = JSON.parse(localStorage.getItem(STORAGE.POSITION_PREFIX + book.id) || 'null')
-            updated = Date.parse(raw?.updated) || 0
-          } catch {
-            /* Use native evidence only if newer. */
-          }
+          const updated = timeOf(storedPosition(book.id)?.updated)
           if (
             saved?.track !== undefined &&
             saved.ms !== undefined &&
@@ -1134,14 +1131,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         api.getPlaybackPosition(book.id).catch(() => undefined),
       ])
       if (loadOpId !== opId) return
-      let immediate: PlaybackPosition | undefined
-      try {
-        const raw = localStorage.getItem(`${STORAGE.POSITION_PREFIX}${book.id}`)
-        if (raw) immediate = JSON.parse(raw)
-      } catch {
-        /* Invalid cache must not prevent playback. */
-      }
-      pos = newestPosition(newestPosition(immediate, local), remote) ?? pos
+      pos = newestPosition(newestPosition(storedPosition(book.id), local), remote) ?? pos
     }
     const start = openAt(book.id, placeOf(pos), autoplay)
     const a = ensureAudio()
@@ -1517,11 +1507,7 @@ function renameBook(id: string, title: string, author: string) {
   if (book?.id !== id) return
   currentBook.value = { ...book, title, author }
   updateMediaSession()
-  try {
-    localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id, title, author }))
-  } catch {
-    /* Full storage must not interrupt playback. */
-  }
+  rememberLastPlayed({ id, title, author })
 }
 
 /** The chapters of a device book were put in another order (`order[new] = old`): what plays goes on under its new number */

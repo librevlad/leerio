@@ -351,6 +351,7 @@ def init_db():
         conn.commit()
         _migrate_password_column(conn)
         _migrate_active_column(conn)
+        _migrate_columns(conn)
         _migrate_categories(conn)
         _migrate_history_titles(conn)
         _ensure_seed_user(conn)
@@ -407,6 +408,17 @@ def _migrate_password_column(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
         conn.commit()
         logger.info("Added password_hash column to users table")
+
+
+def _migrate_columns(conn: sqlite3.Connection):
+    """Columns that databases made by earlier versions lack."""
+    for table, column, kind in (
+        ("user_quotes", "book_id", "INTEGER"),
+        ("user_history", "hidden", "INTEGER DEFAULT 0"),
+    ):
+        if column not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    conn.commit()
 
 
 def _migrate_active_column(conn: sqlite3.Connection):
@@ -630,13 +642,24 @@ def update_user_password(email: str, password: str):
     conn.commit()
 
 
+def rename_user(user_id: str, name: str):
+    conn = _get_conn()
+    conn.execute("UPDATE users SET name = ? WHERE user_id = ?", (name, user_id))
+    conn.commit()
+
+
+def check_password(user_id: str, password: str) -> bool:
+    user = get_user_by_id(user_id)
+    return bool(user and user.get("password_hash") and _verify_password(password, user["password_hash"]))
+
+
 def create_or_update_user(email: str, name: str, picture: str) -> dict:
-    """Find existing user or create new one. Updates name/picture on login."""
+    """Find existing user or create new one. The picture follows Google; the name may have been changed here."""
     conn = _get_conn()
     row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
     if row:
         conn.execute(
-            "UPDATE users SET name = ?, picture = ?, last_login = datetime('now') WHERE email = ?",
+            "UPDATE users SET name = COALESCE(NULLIF(name, ''), ?), picture = ?, last_login = datetime('now') WHERE email = ?",
             (name, picture, email),
         )
         conn.commit()
@@ -1224,7 +1247,7 @@ def get_user_history(
     user_id: str, action: str | None = None, search: str | None = None, limit: int = 100
 ) -> list[dict]:
     conn = _get_conn()
-    clauses = ["user_id = ?"]
+    clauses = ["user_id = ?", "hidden = 0"]
     params: list = [user_id]
     if action:
         clauses.append("action = ?")
@@ -1238,6 +1261,17 @@ def get_user_history(
     params.append(limit)
     rows = conn.execute(f"SELECT * FROM user_history{where} ORDER BY ts DESC LIMIT ?", params).fetchall()
     return [dict(r) for r in rows]
+
+
+def delete_user_history(user_id: str, entry_id: int | None = None):
+    """Delete one entry, or all of them. A rating lives in its entry: that one is only taken out of the list."""
+    conn = _get_conn()
+    where, params = "user_id = ?", [user_id]
+    if entry_id is not None:
+        where, params = where + " AND id = ?", [user_id, entry_id]
+    conn.execute(f"DELETE FROM user_history WHERE {where} AND rating = 0", params)
+    conn.execute(f"UPDATE user_history SET hidden = 1 WHERE {where}", params)
+    conn.commit()
 
 
 def add_user_history(
@@ -1265,13 +1299,21 @@ def get_user_quotes(user_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def add_user_quote(user_id: str, text: str, book: str = "", author: str = ""):
+def add_user_quote(user_id: str, text: str, book: str = "", author: str = "", book_id: int | None = None) -> dict:
     conn = _get_conn()
-    conn.execute(
-        "INSERT INTO user_quotes (user_id, text, book, author) VALUES (?, ?, ?, ?)",
-        (user_id, text, book, author),
+    cur = conn.execute(
+        "INSERT INTO user_quotes (user_id, text, book, author, book_id) VALUES (?, ?, ?, ?, ?)",
+        (user_id, text, book, author, book_id),
     )
     conn.commit()
+    return dict(conn.execute("SELECT * FROM user_quotes WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+def update_user_quote(user_id: str, quote_id: int, text: str) -> bool:
+    conn = _get_conn()
+    cur = conn.execute("UPDATE user_quotes SET text = ? WHERE id = ? AND user_id = ?", (text, quote_id, user_id))
+    conn.commit()
+    return cur.rowcount > 0
 
 
 def delete_user_quote(user_id: str, quote_id: int):
@@ -1535,7 +1577,7 @@ def get_user_collections(user_id: str) -> list[dict]:
     for r in rows:
         c = dict(r)
         book_rows = conn.execute(
-            "SELECT book_id FROM collection_books WHERE collection_id = ?",
+            "SELECT book_id FROM collection_books WHERE collection_id = ? ORDER BY rowid",
             (c["id"],),
         ).fetchall()
         c["books"] = [br["book_id"] for br in book_rows]
@@ -1551,29 +1593,32 @@ def create_user_collection(user_id: str, name: str, book_ids: list[int] | None =
         (user_id, name, description),
     )
     coll_id = cur.lastrowid
-    # INSERT OR IGNORE silently skips invalid book_ids (FK constraint + PRAGMA foreign_keys=ON)
-    for bid in book_ids or []:
-        conn.execute(
-            "INSERT OR IGNORE INTO collection_books (collection_id, book_id) VALUES (?, ?)",
-            (coll_id, bid),
-        )
+    _put_collection_books(conn, coll_id, book_ids or [])
     conn.commit()
     return coll_id
 
 
-def update_user_collection(user_id: str, collection_id: int, name: str, book_ids: list[int], description: str):
+def _put_collection_books(conn: sqlite3.Connection, collection_id: int, book_ids: list[int]):
+    # A book may be deleted while a phone was offline: OR IGNORE does not cover foreign keys
+    for bid in book_ids:
+        conn.execute(
+            "INSERT OR IGNORE INTO collection_books (collection_id, book_id) SELECT ?, id FROM books WHERE id = ?",
+            (collection_id, bid),
+        )
+
+
+def update_user_collection(user_id: str, collection_id: int, name: str, book_ids: list[int], description: str) -> bool:
     conn = _get_conn()
-    conn.execute(
+    cur = conn.execute(
         "UPDATE user_collections SET name = ?, description = ? WHERE id = ? AND user_id = ?",
         (name, description, collection_id, user_id),
     )
+    if not cur.rowcount:
+        return False
     conn.execute("DELETE FROM collection_books WHERE collection_id = ?", (collection_id,))
-    for bid in book_ids:
-        conn.execute(
-            "INSERT OR IGNORE INTO collection_books (collection_id, book_id) VALUES (?, ?)",
-            (collection_id, bid),
-        )
+    _put_collection_books(conn, collection_id, book_ids)
     conn.commit()
+    return True
 
 
 def delete_user_collection(user_id: str, collection_id: int) -> bool:
@@ -1612,7 +1657,7 @@ def get_user_history_for_book(user_id: str, book_id: int) -> list[dict]:
     """Return history entries for a specific book."""
     conn = _get_conn()
     rows = conn.execute(
-        "SELECT * FROM user_history WHERE user_id = ? AND book_id = ? ORDER BY ts DESC",
+        "SELECT * FROM user_history WHERE user_id = ? AND book_id = ? AND hidden = 0 ORDER BY ts DESC",
         (user_id, book_id),
     ).fetchall()
     return [dict(r) for r in rows]
@@ -1628,12 +1673,26 @@ def get_user_rating(user_id: str, book_id: int) -> int:
     return row["rating"] if row else 0
 
 
+def get_all_user_ratings_map(user_id: str) -> dict[int, int]:
+    """Return {book_id: rating}: as in get_user_rating, the latest one counts."""
+    rows = _get_conn().execute(
+        "SELECT book_id, rating FROM user_history WHERE user_id = ? AND book_id IS NOT NULL"
+        " AND action IN ('rated', 'done') AND rating > 0 ORDER BY ts",
+        (user_id,),
+    )
+    return {r["book_id"]: r["rating"] for r in rows}
+
+
 def set_user_rating(user_id: str, book_id: int, rating: int) -> None:
     """Set or update a standalone rating for a book (1-5, or 0 to remove)."""
     conn = _get_conn()
     if rating == 0:
         conn.execute(
             "DELETE FROM user_history WHERE user_id = ? AND book_id = ? AND action = 'rated'",
+            (user_id, book_id),
+        )
+        conn.execute(
+            "UPDATE user_history SET rating = 0 WHERE user_id = ? AND book_id = ? AND action = 'done'",
             (user_id, book_id),
         )
     else:
@@ -1643,7 +1702,7 @@ def set_user_rating(user_id: str, book_id: int, rating: int) -> None:
         ).fetchone()
         if existing:
             conn.execute(
-                "UPDATE user_history SET rating = ?, ts = datetime('now') WHERE id = ?",
+                "UPDATE user_history SET rating = ?, ts = datetime('now'), hidden = 0 WHERE id = ?",
                 (rating, existing["id"]),
             )
         else:

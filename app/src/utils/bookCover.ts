@@ -9,9 +9,10 @@ export function bookCover(book: Book): string {
   const { id } = book
   if (id.startsWith('lb:')) return useLocalBooks().getLocalBook(id)?.coverDataUrl ?? ''
   if (id.startsWith('fs:')) {
+    const meta = useFileScanner().getFsBook(id)
+    if (meta?.coverDataUrl) return meta.coverDataUrl
     // Found online: shown only while the owner allows online covers
-    if (localStorage.getItem(STORAGE.ONLINE_COVERS) !== 'true') return ''
-    return useFileScanner().getFsBook(id)?.coverUrl ?? ''
+    return localStorage.getItem(STORAGE.ONLINE_COVERS) === 'true' ? (meta?.coverUrl ?? '') : ''
   }
   if (!book.has_cover) return ''
   return id.startsWith('ub:') ? userBookCoverUrl(id.split(':')[2] ?? '') : coverUrl(id)

@@ -14,15 +14,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
-          {
-            urlPattern: /\/api\/(books|dashboard|config\/constants|progress|user\/book-status)/,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-cache',
-              expiration: { maxEntries: 200, maxAgeSeconds: 86400 },
-              networkTimeoutSeconds: 3,
-            },
-          },
+          // Answers about a person are not kept here: the worker does not know whose they are
           {
             urlPattern: /\/api\/books\/\d+\/cover/,
             handler: 'CacheFirst',

@@ -6,12 +6,23 @@
  * Books kept on the device itself, and everything about them, stay with the device.
  */
 import { STORAGE } from '../constants/storage'
+import { exclusive } from '../utils/exclusive'
+import {
+  catchUp,
+  endSession,
+  onReplacedElsewhere,
+  replacedElsewhere,
+  sessionAccount,
+  SessionEnded,
+  startSession,
+} from '../utils/sessionAccount'
 import {
   addAccountData,
   clearAccountData,
   deleteAccountStash,
   readAccountData,
   readAccountStash,
+  useLocalData,
   writeAccountStash,
 } from './useLocalData'
 
@@ -22,64 +33,109 @@ export function onAccountLeaving(callback: () => void) {
   beforeSwitch.push(callback)
 }
 
-/** '' — a guest's; absent — an install from before owners were recorded */
-function dataOwner(): string {
-  const owner = localStorage.getItem(STORAGE.DATA_OWNER)
-  if (owner !== null) return owner
+function stopAccountWork() {
+  for (const callback of beforeSwitch) callback()
+}
+
+/** '' — a guest's. Installs from before owners were recorded: the last one signed in, or the one who signed out */
+async function dataOwner(): Promise<string> {
+  const known = sessionAccount()
+  if (known !== null) return known
   try {
-    return (JSON.parse(localStorage.getItem(STORAGE.USER) || 'null') as { user_id?: string } | null)?.user_id ?? ''
+    const user = JSON.parse(localStorage.getItem(STORAGE.USER) || 'null') as { user_id?: string } | null
+    if (user?.user_id) return user.user_id
   } catch {
-    return ''
+    /* no one is signed in */
   }
+  const settings = await useLocalData()
+    .getSettings()
+    .catch(() => undefined)
+  return (settings as { user_id?: string } | undefined)?.user_id ?? ''
 }
 
-// A session may end by itself (401) before the first claim: remember whose data this is right away
-if (localStorage.getItem(STORAGE.DATA_OWNER) === null && dataOwner()) {
-  localStorage.setItem(STORAGE.DATA_OWNER, dataOwner())
+/** What was put aside comes back, and stays put aside as well */
+async function bringBack(account: string) {
+  const saved = account && (await readAccountStash(account))
+  if (saved) await addAccountData(saved)
 }
 
+/** The leaving person's data is put aside by now. Stopped at any point, it is done again from the start. */
 async function finishSwitch(to: string) {
   await clearAccountData()
-  if (to) await addAccountData((await readAccountStash(to)) ?? {})
-  localStorage.setItem(STORAGE.DATA_OWNER, to)
+  await bringBack(to)
+  stopAccountWork() // started meanwhile, it would go on as the next one's
+  startSession(to)
   localStorage.removeItem(STORAGE.DATA_SWITCH)
-  if (to) await deleteAccountStash(to)
+  await deleteAccountStash(to)
 }
 
-let running: Promise<unknown> = Promise.resolve()
+/** `asked` — before the data's turn came: the answer may be about the person another window has replaced since */
+async function claim(account: string, asked: boolean): Promise<boolean> {
+  // Stopped half-way last time: finish from there
+  const unfinished = localStorage.getItem(STORAGE.DATA_SWITCH)
+  if (unfinished !== null) await finishSwitch(unfinished)
+
+  const behind = replacedElsewhere()
+  if (behind) {
+    if (asked) throw new SessionEnded()
+    stopAccountWork()
+    await endSession()
+  }
+  catchUp()
+
+  const owner = await dataOwner()
+  if (owner === account || !owner) {
+    // What a guest did becomes theirs, next to what they left here before
+    startSession(account)
+    try {
+      await bringBack(account)
+      await deleteAccountStash(account)
+    } catch (e) {
+      console.warn('[account] saved data not restored yet:', e)
+    }
+    return behind || unfinished !== null
+  }
+  stopAccountWork()
+  await endSession()
+  try {
+    await bringBack(owner)
+    await writeAccountStash(owner, await readAccountData())
+    localStorage.setItem(STORAGE.DATA_SWITCH, account)
+  } catch (e) {
+    startSession(owner) // it is still theirs
+    throw e
+  }
+  await finishSwitch(account)
+  return true
+}
+
+const alone = <T>(work: () => Promise<T>) => exclusive('leerio-account', work)
 
 /**
  * Make the device's data `account`'s ('' — a guest's). Returns true when someone else's data was
  * in place, so whatever the screens still hold in memory is not theirs.
  */
-export function claimAccountData(account: string): Promise<boolean> {
-  const result = running.then(async () => {
-    // Killed half-way last time: the leaving person's data is already saved, finish from there
+export const claimAccountData = (account: string): Promise<boolean> => alone(() => claim(account, false))
+
+/** The same, by the server's answer to "who is signed in" */
+export const confirmAccountData = (account: string): Promise<boolean> => alone(() => claim(account, true))
+
+/** A change of hands the app was killed in the middle of */
+export async function finishInterruptedSwitch(): Promise<void> {
+  if (localStorage.getItem(STORAGE.DATA_SWITCH) === null) return
+  await alone(async () => {
     const unfinished = localStorage.getItem(STORAGE.DATA_SWITCH)
     if (unfinished !== null) await finishSwitch(unfinished)
-
-    const owner = dataOwner()
-    if (owner === account) {
-      localStorage.setItem(STORAGE.DATA_OWNER, account)
-      return unfinished !== null
-    }
-    if (!owner) {
-      // What a guest did becomes theirs, next to what they left here before
-      localStorage.setItem(STORAGE.DATA_OWNER, account)
-      try {
-        await addAccountData((await readAccountStash(account)) ?? {})
-        await deleteAccountStash(account)
-      } catch (e) {
-        console.warn('[account] saved data not restored:', e) // the stash is intact
-      }
-      return false
-    }
-    for (const callback of beforeSwitch) callback()
-    await writeAccountStash(owner, await readAccountData())
-    localStorage.setItem(STORAGE.DATA_SWITCH, account)
-    await finishSwitch(account)
-    return true
   })
-  running = result.catch(() => {})
-  return result
+}
+
+// This window still holds the previous person's screens
+onReplacedElsewhere(() => {
+  stopAccountWork()
+  window.location.reload()
+})
+
+/** No one is signed in, and it is not known yet whose data is here */
+export async function settleOwner(): Promise<void> {
+  if (sessionAccount() === null) startSession(await dataOwner())
 }

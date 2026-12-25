@@ -88,6 +88,14 @@ def _parse_book_id(book_id: str) -> int:
         raise HTTPException(404, "Book not found")
 
 
+def _known_book_id(book_id: str, user: dict) -> int:
+    """Id of a book the listener can write about. Raises 404 if it is gone: a device must not send that again."""
+    bid = _parse_book_id(book_id)
+    if not db.get_book_by_id(bid, viewer_user_id=user["user_id"]):
+        raise HTTPException(404, "Book not found")
+    return bid
+
+
 def _book_path(book: dict) -> Path:
     """Resolve filesystem path for a catalog book."""
     return BOOKS_DIR / book["category"] / book["folder"]
@@ -301,9 +309,14 @@ class ProgressRequest(BaseModel):
 
 
 class QuoteRequest(BaseModel):
-    text: str
+    text: str = Field(min_length=1, max_length=10000)
     book: str
     author: str = ""
+    book_id: int | None = None
+
+
+class QuoteTextRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
 
 
 class CollectionRequest(BaseModel):
@@ -335,6 +348,15 @@ class LoginRequest(BaseModel):
 class RegisterRequest(BaseModel):
     name: str
     email: str
+    password: str
+
+
+class ProfileRequest(BaseModel):
+    name: str
+
+
+class PasswordRequest(BaseModel):
+    current: str
     password: str
 
 
@@ -466,6 +488,19 @@ app.include_router(youtube_router)
 # ── Auth endpoints ─────────────────────────────────────────────────────────
 
 
+def _account(user: dict) -> dict:
+    """What the app knows of the person signed in."""
+    return {
+        "user_id": user["user_id"],
+        "email": user["email"],
+        "name": user["name"],
+        "picture": user["picture"],
+        "role": user["role"],
+        "plan": user.get("plan", "free"),
+        "has_password": bool(user.get("password_hash")),
+    }
+
+
 @app.post("/api/auth/google")
 @limiter.limit("10/minute")
 def auth_google(request: Request, req: GoogleAuthRequest):
@@ -473,15 +508,7 @@ def auth_google(request: Request, req: GoogleAuthRequest):
     if not db.is_email_allowed(info["email"]):
         raise HTTPException(403, "Registration is not allowed for this email")
     user = db.create_or_update_user(info["email"], info["name"], info["picture"])
-    response = JSONResponse(
-        content={
-            "user_id": user["user_id"],
-            "email": user["email"],
-            "name": user["name"],
-            "picture": user["picture"],
-            "role": user["role"],
-        }
-    )
+    response = JSONResponse(content=_account(user))
     set_auth_cookie(response, user["user_id"], request)
     return response
 
@@ -492,29 +519,34 @@ def auth_login(request: Request, req: LoginRequest):
     user = db.verify_user_password(req.email, req.password)
     if not user:
         raise HTTPException(401, "Invalid email or password")
-    response = JSONResponse(
-        content={
-            "user_id": user["user_id"],
-            "email": user["email"],
-            "name": user["name"],
-            "picture": user["picture"],
-            "role": user["role"],
-        }
-    )
+    response = JSONResponse(content=_account(user))
     set_auth_cookie(response, user["user_id"], request)
     return response
 
 
 @app.get("/api/auth/me")
 def auth_me(user: dict = Depends(get_current_user)):
-    return {
-        "user_id": user["user_id"],
-        "email": user["email"],
-        "name": user["name"],
-        "picture": user["picture"],
-        "role": user["role"],
-        "plan": user.get("plan", "free"),
-    }
+    return _account(user)
+
+
+@app.put("/api/auth/me")
+def update_profile(req: ProfileRequest, user: dict = Depends(get_current_user)):
+    name = req.name.strip()
+    if not name or len(name) > 100:
+        raise HTTPException(400, "Name is required (max 100 chars)")
+    db.rename_user(user["user_id"], name)
+    return {"name": name}
+
+
+@app.put("/api/auth/password")
+@limiter.limit("5/minute")
+def change_password(request: Request, req: PasswordRequest, user: dict = Depends(get_current_user)):
+    if len(req.password) < 8 or len(req.password) > 128:
+        raise HTTPException(400, "Password must be 8-128 characters")
+    if not db.check_password(user["user_id"], req.current):
+        raise HTTPException(400, "Wrong password")
+    db.update_user_password(user["email"], req.password)
+    return {"ok": True}
 
 
 @app.post("/api/telemetry")
@@ -628,7 +660,7 @@ async def auth_verify_email(request: Request, body: VerifyEmailRequest, response
         raise HTTPException(400, "User not found")
 
     set_auth_cookie(response, user["user_id"], request)
-    return {k: user[k] for k in ("user_id", "email", "name", "picture", "role", "plan") if k in user}
+    return _account(user)
 
 
 @app.post("/api/auth/forgot-password")
@@ -654,9 +686,10 @@ async def auth_reset_password(request: Request, body: ResetPasswordRequest, resp
 
     db.update_user_password(email, body.password)
     user = db.get_user_by_email(email)
-    if user:
-        set_auth_cookie(response, user["user_id"], request)
-    return {"ok": True}
+    if not user:
+        raise HTTPException(400, "Invalid or expired code")
+    set_auth_cookie(response, user["user_id"], request)
+    return _account(user)
 
 
 # ── Admin: Allowed Emails ──────────────────────────────────────────────────
@@ -1438,10 +1471,7 @@ def _playback_book_id(book_id: str, user: dict) -> int | str:
         if not _resolve_user_book_path(book_id, user):
             raise HTTPException(404, "Book not found")
         return book_id
-    bid = _parse_book_id(book_id)
-    if not db.get_book_by_id(bid, viewer_user_id=user["user_id"]):
-        raise HTTPException(404, "Book not found")
-    return bid
+    return _known_book_id(book_id, user)
 
 
 @app.get("/api/books/{book_id}/playback")
@@ -1487,6 +1517,7 @@ def get_history(
     title_by_id = {b["id"]: b["title"] for b in all_books}
     return [
         {
+            "id": h["id"],
             "ts": h.get("ts", ""),
             "action": h.get("action", ""),
             "book": title_by_id.get(h.get("book_id"), h.get("book_title", "")),
@@ -1498,6 +1529,18 @@ def get_history(
         }
         for h in hist
     ]
+
+
+@app.delete("/api/history")
+def clear_history(user: dict = Depends(get_current_user)):
+    db.delete_user_history(user["user_id"])
+    return {"ok": True}
+
+
+@app.delete("/api/history/{entry_id}")
+def delete_history_entry(entry_id: int, user: dict = Depends(get_current_user)):
+    db.delete_user_history(user["user_id"], entry_id)
+    return {"ok": True}
 
 
 # ── Notes ───────────────────────────────────────────────────────────────────
@@ -1514,7 +1557,7 @@ def get_note(book_id: str, user: dict = Depends(get_current_user)):
 
 @app.put("/api/books/{book_id}/notes")
 def set_note(book_id: str, req: NoteRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_note(user["user_id"], bid, req.text)
     return {"ok": True}
 
@@ -1542,7 +1585,7 @@ def get_all_tags(user: dict = Depends(get_current_user)):
 
 @app.put("/api/books/{book_id}/tags")
 def set_tags_for_book(book_id: str, req: TagsRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_tags(user["user_id"], bid, req.tags)
     return {"ok": True}
 
@@ -1557,7 +1600,7 @@ def get_all_progress(user: dict = Depends(get_current_user)):
 
 @app.put("/api/books/{book_id}/progress")
 def set_progress(book_id: str, req: ProgressRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_progress(user["user_id"], bid, req.pct)
     return {"ok": True}
 
@@ -1572,7 +1615,13 @@ def get_quotes(user: dict = Depends(get_current_user)):
 
 @app.post("/api/quotes")
 def add_quote(req: QuoteRequest, user: dict = Depends(get_current_user)):
-    db.add_user_quote(user["user_id"], req.text, req.book, req.author)
+    return db.add_user_quote(user["user_id"], req.text, req.book, req.author, req.book_id)
+
+
+@app.put("/api/quotes/{quote_id}")
+def update_quote(quote_id: int, req: QuoteTextRequest, user: dict = Depends(get_current_user)):
+    if not db.update_user_quote(user["user_id"], quote_id, req.text):
+        raise HTTPException(404, "Quote not found")
     return {"ok": True}
 
 
@@ -1598,7 +1647,8 @@ def create_collection(req: CollectionRequest, user: dict = Depends(get_current_u
 
 @app.put("/api/collections/{collection_id}")
 def update_collection(collection_id: int, req: CollectionRequest, user: dict = Depends(get_current_user)):
-    db.update_user_collection(user["user_id"], collection_id, req.name, req.books, req.description)
+    if not db.update_user_collection(user["user_id"], collection_id, req.name, req.books, req.description):
+        raise HTTPException(404, "Collection not found")
     return {"ok": True}
 
 
@@ -1711,7 +1761,7 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
         raise HTTPException(400, f"Invalid status. Must be one of: {BOOK_STATUSES}")
 
     uid = user["user_id"]
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_book_status(uid, bid, req.status)
 
     # Log to user's history
@@ -1751,9 +1801,14 @@ def remove_book_status(book_id: str, user: dict = Depends(get_current_user)):
 
 @app.put("/api/user/rating/{book_id}")
 def set_rating(book_id: str, rating: int = Body(..., ge=0, le=5, embed=True), user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_rating(user["user_id"], bid, rating)
     return {"ok": True, "rating": rating}
+
+
+@app.get("/api/user/ratings/all")
+def get_all_ratings(user: dict = Depends(get_current_user)):
+    return db.get_all_user_ratings_map(user["user_id"])
 
 
 # ── Bookmarks ──────────────────────────────────────────────────────────────
@@ -1782,7 +1837,7 @@ def get_bookmarks(book_id: str, user: dict = Depends(get_current_user)):
 
 @app.post("/api/user/bookmarks/{book_id}")
 def add_bookmark(book_id: str, req: BookmarkRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     entry = db.add_user_bookmark(user["user_id"], bid, req.track, req.time, req.note)
     return entry
 

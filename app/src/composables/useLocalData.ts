@@ -10,8 +10,23 @@
  *   const pct = await local.getProgress('book-123')  // 42
  */
 import { STORAGE } from '../constants/storage'
-import { createStore, get, set, setMany, del, keys, entries } from 'idb-keyval'
-import type { Bookmark, ServerBookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
+import { assertOwnData } from '../utils/sessionAccount'
+import { timeOf } from '../utils/serverTime'
+import * as idb from 'idb-keyval'
+import type { Bookmark, BookRecords, ServerBookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
+
+const { createStore, get, keys, entries } = idb
+
+/** A window whose data was replaced from another one may not write */
+const guarded =
+  <A extends unknown[]>(write: (...args: A) => Promise<void>) =>
+  async (...args: A) => {
+    assertOwnData()
+    await write(...args)
+  }
+const set = guarded(idb.set)
+const setMany = guarded(idb.setMany)
+const del = guarded(idb.del)
 
 // Separate IndexedDB stores for different data domains
 const statusStore = createStore('leerio-status', 'book-status')
@@ -23,6 +38,8 @@ const tagStore = createStore('leerio-tags', 'tags')
 const ratingStore = createStore('leerio-ratings', 'ratings')
 const quoteStore = createStore('leerio-quotes', 'quotes')
 const collectionStore = createStore('leerio-collections', 'collections')
+/** Notes, tags and ratings the server has not confirmed yet, as `notes:7` */
+const pendingStore = createStore('leerio-pending', 'pending')
 const settingsStore = createStore('leerio-settings', 'settings')
 const trackMetaStore = createStore('leerio-track-meta', 'track-meta')
 const booksStore = createStore('leerio-books-meta', 'books-meta')
@@ -38,18 +55,23 @@ const backupStores = {
   ratings: ratingStore,
   quotes: quoteStore,
   collections: collectionStore,
+  pending: pendingStore,
   settings: settingsStore,
+}
+
+/** One value for each book */
+const recordStores: Record<keyof BookRecords, ReturnType<typeof createStore>> = {
+  notes: noteStore,
+  tags: tagStore,
+  ratings: ratingStore,
 }
 
 export type BackupData = Record<string, [string, unknown][]>
 
 /** Read only saved user content for the private, offline Memory screen. */
 export async function readMemoryData() {
-  const [notes, bookmarks, quotes] = await Promise.all([
-    entries(noteStore),
-    entries(bookmarkStore),
-    entries(quoteStore),
-  ])
+  const [notes, bookmarks, saved] = await Promise.all([entries(noteStore), entries(bookmarkStore), entries(quoteStore)])
+  const quotes = (saved as [IDBValidKey, Quote][]).filter(([, quote]) => !quote?.deleted)
   const kept = (bookmarks as [IDBValidKey, StoredBookmark[]][]).map(([id, list]): [IDBValidKey, unknown] => [
     id,
     list.map(readBookmark).filter((b) => !b.deleted),
@@ -73,10 +95,15 @@ export async function importLocalData(data: BackupData): Promise<void> {
   for (const [name, store] of Object.entries(backupStores)) {
     const values = data[name] ?? []
     const existing = new Set((await keys(store)).map(String))
-    await setMany(
-      values.filter(([key]) => !existing.has(key)),
-      store,
-    )
+    const missing = values.filter(([key]) => !existing.has(key))
+    await setMany(missing, store)
+    // Back from the file, they go to the server as well: a sync would take what it lacks for deleted
+    if (name in recordStores) {
+      await setMany(
+        missing.map(([key]) => [`${name}:${key}`, Date.now()]),
+        pendingStore,
+      )
+    }
   }
 }
 
@@ -97,13 +124,14 @@ export function isServerBook(bookId: string): boolean {
 
 const belongsToAccount = (store: string, key: string) => !byBook.has(store) || isServerBook(key)
 
+/** The last book played and the usual speed are one's own, whatever book it is */
 function accountLocalKeys(): string[] {
-  const last = localStorage.getItem(STORAGE.LAST_PLAYED)
-  const lastId = String((readJson(last) as { id?: string } | null)?.id ?? '')
-  return Object.keys(localStorage).filter((key) =>
-    key === STORAGE.LAST_PLAYED
-      ? isServerBook(lastId)
-      : key.startsWith(STORAGE.POSITION_PREFIX) && isServerBook(key.slice(STORAGE.POSITION_PREFIX.length)),
+  const byBook = [STORAGE.POSITION_PREFIX, STORAGE.BOOK_RATE_PREFIX]
+  return Object.keys(localStorage).filter(
+    (key) =>
+      key === STORAGE.LAST_PLAYED ||
+      key === STORAGE.PLAYBACK_RATE ||
+      byBook.some((prefix) => key.startsWith(prefix) && isServerBook(key.slice(prefix.length))),
   )
 }
 
@@ -129,15 +157,20 @@ export async function readAccountData(): Promise<AccountData> {
 
 export async function clearAccountData(): Promise<void> {
   for (const [name, store] of Object.entries(backupStores)) {
-    for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await del(key, store)
+    for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await idb.del(key, store)
   }
   // Answers of the server kept for offline are the leaving person's too
-  for (const key of await keys(booksStore)) await del(key, booksStore)
+  for (const key of await keys(booksStore)) await idb.del(key, booksStore)
   const cached = Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.CACHE_PREFIX))
   for (const key of [...accountLocalKeys(), ...cached]) localStorage.removeItem(key)
+  // Where the browser refuses this storage, nothing is kept in it either
+  if ('caches' in globalThis) await Promise.all(WORKER_CACHES.map((name) => caches.delete(name).catch(() => false)))
 }
 
-const updatedAt = (value: unknown) => Date.parse((value as { updated?: string } | null)?.updated ?? '') || 0
+/** Covers and sound of personal books among the rest; the names are those of vite.config.ts */
+const WORKER_CACHES = ['cover-cache', 'audio-cache']
+
+const updatedAt = (value: unknown) => timeOf((value as { updated?: string } | null)?.updated)
 
 function mergeValue(store: string, mine: unknown, saved: unknown): unknown {
   if (store === 'progress') return Math.max(Number(mine) || 0, Number(saved) || 0)
@@ -159,7 +192,7 @@ export async function addAccountData(data: AccountData): Promise<void> {
   for (const [name, store] of Object.entries(backupStores)) {
     for (const [key, saved] of data[name] ?? []) {
       const mine = await get(key, store)
-      await set(key, mine === undefined ? saved : mergeValue(name, mine, saved), store)
+      await idb.set(key, mine === undefined ? saved : mergeValue(name, mine, saved), store)
     }
   }
   for (const [name, saved] of data[LOCAL] ?? []) {
@@ -172,8 +205,8 @@ export async function addAccountData(data: AccountData): Promise<void> {
 }
 
 export const readAccountStash = (account: string) => get<AccountData>(account, stashStore)
-export const writeAccountStash = (account: string, data: AccountData) => set(account, data, stashStore)
-export const deleteAccountStash = (account: string) => del(account, stashStore)
+export const writeAccountStash = (account: string, data: AccountData) => idb.set(account, data, stashStore)
+export const deleteAccountStash = (account: string) => idb.del(account, stashStore)
 
 export interface LocalBookStatus {
   status: string
@@ -328,55 +361,58 @@ export function useLocalData() {
     }
   }
 
-  // ── Notes ────────────────────────────────────────────────────
-  async function getNote(bookId: string): Promise<string | undefined> {
-    return get<string>(bookId, noteStore)
+  // ── A note, tags and a rating of a book ──────────────────────
+  type Kind = keyof BookRecords
+
+  async function getRecord<K extends Kind>(kind: K, bookId: string): Promise<BookRecords[K] | undefined> {
+    return get(bookId, recordStores[kind])
   }
 
-  async function setNote(bookId: string, text: string): Promise<void> {
-    await set(bookId, text, noteStore)
+  async function getRecords<K extends Kind>(kind: K): Promise<Record<string, BookRecords[K]>> {
+    return Object.fromEntries((await entries(recordStores[kind])).map(([key, value]) => [String(key), value]))
   }
 
-  async function deleteNote(bookId: string): Promise<void> {
-    await del(bookId, noteStore)
+  /** An empty value is no record */
+  async function setRecord<K extends Kind>(kind: K, bookId: string, value: BookRecords[K] | undefined): Promise<void> {
+    const empty = !value || (Array.isArray(value) && !value.length)
+    await (empty ? del(bookId, recordStores[kind]) : set(bookId, value, recordStores[kind]))
   }
 
-  // ── Tags ─────────────────────────────────────────────────────
-  async function getTags(bookId: string): Promise<string[]> {
-    return (await get<string[]>(bookId, tagStore)) ?? []
+  /** Book → the moment of its last change */
+  async function getPending(kind: Kind): Promise<Map<string, number>> {
+    const rows = (await entries(pendingStore)) as [IDBValidKey, number][]
+    const own = rows.filter(([key]) => String(key).startsWith(kind + ':'))
+    return new Map(own.map(([key, at]) => [String(key).slice(kind.length + 1), at]))
   }
 
-  async function setTags(bookId: string, tags: string[]): Promise<void> {
-    await set(bookId, tags, tagStore)
+  async function markPending(kind: Kind, bookId: string): Promise<void> {
+    const before = (await get<number>(`${kind}:${bookId}`, pendingStore)) ?? 0
+    await set(`${kind}:${bookId}`, Math.max(Date.now(), before + 1), pendingStore)
   }
 
-  async function getAllTagNames(): Promise<string[]> {
-    const all = (await entries(tagStore)) as unknown as [IDBValidKey, string[]][]
-    const tagSet = new Set<string>()
-    for (const [, tags] of all) {
-      for (const t of tags) tagSet.add(t)
-    }
-    return [...tagSet].sort()
+  /** Confirmed as it was at `at`: a change made since then still waits */
+  async function clearPending(kind: Kind, bookId: string, at: number): Promise<void> {
+    if ((await get<number>(`${kind}:${bookId}`, pendingStore)) === at) await del(`${kind}:${bookId}`, pendingStore)
   }
 
-  // ── Ratings ──────────────────────────────────────────────────
-  async function getRating(bookId: string): Promise<number | undefined> {
-    return get<number>(bookId, ratingStore)
+  // ── Quotes and collections ───────────────────────────────────
+  /** With the ones deleted here that the server still has to delete */
+  async function storedQuotes(): Promise<Quote[]> {
+    return ((await entries(quoteStore)) as [IDBValidKey, Quote][]).map(([, v]) => v)
   }
 
-  async function setRating(bookId: string, rating: number): Promise<void> {
-    await set(bookId, rating, ratingStore)
-  }
-
-  // ── Quotes ───────────────────────────────────────────────────
   async function getQuotes(): Promise<Quote[]> {
-    const all = (await entries(quoteStore)) as unknown as [IDBValidKey, Quote][]
-    return all.map(([, v]) => v)
+    return (await storedQuotes()).filter((q) => !q.deleted)
+  }
+
+  async function saveQuote(quote: Quote): Promise<void> {
+    await set(String(quote.id), quote, quoteStore)
   }
 
   async function addQuote(quote: Omit<Quote, 'id'>): Promise<Quote> {
-    const entry = { ...quote, id: Date.now() } as Quote
-    await set(String(entry.id), entry, quoteStore)
+    const ids = (await keys(quoteStore)).map(Number)
+    const entry: Quote = { ...quote, id: Math.max(Date.now(), ...ids.map((id) => id + 1)) }
+    await saveQuote(entry)
     return entry
   }
 
@@ -384,10 +420,14 @@ export function useLocalData() {
     await del(String(quoteId), quoteStore)
   }
 
-  // ── Collections ──────────────────────────────────────────────
+  async function storedCollections(): Promise<Collection[]> {
+    const all = (await entries(collectionStore)) as [IDBValidKey, Collection][]
+    // Earlier versions kept the server's numbers
+    return all.map(([, v]) => ({ ...v, books: v.books.map(String) }))
+  }
+
   async function getCollections(): Promise<Collection[]> {
-    const all = (await entries(collectionStore)) as unknown as [IDBValidKey, Collection][]
-    return all.map(([, v]) => v)
+    return (await storedCollections()).filter((c) => !c.deleted)
   }
 
   async function saveCollection(col: Collection): Promise<void> {
@@ -450,16 +490,10 @@ export function useLocalData() {
 
   const importStatuses = (data: Record<string, LocalBookStatus>) => bulkImport(data, statusStore)
   const importProgress = (data: Record<string, number>) => bulkImport(data, progressStore)
-  const importNotes = (data: Record<string, string>) => bulkImport(data, noteStore)
-  const importTags = (data: Record<string, string[]>) => bulkImport(data, tagStore)
 
   // ── Key counts (for UI) ──────────────────────────────────────
   async function bookmarkCount(): Promise<number> {
     return (await keys(bookmarkStore)).length
-  }
-
-  async function quoteCount(): Promise<number> {
-    return (await keys(quoteStore)).length
   }
 
   return {
@@ -474,9 +508,6 @@ export function useLocalData() {
     setProgress,
     getAllProgress,
     importProgress,
-    // Bulk imports (for sync)
-    importNotes,
-    importTags,
     // Position
     getPosition,
     setPosition,
@@ -489,23 +520,21 @@ export function useLocalData() {
     mergeBookmarks,
     moveChapters,
     bookmarkCount,
-    // Notes
-    getNote,
-    setNote,
-    deleteNote,
-    // Tags
-    getTags,
-    setTags,
-    getAllTagNames,
-    // Ratings
-    getRating,
-    setRating,
+    // Notes, tags, ratings
+    getRecord,
+    getRecords,
+    setRecord,
+    getPending,
+    markPending,
+    clearPending,
     // Quotes
+    storedQuotes,
     getQuotes,
+    saveQuote,
     addQuote,
     deleteQuote,
-    quoteCount,
     // Collections
+    storedCollections,
     getCollections,
     saveCollection,
     deleteCollection,

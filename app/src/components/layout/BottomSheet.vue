@@ -21,7 +21,9 @@ watch(
   (open) => {
     if (open) {
       previousFocus = document.activeElement as HTMLElement
-      nextTick(() => sheetRef.value?.focus())
+      nextTick(() => {
+        if (!sheetRef.value?.contains(document.activeElement)) sheetRef.value?.focus()
+      })
     } else {
       previousFocus?.focus()
     }
@@ -49,7 +51,7 @@ onUnmounted(() => {
           aria-modal="true"
           :aria-label="label"
           tabindex="-1"
-          class="absolute right-0 bottom-0 left-0 rounded-t-2xl border-t border-(--border) outline-none"
+          class="absolute right-0 bottom-0 left-0 mx-auto max-h-[90dvh] max-w-xl overflow-y-auto rounded-t-2xl border-t border-(--border) outline-none"
           style="background: var(--card-solid)"
         >
           <!-- Handle -->
@@ -62,7 +64,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Content -->
-          <div class="safe-bottom px-2 pb-4">
+          <div class="px-2 pb-[calc(1rem+var(--safe-bottom))]">
             <slot />
           </div>
         </div>

@@ -1,68 +1,123 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { readMemoryData, useLocalData } from '../composables/useLocalData'
-import { isCatalogBook } from '../composables/useBookmarks'
-import { useBooks } from '../composables/useBooks'
-import { useLocalBooks } from '../composables/useLocalBooks'
-import { useFileScanner } from '../composables/useFileScanner'
+import { readMemoryData } from '../composables/useLocalData'
+import { isCatalogBook, useBookmarks } from '../composables/useBookmarks'
+import { useKnownBooks } from '../composables/useKnownBooks'
 import { usePlayer } from '../composables/usePlayer'
+import { useRecords } from '../composables/useRecords'
 import { collectMemory, searchMemory, type MemoryEntry } from '../utils/memory'
-import { deviceBook } from '../utils/deviceBook'
 import { shareListening } from '../utils/shareListening'
 import { useToast } from '../composables/useToast'
-import type { Book } from '../types'
+import type { Bookmark, Quote } from '../types'
+import FilterChips from '../components/shared/FilterChips.vue'
+import EntryEditor from '../components/shared/EntryEditor.vue'
+import { IconEdit } from '../components/shared/icons'
 
 const { t } = useI18n()
 const toast = useToast()
-const local = useLocalData()
+const records = useRecords()
 const player = usePlayer()
-const { localBooks } = useLocalBooks()
-const { fsBooks } = useFileScanner()
-const { books: catalog, load: loadCatalog } = useBooks()
+const { books, loadSeen, loadCatalog } = useKnownBooks()
 const query = ref('')
 const loading = ref(true)
 const failed = ref(false)
-const entries = ref<MemoryEntry[]>([])
-const books = new Map<string, Book>()
-const matches = computed(() => searchMemory(entries.value, query.value))
+const chosenKind = ref<MemoryEntry['kind'] | 'all'>('all')
+const kinds = computed(() => {
+  const present = (['bookmark', 'note', 'quote'] as const).filter((kind) => entries.value.some((e) => e.kind === kind))
+  if (present.length < 2) return []
+  return [
+    { key: 'all' as const, label: t('myLibrary.filterAll') },
+    ...present.map((kind) => ({ key: kind, label: t('memory.' + kind + 's') })),
+  ]
+})
+const kind = computed(() => (kinds.value.some(({ key }) => key === chosenKind.value) ? chosenKind.value : 'all'))
+const matches = computed(() =>
+  searchMemory(
+    entries.value.filter((e) => kind.value === 'all' || e.kind === kind.value),
+    query.value,
+  ),
+)
 const visible = ref(100)
 
-async function collect() {
-  const [rows, known] = await Promise.all([readMemoryData(), local.getKnownBooks()])
-  books.clear()
-  for (const book of [...catalog.value, ...known]) books.set(book.id, book)
-  for (const book of [...localBooks.value, ...Object.values(fsBooks.value)]) books.set(book.id, deviceBook(book))
-  entries.value = collectMemory(rows, [...books.values()])
-}
+const collected = ref<Awaited<ReturnType<typeof readMemoryData>>>()
+const entries = computed(() => (collected.value ? collectMemory(collected.value, [...books.value.values()]) : []))
 
 async function refresh() {
-  loading.value = true
-  failed.value = false
   try {
-    await collect()
+    ;[collected.value] = await Promise.all([readMemoryData(), loadSeen()])
+    failed.value = false
   } catch {
     failed.value = true
-    return
   } finally {
     loading.value = false
   }
   // Marks that came with sync may be of books this device has never seen
-  if (entries.value.some((e) => e.bookId && isCatalogBook(e.bookId) && !books.has(e.bookId))) {
-    await loadCatalog()
-    await collect().catch(() => {})
+  if (entries.value.some((e) => e.bookId && isCatalogBook(e.bookId) && !books.value.has(e.bookId))) await loadCatalog()
+}
+watch(records.version, refresh, { immediate: true })
+
+// ── Changing an entry ──
+const editing = ref('')
+const markedBook = ref<string>()
+const bookmarks = useBookmarks(markedBook)
+
+async function change(action: () => Promise<unknown>, undo?: () => Promise<unknown>) {
+  editing.value = ''
+  try {
+    await action()
+    await refresh()
+    if (undo) toast.success(t('memory.deleted'), { label: t('common.undo'), run: () => void change(undo) })
+  } catch {
+    toast.error(t('book.recordError'))
   }
+}
+
+function save({ kind, bookId, source }: MemoryEntry, text: string) {
+  return change(async () => {
+    if (kind === 'quote') return records.editQuote(source!.id, text)
+    if (kind === 'note') return records.saveBookRecord('notes', bookId!, text)
+    markedBook.value = bookId
+    await bookmarks.setNote(source as Bookmark, text)
+  })
+}
+
+function remove({ kind, bookId, source, text: note }: MemoryEntry) {
+  if (kind === 'quote') {
+    const quote = source as Quote
+    const { text, book, author, ts } = quote
+    return change(
+      () => records.removeQuote(quote),
+      () => records.addQuote({ text, book, author, ts, bookId: quote.bookId }),
+    )
+  }
+  if (kind === 'note') {
+    const save = (value: string) => records.saveBookRecord('notes', bookId!, value)
+    return change(
+      () => save(''),
+      () => save(note),
+    )
+  }
+  const bm = source as Bookmark
+  markedBook.value = bookId
+  return change(
+    () => bookmarks.remove(bm),
+    async () => {
+      markedBook.value = bookId
+      await bookmarks.add(bm.track, bm.time, bm.note)
+    },
+  )
 }
 
 function canPlay(entry: MemoryEntry) {
   if (!entry.bookId || entry.track === undefined || entry.seconds === undefined) return false
-  const book = books.get(entry.bookId)
+  const book = books.value.get(entry.bookId)
   return !!book && (book.mp3_count ?? 0) > entry.track
 }
 
 async function playMoment(entry: MemoryEntry) {
   if (!canPlay(entry) || !entry.bookId) return
-  const book = books.get(entry.bookId)!
+  const book = books.value.get(entry.bookId)!
   await player.loadBook(book, entry.track, true, entry.seconds)
 }
 
@@ -79,8 +134,6 @@ async function share(entry: MemoryEntry) {
     toast.error(t('player.shareError'))
   }
 }
-
-onMounted(refresh)
 </script>
 
 <template>
@@ -93,6 +146,13 @@ onMounted(refresh)
       :placeholder="t('memory.search')"
       :aria-label="t('memory.search')"
       @input="visible = 100"
+    />
+    <FilterChips
+      v-if="kinds.length"
+      class="mt-3"
+      :options="kinds"
+      :model-value="kind"
+      @update:model-value="((chosenKind = $event), (visible = 100))"
     />
     <p v-if="loading" class="mt-5 text-(--t3)">{{ t('memory.loading') }}</p>
     <div v-else-if="failed" class="mt-5">
@@ -117,12 +177,28 @@ onMounted(refresh)
         <p v-if="entry.track !== undefined" class="text-[12px] text-(--t3)">
           {{ t('memory.chapter', { n: entry.track + 1 }) }} · {{ player.formatTime(entry.seconds ?? 0) }}
         </p>
-        <p v-if="entry.text" class="text-[14px] break-words whitespace-pre-wrap text-(--t2)">{{ entry.text }}</p>
-        <div class="flex flex-wrap gap-2">
+        <EntryEditor
+          v-if="editing === entry.id"
+          class="pt-1"
+          :text="entry.text"
+          :label="t('memory.' + entry.kind)"
+          @save="save(entry, $event)"
+          @cancel="editing = ''"
+          @remove="remove(entry)"
+        />
+        <p v-else-if="entry.text" class="text-[14px] break-words whitespace-pre-wrap text-(--t2)">{{ entry.text }}</p>
+        <div v-if="editing !== entry.id" class="flex flex-wrap gap-2">
           <button v-if="canPlay(entry)" class="btn btn-primary min-h-11 text-[12px]" @click="playMoment(entry)">
             {{ t('memory.playMoment') }}
           </button>
           <button class="btn btn-ghost min-h-11 text-[12px]" @click="share(entry)">{{ t('book.share') }}</button>
+          <button
+            class="btn btn-ghost ml-auto min-h-11 min-w-11 justify-center"
+            :aria-label="t('book.edit')"
+            @click="editing = entry.id"
+          >
+            <IconEdit :size="16" />
+          </button>
         </div>
       </article>
       <button

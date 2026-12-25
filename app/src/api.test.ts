@@ -24,6 +24,7 @@ vi.mock('./composables/useOfflineCache', () => ({
 }))
 
 const mockQueue = {
+  forget: vi.fn(),
   enqueue: vi.fn(),
 }
 
@@ -227,13 +228,13 @@ describe('post() — online', () => {
   it('sends POST request with JSON body', async () => {
     globalThis.fetch = mockFetchOk({ ok: true })
 
-    await api.addQuote('Hello', 'book1', 'Author')
+    await api.addQuote({ text: 'Hello', book: 'book1', author: 'Author', book_id: 7 })
 
     expect(globalThis.fetch).toHaveBeenCalledWith(
       '/api/quotes',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ text: 'Hello', book: 'book1', author: 'Author' }),
+        body: JSON.stringify({ text: 'Hello', book: 'book1', author: 'Author', book_id: 7 }),
         credentials: 'include',
       }),
     )
@@ -248,13 +249,14 @@ describe('post() — offline', () => {
   it('enqueues to offline queue instead of fetching', async () => {
     globalThis.fetch = vi.fn()
 
-    const result = await api.addQuote('Hello', 'book1', 'Author')
+    const result = await api.addQuote({ text: 'Hello', book: 'book1', author: 'Author', book_id: 7 })
 
     expect(result).toEqual({ ok: true })
     expect(mockQueue.enqueue).toHaveBeenCalledWith('POST', '/api/quotes', {
       text: 'Hello',
       book: 'book1',
       author: 'Author',
+      book_id: 7,
     })
     // fetch should NOT be called
     expect(globalThis.fetch).not.toHaveBeenCalled()

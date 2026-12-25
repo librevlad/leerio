@@ -16,6 +16,7 @@ if (Capacitor.isNativePlatform()) {
     .catch(() => {})
 } else {
   registerSW({ immediate: true })
+  void caches?.delete('api-cache') // earlier versions kept answers about a person in it
 }
 
 const app = createApp(App)

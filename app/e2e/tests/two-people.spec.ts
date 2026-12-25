@@ -89,3 +89,39 @@ test('one person never receives the listening of another', async ({ page }) => {
   await expect.poll(() => onDevice(page)).toEqual({ books: ['7', 'fs:Kobzar'], place: true })
   await expect.poll(() => writes).toContainEqual({ account: 'anna', what: 'PUT /books/7/progress' })
 })
+
+test('a sign-out without a connection holds after a restart', async ({ page }) => {
+  await twoAccounts(page)
+  await page.addInitScript(() => localStorage.setItem('leerio_onboarded', '1'))
+  await signIn(page, 'anna')
+  await onDevice(page, { book: '7', pct: 40 })
+
+  // The server is out of reach, the page itself is not
+  await page.route('**/api/auth/logout', (route) => route.abort())
+  await signOut(page)
+  await page.goto('/settings')
+  await expect(page.getByText('Гость')).toBeVisible()
+  expect(await onDevice(page)).toEqual({ books: [], place: false })
+
+  await page.unroute('**/api/auth/logout')
+  const told = page.waitForRequest('**/api/auth/logout')
+  await page.reload()
+  await told
+  await expect(page.getByText('Гость')).toBeVisible()
+})
+
+test('a second window follows when the person changes in the first', async ({ page, context }) => {
+  const writes = await twoAccounts(page)
+  await page.addInitScript(() => localStorage.setItem('leerio_onboarded', '1'))
+  await signIn(page, 'anna')
+  const left = await context.newPage()
+  await left.route('**/api/**', (route) => route.abort())
+  await left.goto('/my-library')
+
+  const reopened = left.waitForEvent('framenavigated')
+  await signOut(page)
+  await signIn(page, 'boris')
+  await reopened
+  await page.waitForLoadState('networkidle')
+  expect(writes.filter((w) => w.account === 'boris' && w.what.includes('/7'))).toEqual([])
+})

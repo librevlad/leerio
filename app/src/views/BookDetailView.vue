@@ -8,10 +8,10 @@ import type { Book, BookStatusValue } from '../types'
 import BookActions from '../components/book/BookActions.vue'
 import BookChapters from '../components/book/BookChapters.vue'
 import BookDownload from '../components/book/BookDownload.vue'
+import BookRecords from '../components/book/BookRecords.vue'
 import {
   IconArrowLeft,
   IconEdit,
-  IconTrash,
   IconBookmark,
   IconPlay,
   IconPause,
@@ -22,7 +22,7 @@ import {
 import ProgressBar from '../components/shared/ProgressBar.vue'
 import EditBookDialog from '../components/book/EditBookDialog.vue'
 import PaywallModal from '../components/shared/PaywallModal.vue'
-import { usePlayer, resumePosition } from '../composables/usePlayer'
+import { usePlayer, resumePosition, takeRemotePosition } from '../composables/usePlayer'
 import { useDownloads } from '../composables/useDownloads'
 import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
@@ -152,6 +152,7 @@ async function fetchBook(id: string): Promise<Book> {
   try {
     const fresh = await api.getBook(id)
     local.rememberBook(fresh).catch(() => {})
+    if (isLoggedIn.value) takeRemotePosition(id).catch(() => {})
     return fresh
   } catch (e) {
     const seen =
@@ -378,8 +379,10 @@ watch(() => route.params.id, loadBook)
         :title="book.title"
         :author="book.author"
         :busy="savingEdit"
+        :removable="canDelete"
         @close="showEdit = false"
         @save="saveEdit"
+        @remove="deleteBook"
       />
       <!-- Desktop: sidebar layout / Mobile: stacked -->
       <div class="flex flex-col gap-5 lg:flex-row lg:gap-8">
@@ -460,7 +463,7 @@ watch(() => route.params.id, loadBook)
             {{ identifying ? t('book.editionWorking') : t('book.editionSync') }}
           </button>
 
-          <div v-if="canDownload || canAdd || canDelete" class="mt-2 flex flex-wrap gap-2">
+          <div v-if="canDownload || canAdd" class="mt-2 flex flex-wrap gap-2">
             <BookDownload v-if="canDownload" :book="book" />
             <button
               v-if="canAdd"
@@ -469,14 +472,6 @@ watch(() => route.params.id, loadBook)
             >
               <IconBookmark :size="16" />
               {{ t('book.addToLibrary') }}
-            </button>
-            <button
-              v-if="canDelete"
-              class="btn btn-danger min-h-11 grow justify-center whitespace-nowrap"
-              @click="deleteBook"
-            >
-              <IconTrash :size="16" />
-              {{ t('book.delete') }}
             </button>
           </div>
 
@@ -526,6 +521,8 @@ watch(() => route.params.id, loadBook)
             :book-status="book.book_status"
             @status-changed="onStatusChanged"
           />
+
+          <BookRecords class="mb-4" :book="book" />
 
           <!-- Chapters -->
           <BookChapters v-if="book.mp3_count && book.mp3_count > 0" :key="chaptersVersion" :book="book" />

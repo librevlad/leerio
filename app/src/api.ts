@@ -4,7 +4,7 @@ import { useNetwork } from './composables/useNetwork'
 import { useOfflineCache } from './composables/useOfflineCache'
 import { useOfflineQueue } from './composables/useOfflineQueue'
 import { ApiError, toApiError } from './utils/apiError'
-import { accountHeader } from './utils/sessionAccount'
+import { accountHeader, withinSession } from './utils/sessionAccount'
 
 const API_BASE = Capacitor.isNativePlatform() ? `${APP_URL}/api` : '/api'
 
@@ -13,29 +13,35 @@ export function apiUrl(path: string): string {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl(path), {
-    headers: { 'Content-Type': 'application/json', ...accountHeader() },
-    credentials: 'include',
-    ...options,
+  return withinSession(async (signal) => {
+    const res = await fetch(apiUrl(path), {
+      headers: { 'Content-Type': 'application/json', ...accountHeader() },
+      credentials: 'include',
+      // What was read is of no use to the next person; what is being saved may still arrive
+      signal: options?.method ? undefined : signal,
+      ...options,
+    })
+    // 401 never redirects: guests use the app without an account
+    if (!res.ok) throw await toApiError(res)
+    try {
+      return await res.json()
+    } catch {
+      throw new ApiError(res.status, 'Invalid JSON response')
+    }
   })
-  // 401 never redirects: guests use the app without an account
-  if (!res.ok) throw await toApiError(res)
-  try {
-    return await res.json()
-  } catch {
-    throw new ApiError(res.status, 'Invalid JSON response')
-  }
 }
 
 async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
-  const res = await fetch(apiUrl(path), {
-    method: 'POST',
-    headers: accountHeader(),
-    credentials: 'include',
-    body: formData,
+  return withinSession(async () => {
+    const res = await fetch(apiUrl(path), {
+      method: 'POST',
+      headers: accountHeader(),
+      credentials: 'include',
+      body: formData,
+    })
+    if (!res.ok) throw await toApiError(res)
+    return res.json()
   })
-  if (!res.ok) throw await toApiError(res)
-  return res.json()
 }
 
 // Cacheable GET paths (prefix match)
@@ -81,6 +87,7 @@ function put<T>(path: string, body: unknown): Promise<T> {
     queue.enqueue('PUT', apiUrl(path), body)
     return Promise.resolve({ ok: true } as T)
   }
+  queue.forget(apiUrl(path))
   return request<T>(path, { method: 'PUT', body: JSON.stringify(body) }).catch((error: unknown) => {
     // A link can fail while navigator.onLine is still true. Playback writes are timestamped and idempotent.
     if (path.endsWith('/playback') && error instanceof TypeError) {
@@ -99,6 +106,7 @@ function del<T>(path: string): Promise<T> {
     queue.enqueue('DELETE', apiUrl(path))
     return Promise.resolve({ ok: true } as T)
   }
+  queue.forget(apiUrl(path))
   return request<T>(path, { method: 'DELETE' })
 }
 
@@ -122,8 +130,8 @@ import type {
   HistoryEntry,
   AnalyticsData,
   Achievement,
-  Quote,
-  Collection,
+  ServerQuote,
+  ServerCollection,
   SessionStats,
   Constants,
   Category,
@@ -169,6 +177,8 @@ export const api = {
     const qs = params ? '?' + new URLSearchParams(params).toString() : ''
     return get<HistoryEntry[]>(`/history${qs}`)
   },
+  deleteHistoryEntry: (id: number) => del<{ ok: boolean }>(`/history/${id}`),
+  clearHistory: () => del<{ ok: boolean }>('/history'),
 
   // Notes
   getNote: (bookId: string) => get<{ title: string; text: string }>(`/books/${bookId}/notes`),
@@ -185,19 +195,21 @@ export const api = {
   setProgress: (bookId: string, pct: number) => put<{ ok: boolean }>(`/books/${bookId}/progress`, { pct }),
 
   // Quotes
-  getQuotes: () => get<Quote[]>('/quotes'),
-  addQuote: (text: string, book: string, author = '') => post<{ ok: boolean }>('/quotes', { text, book, author }),
+  getQuotes: () => get<ServerQuote[]>('/quotes'),
+  addQuote: (quote: Omit<ServerQuote, 'id' | 'ts'>) => post<ServerQuote>('/quotes', quote),
+  updateQuote: (quoteId: number, text: string) => put<{ ok: boolean }>(`/quotes/${quoteId}`, { text }),
   deleteQuote: (quoteId: number) => del<{ ok: boolean }>(`/quotes/${quoteId}`),
 
   // Bulk sync endpoints
   getAllBookmarksMap: () => get<Record<string, ServerBookmark[]>>('/user/bookmarks/all'),
   getAllNotesMap: () => get<Record<string, string>>('/user/notes/all'),
   getAllTagsMap: () => get<Record<string, string[]>>('/user/tags/all'),
+  getAllRatingsMap: () => get<Record<string, number>>('/user/ratings/all'),
 
   // Collections
-  getCollections: () => get<Collection[]>('/collections'),
+  getCollections: () => get<ServerCollection[]>('/collections'),
   createCollection: (name: string, books: number[] = [], description = '') =>
-    post<{ ok: boolean; id?: number }>('/collections', { name, books, description }),
+    post<{ ok: boolean; id: number }>('/collections', { name, books, description }),
   updateCollection: (id: number, name: string, books: number[], description: string) =>
     put<{ ok: boolean }>(`/collections/${id}`, { name, books, description }),
   deleteCollection: (id: number) => del<{ ok: boolean }>(`/collections/${id}`),
@@ -234,6 +246,12 @@ export const api = {
 
   // Auth
   logout: () => post<{ ok: boolean }>('/auth/logout'),
+
+  // Past the offline queue: it keeps what it sends in plain sight, and the name comes back in the answer
+  updateProfile: (name: string) =>
+    request<{ name: string }>('/auth/me', { method: 'PUT', body: JSON.stringify({ name }) }),
+  changePassword: (current: string, password: string) =>
+    request<{ ok: boolean }>('/auth/password', { method: 'PUT', body: JSON.stringify({ current, password }) }),
 
   // Auth registration
   register: (name: string, email: string, password: string) =>

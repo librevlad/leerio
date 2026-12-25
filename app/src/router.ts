@@ -44,6 +44,18 @@ const router = createRouter({
       meta: { title: 'Memory', public: true },
     },
     {
+      path: '/collections',
+      name: 'collections',
+      component: () => import('./views/CollectionsView.vue'),
+      meta: { title: 'Collections', public: true },
+    },
+    {
+      path: '/collections/:id',
+      name: 'collection',
+      component: () => import('./views/CollectionView.vue'),
+      meta: { title: 'Collections', public: true },
+    },
+    {
       path: '/history',
       name: 'history',
       component: () => import('./views/HistoryView.vue'),

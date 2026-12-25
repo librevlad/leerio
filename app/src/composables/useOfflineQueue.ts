@@ -1,5 +1,6 @@
 import { onReconnectPermanent } from './useNetwork'
 import { STORAGE } from '../constants/storage'
+import { accountHeader, sessionAccount, withinSession } from '../utils/sessionAccount'
 
 interface QueuedRequest {
   method: string
@@ -9,11 +10,17 @@ interface QueuedRequest {
   id?: string
 }
 
+/** A refusal that can pass: signed out or another person's cookie, too slow, too often */
+const WORTH_REPEATING = [401, 408, 409, 425, 429]
+const refusedForGood = (status: number) => status >= 400 && status < 500 && !WORTH_REPEATING.includes(status)
+
 const STORAGE_KEY = STORAGE.OFFLINE_QUEUE
 
 function loadQueue(): QueuedRequest[] {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
+    const queue = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as QueuedRequest[]
+    // Earlier versions did not number them
+    return queue.map((r, i) => ({ ...r, id: r.id ?? `old-${i}-${r.method} ${r.url}` }))
   } catch {
     return []
   }
@@ -23,70 +30,57 @@ function saveQueue(queue: QueuedRequest[]) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(queue))
 }
 
-function accountId(): string | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(STORAGE.USER) || 'null')
-    if (value && typeof value === 'object' && 'user_id' in value && typeof value.user_id === 'string') {
-      return value.user_id
-    }
-  } catch {
-    /* No authenticated account. */
-  }
-  return null
-}
+/** Null for a guest, as earlier versions kept it */
+const accountId = () => sessionAccount() || null
 
 let replayRegistered = false
 let replaying: Promise<void> | null = null
 
+const isAbout = (r: QueuedRequest, url: string) =>
+  r.method !== 'POST' && r.url === url && (r.account ?? null) === accountId()
+
 export function useOfflineQueue() {
+  /** A newer value is on its way to the server: the one kept from offline must not come after it */
+  function forget(url: string) {
+    const queue = loadQueue()
+    if (queue.some((r) => isAbout(r, url))) saveQueue(queue.filter((r) => !isAbout(r, url)))
+  }
+
+  /** Something this person changed offline under this address has not reached the server */
+  const waiting = (path: string) => loadQueue().some((r) => (r.account ?? null) === accountId() && r.url.includes(path))
+
   function enqueue(method: string, url: string, body?: unknown) {
     const queue = loadQueue()
     const account = accountId()
     const item = { method, url, body: body ? JSON.stringify(body) : undefined, account, id: crypto.randomUUID() }
-    // Playback is an absolute, timestamped position, not an append-only event.
-    if (method === 'PUT' && url.endsWith('/playback') && !replaying) {
-      saveQueue([...queue.filter((r) => r.method !== method || r.url !== url || r.account !== account), item])
-    } else {
-      queue.push(item)
-      saveQueue(queue)
-    }
+    // Setting a value or removing it: only the last word on it counts
+    saveQueue([...(method === 'POST' ? queue : queue.filter((r) => !isAbout(r, url))), item])
   }
 
   function replay(): Promise<void> {
     if (replaying) return replaying
     if (!navigator.onLine) return Promise.resolve()
     replaying = (async () => {
-      // Never clear unacknowledged requests before sending: a process kill would lose them.
-      const batch = loadQueue()
       const account = accountId()
-      let kept = 0
-      for (const req of batch) {
-        if ((req.account ?? null) !== account || accountId() !== account) {
-          kept++
-          continue
-        }
-        let acknowledged = false
+      const tried = new Set<string>()
+      // Read anew each time: a value changed meanwhile must not be followed by its older one
+      const next = () => loadQueue().find((r) => (r.account ?? null) === account && !tried.has(r.id!))
+      for (let req = next(); req && accountId() === account; req = next()) {
+        const { id, method, url, body } = req
+        tried.add(id!)
         try {
-          const res = await fetch(req.url, {
-            method: req.method,
-            headers: {
-              ...(req.body ? { 'Content-Type': 'application/json' } : {}),
-              ...(req.account ? { 'X-Leerio-Account': req.account } : {}),
-            },
-            credentials: 'include',
-            body: req.body,
-          })
-          acknowledged = res.ok || res.status === 409
+          const res = await withinSession(() =>
+            fetch(url, {
+              method,
+              headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...accountHeader() },
+              credentials: 'include',
+              body,
+            }),
+          )
+          // Only now: a request the app was killed with must not be lost
+          if (res.ok || refusedForGood(res.status)) saveQueue(loadQueue().filter((r) => r.id !== id))
         } catch {
-          /* Keep the request for the next reconnect. */
-        }
-        if (acknowledged) {
-          const current = loadQueue()
-          const index = req.id ? current.findIndex((r) => r.id === req.id) : kept
-          if (index >= 0) current.splice(index, 1)
-          saveQueue(current)
-        } else {
-          kept++
+          /* Kept for the next reconnect. */
         }
       }
     })().finally(() => {
@@ -100,5 +94,5 @@ export function useOfflineQueue() {
     onReconnectPermanent(() => replay())
   }
 
-  return { enqueue, replay }
+  return { enqueue, forget, waiting, replay }
 }

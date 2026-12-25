@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { enableAutoUnmount, mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import i18n from '../i18n'
+import { useRecords } from '@/composables/useRecords'
 import MyLibraryView from './MyLibraryView.vue'
 
+vi.mock('idb-keyval', () => import('@/test/idbMemory'))
 const env = vi.hoisted(() => ({ native: true, server: false, cloud: false }))
 
 vi.mock('@capacitor/core', () => ({
@@ -76,6 +78,7 @@ describe('My Library, empty: every button leads somewhere that works', () => {
 
   it('APK without the server: no catalog or upload, the device folders instead', async () => {
     expect(await emptyLibrary()).toEqual([
+      { to: '/collections', text: 'Коллекции' },
       { to: '/memory', text: 'Память книг' },
       { to: '/scan-results', text: 'Найти книги на устройстве' },
     ])
@@ -83,15 +86,15 @@ describe('My Library, empty: every button leads somewhere that works', () => {
 
   it('APK with a cloud key: the cloud first, then the device', async () => {
     env.cloud = true
-    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/memory', '/cloud', '/scan-results'])
+    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/collections', '/memory', '/cloud', '/scan-results'])
   })
 
   it('APK with the server up, and the web app: catalog and upload as before', async () => {
     env.server = true
-    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/memory', '/library', '/upload'])
+    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/collections', '/memory', '/library', '/upload'])
     env.native = false
     env.server = false
-    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/memory', '/library', '/upload'])
+    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/collections', '/memory', '/library', '/upload'])
   })
 })
 
@@ -232,5 +235,18 @@ describe('My Library: search and order', () => {
     await w.get('select').setValue(by)
     expect(titles(w)).toEqual(expected)
     expect(titles(await open(many))).toEqual(expected)
+  })
+
+  it('a tag shows its books and is found by the search', async () => {
+    const { saveBookRecord } = useRecords()
+    await saveBookRecord('tags', 'lb:Вий', ['страшне'])
+    const w = await open(many)
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'страшне')!
+      .trigger('click')
+    expect(titles(w)).toEqual(['Вий'])
+    await searchFor(w, 'СТРАШНЕ')
+    expect(titles(w)).toEqual(['Вий'])
   })
 })
