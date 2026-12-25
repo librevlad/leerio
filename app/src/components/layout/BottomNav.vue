@@ -52,7 +52,8 @@ const isActive = (path: string) => route.path.startsWith(path)
       <router-link
         v-if="!isLoggedIn && showServerTabs"
         to="/login"
-        class="relative flex flex-1 flex-col items-center justify-center gap-0.5 text-(--accent) no-underline"
+        class="relative flex flex-1 flex-col items-center justify-center gap-0.5 no-underline transition-colors duration-200"
+        :class="isActive('/login') ? 'text-(--accent)' : 'text-(--t3)'"
       >
         <svg
           width="20"

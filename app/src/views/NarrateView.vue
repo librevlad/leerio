@@ -400,9 +400,10 @@ function another() {
         >
           {{ limited ? t('narrate.startFree') : t('narrate.start') }}
         </button>
-        <p v-if="limited" class="mt-2 text-center text-[11px] text-(--t3)">
-          {{ t('narrate.freeHint') }}
-          <button class="font-semibold text-(--accent)" @click="showPaywall = true">{{ t('pro.more') }}</button>
+        <p v-if="limited" class="mt-1 text-center text-[13px]">
+          <button class="min-h-11 px-4 font-semibold text-(--accent)" @click="showPaywall = true">
+            {{ t('pro.upgrade') }}
+          </button>
         </p>
       </div>
     </div>
@@ -416,7 +417,6 @@ function another() {
         </div>
       </div>
       <ProgressBar :percent="percent" height="h-[6px]" />
-      <p class="text-[12px] text-(--t3)">{{ t('narrate.background') }}</p>
       <button v-if="resultBook" class="btn btn-primary w-full justify-center" @click="listen">
         <IconPlay :size="16" /> {{ t('narrate.playReady') }}
       </button>

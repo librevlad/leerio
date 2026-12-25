@@ -18,8 +18,9 @@ test.describe('History', () => {
   })
 
   test('has action filter pills', async ({ page }) => {
-    const allPill = page.locator('button', { hasText: 'Все' }).first()
-    await expect(allPill).toBeVisible()
+    await page.route('**/api/history/actions', (route) => route.fulfill({ json: ['done', 'listen'] }))
+    await page.reload()
+    await expect(page.locator('main button[aria-pressed]')).toHaveText(['Все', 'Слушаю', 'Прослушано'])
   })
 
   test('search filters history entries', async ({ page, takeScreenshot }) => {
@@ -27,8 +28,7 @@ test.describe('History', () => {
     await search.fill('nonexistent-book-xyz')
     await page.waitForTimeout(500)
 
-    // Either filtered results or empty state
-    await expect(page.locator('.fade-in').first().or(page.locator('text=История пуста'))).toBeVisible()
+    await expect(page.locator('text=Ничего не найдено')).toBeVisible()
     await takeScreenshot('history-search')
   })
 })

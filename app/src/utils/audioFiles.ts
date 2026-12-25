@@ -2,11 +2,11 @@ const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'm4b', 'ogg', 'opus', 'flac', 'wav']
 
 /** For a file input: extensions, plus the type for pickers that hide what they do not know by extension */
 export const AUDIO_ACCEPT = [...AUDIO_EXTENSIONS.map((ext) => `.${ext}`), 'audio/*'].join(',')
-export const AUDIO_FORMATS = AUDIO_EXTENSIONS.map((ext) => ext.toUpperCase()).join(', ')
+export const AUDIO_FORMATS = 'MP3, M4B…'
 
 /** The server unpacks archives, the device does not */
 export const UPLOAD_ACCEPT = `${AUDIO_EXTENSIONS.map((ext) => `.${ext}`).join(',')},.zip`
-export const UPLOAD_FORMATS = `${AUDIO_FORMATS}, ZIP`
+export const UPLOAD_FORMATS = 'MP3, M4B, ZIP…'
 
 const extension = (name: string) => name.split('.').pop()!.toLowerCase()
 

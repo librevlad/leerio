@@ -238,6 +238,6 @@ async function handleUpload() {
     </button>
     <ProgressBar v-if="uploading" :percent="uploadProgress" height="h-1" class="mt-2" />
 
-    <PaywallModal :open="showPaywall" @close="showPaywall = false" />
+    <PaywallModal :open="showPaywall" reason="books" @close="showPaywall = false" />
   </div>
 </template>

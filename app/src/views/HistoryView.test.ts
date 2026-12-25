@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import i18n from '../i18n'
 import HistoryView from './HistoryView.vue'
 
-const api = vi.hoisted(() => ({ getHistory: vi.fn(), deleteHistoryEntry: vi.fn(), clearHistory: vi.fn() }))
+const api = vi.hoisted(() => ({
+  getHistory: vi.fn(),
+  getHistoryActions: vi.fn(),
+  deleteHistoryEntry: vi.fn(),
+  clearHistory: vi.fn(),
+}))
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '' }))
 
 async function open() {
@@ -14,7 +19,9 @@ async function open() {
   return w
 }
 
+afterEach(() => vi.unstubAllEnvs())
 beforeEach(() => {
+  api.getHistoryActions.mockReset().mockResolvedValue(['done', 'listen'])
   api.getHistory.mockReset().mockResolvedValue([
     { id: 5, ts: '2026-03-08T15:05:00', action: 'done', action_label: 'Прослушано', book: 'Кобзар' },
     { id: 4, ts: '2026-03-08T14:05:00', action: 'listen', action_label: 'Слушаю', book: 'Вий' },
@@ -31,6 +38,43 @@ describe('History', () => {
     const text = (await open()).text()
     expect(text).toContain(date)
     expect(text).toContain(time)
+  })
+
+  it('the server speaks UTC, the day and the hour are those of the listener', async () => {
+    vi.stubEnv('TZ', 'Europe/Kyiv')
+    i18n.global.locale.value = 'ru'
+    const entry = { action: 'done', action_label: 'Прослушано' }
+    api.getHistory.mockResolvedValue([
+      { ...entry, id: 2, ts: '2026-03-08 22:30:00', book: 'Кобзар' },
+      { ...entry, id: 1, ts: '2026-03-08 21:30:00', book: 'Вий' },
+    ])
+    const w = await open()
+    expect(w.findAll('h3').map((h) => h.text())).toEqual(['9 марта 2026 г.', '8 марта 2026 г.'])
+    expect(w.text()).toMatch(/Кобзар\s*00:30.*Вий\s*23:30/s)
+  })
+
+  it('only the filters that find something are offered', async () => {
+    i18n.global.locale.value = 'ru'
+    const chips = (w: Awaited<ReturnType<typeof open>>) => w.findAll('[aria-pressed]').map((b) => b.text())
+    expect(chips(await open())).toEqual(['Все', 'Слушаю', 'Прослушано'])
+    api.getHistoryActions.mockResolvedValue(['listen'])
+    expect(chips(await open())).toEqual([])
+  })
+
+  it('the filter goes away with its last entry', async () => {
+    i18n.global.locale.value = 'ru'
+    api.deleteHistoryEntry.mockResolvedValue({ ok: true })
+    const w = await open()
+    await w
+      .findAll('[aria-pressed]')
+      .find((b) => b.text() === 'Прослушано')!
+      .trigger('click')
+    await flushPromises()
+    expect(api.getHistory).toHaveBeenLastCalledWith({ action: 'done' })
+    api.getHistoryActions.mockResolvedValue(['listen'])
+    await w.get('button[aria-label="Удалить"]').trigger('click')
+    await flushPromises()
+    expect(api.getHistory).toHaveBeenLastCalledWith({})
   })
 
   it('a failure is not an empty history', async () => {

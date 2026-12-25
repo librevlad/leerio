@@ -152,12 +152,14 @@ export function useAuth() {
     return checkPromise
   }
 
-  /** The new name of the account, as the server has saved it */
-  function setName(name: string) {
+  /** What was changed in the account, as the server has saved it */
+  function changeUser(saved: Partial<Pick<User, 'name' | 'email'>>) {
     if (!user.value) return
-    user.value = { ...user.value, name }
+    user.value = { ...user.value, ...saved }
     rememberUser()
   }
+  const setName = (name: string) => changeUser({ name })
+  const setEmail = (email: string) => changeUser({ email })
 
   function cancelPendingCheck() {
     if (checkAbort) {
@@ -245,6 +247,7 @@ export function useAuth() {
     deletionRequest,
     user,
     setName,
+    setEmail,
     loading,
     serverReachable,
     isLoggedIn,
