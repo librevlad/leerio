@@ -1,10 +1,11 @@
 import { createApp } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import { registerSW } from 'virtual:pwa-register'
 import App from './App.vue'
 import router from './router'
 import i18n from './i18n'
 import ripple from './directives/ripple'
+import { usePlayer } from './composables/usePlayer'
+import { followUpdates } from './utils/appUpdate'
 import './style.css'
 
 if (Capacitor.isNativePlatform()) {
@@ -15,7 +16,7 @@ if (Capacitor.isNativePlatform()) {
     .then((regs) => regs.forEach((r) => r.unregister()))
     .catch(() => {})
 } else {
-  registerSW({ immediate: true })
+  followUpdates(router, () => usePlayer().isPlaying.value)
   void caches?.delete('api-cache') // earlier versions kept answers about a person in it
 }
 

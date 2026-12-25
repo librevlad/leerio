@@ -147,6 +147,17 @@ describe('useLocalBooks', () => {
     expect(localBooks.value[1]!.id).toBe('lb:2')
   })
 
+  it('a book of a restored backup gets its notes back once its files are added; a second copy is another book', async () => {
+    const { addLocalBook } = await getComposable()
+    const { useLocalData } = await import('./useLocalData')
+    const { deviceBook } = await import('../utils/deviceBook')
+    await useLocalData().rememberBook(deviceBook({ id: 'lb:old', title: 'Кобзар', author: 'Шевченко', tracks: [] }))
+    const add = (title: string) => addLocalBook([new File([''], '1.mp3')], { title, author: 'Шевченко' })
+    expect((await add('Катерина')).id).not.toBe('lb:old')
+    expect((await add('Кобзар')).id).toBe('lb:old')
+    expect((await add('Кобзар')).id).not.toBe('lb:old')
+  })
+
   it('returns empty array when localStorage is empty', async () => {
     const { localBooks } = await getComposable()
     expect(localBooks.value).toEqual([])

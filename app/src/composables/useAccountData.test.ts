@@ -174,6 +174,40 @@ describe('two people on one device', () => {
     expect(push).not.toHaveBeenCalled() // reopened, not pushed: old screens hold Anna's books
   })
 
+  it('the session has expired: the notes are put aside, and wait for their owner next to what a guest writes', async () => {
+    const app = await annaListens()
+    await app.local.setRecord('notes', '7', 'Аннина')
+    cookie = null
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    const expired = await openApp()
+    await expired.auth.checkAuth()
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(await expired.local.getRecords('notes')).toEqual({})
+    expect(await expired.local.getBookmarks('7')).toEqual([])
+
+    const reopened = await openApp()
+    await reopened.auth.checkAuth()
+    expect(reload).toHaveBeenCalledTimes(1)
+    await reopened.local.setRecord('notes', '7', 'Гостя')
+    await reopened.signIn('anna')
+    expect(await reopened.local.getRecord('notes', '7')).toBe('Аннина\n\nГостя')
+    reload.mockRestore()
+  })
+
+  it('what was put aside and not brought back in full comes back at the start, without a connection too', async () => {
+    const app = await annaListens()
+    const { set, createStore } = await import('../test/idbMemory')
+    const { clearAccountData, readAccountData, readAccountStash } = await import('./useLocalData')
+    await set('anna', await readAccountData(), createStore('leerio-account-stash'))
+    await clearAccountData()
+    void app
+    offline = true
+    const next = await openApp()
+    await next.auth.checkAuth()
+    expect(await next.local.getProgress('7')).toBe(40)
+    expect(await readAccountStash('anna')).toBeUndefined()
+  })
+
   it('a replacement killed half-way is finished on the next sign-in', async () => {
     const app = await annaListens()
     const { set, createStore } = await import('../test/idbMemory')

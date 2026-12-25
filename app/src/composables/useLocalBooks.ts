@@ -79,8 +79,13 @@ async function deleteBlobs(prefix: string) {
   })
 }
 
-function generateId(): string {
-  return `lb:${crypto.randomUUID()}`
+/** A book known from a restored backup gets its bookmarks and notes back once its files are added again */
+async function idFor(title: string, author: string): Promise<string> {
+  const here = new Set(loadMeta().map((book) => book.id))
+  const known = (await useLocalData().getKnownBooks()).find(
+    (book) => book.id.startsWith('lb:') && !here.has(book.id) && book.title === title && book.author === author,
+  )
+  return known?.id ?? `lb:${crypto.randomUUID()}`
 }
 
 const PROBE_TIMEOUT_MS = 10_000
@@ -139,7 +144,7 @@ export function useLocalBooks() {
     files: File[],
     meta: { title: string; author: string; coverDataUrl?: string },
   ): Promise<LocalBook> {
-    const id = generateId()
+    const id = await idFor(meta.title, meta.author)
     const tracks: LocalTrack[] = []
 
     if (!files.length) throw new Error('No audio files selected')

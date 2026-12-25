@@ -1,16 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { parseBackup, restoreBackup } from './backup'
+import { useLocalBooks } from '../composables/useLocalBooks'
+import { useLocalData } from '../composables/useLocalData'
+import { STORAGE } from '../constants/storage'
+import { clearAll } from '../test/idbMemory'
+import type { Bookmark, LocalBook } from '../types'
+import { createBackup, parseBackup, restoreBackup } from './backup'
 
-vi.mock('../composables/useLocalData', () => ({
-  exportLocalData: vi.fn(async () => ({})),
-  importLocalData: vi.fn(async () => undefined),
-}))
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
 
 const documentOf = (preferences: Record<string, string>) =>
   JSON.stringify({ format: 'leerio-backup', version: 1, created: '2026-12-02', preferences, data: {} })
 
+const fromFiles: LocalBook = { id: 'lb:1', title: 'Свій запис', author: 'Автор', tracks: [], addedAt: '' }
+
 describe('portable backup', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => {
+    localStorage.clear()
+    clearAll()
+    useLocalBooks().localBooks.value = []
+  })
 
   it('refuses account and entitlement secrets', () => {
     expect(() => parseBackup(documentOf({ leerio_user: '{}' }))).toThrow()
@@ -33,5 +41,52 @@ describe('portable backup', () => {
   it('rejects invalid positions before modifying the library', async () => {
     await expect(restoreBackup(documentOf({ leerio_pos_a: '{"track_index":-1,"position":0}' }))).rejects.toThrow()
     expect(localStorage.length).toBe(0)
+  })
+
+  it('an empty device can be saved as well', async () => {
+    expect(parseBackup(await createBackup()).books).toEqual([])
+  })
+
+  it('everything written about books comes back on another device', async () => {
+    const local = useLocalData()
+    localStorage.setItem(STORAGE.LOCAL_BOOKS, JSON.stringify([fromFiles]))
+    useLocalBooks().localBooks.value = [fromFiles]
+    localStorage.setItem('leerio_pos_7', JSON.stringify({ track_index: 1, position: 20 }))
+    await local.setProgress('7', 42)
+    await local.setPosition('7', { track_index: 1, position: 20 })
+    await local.setSettings({ yearly_goal: 12 })
+    await local.setRecord('statuses', '7', 'reading')
+    await local.setRecord('notes', 'lb:1', 'Думка')
+    await local.setRecord('tags', '7', ['дорога'])
+    await local.setRecord('ratings', '7', 5)
+    // What one server and one account know about them stays behind
+    await local.markChanged('ratings', '7')
+    await local.setBase('notes', '7', 'Стара')
+    await local.addBookmark('lb:1', { track: 1, time: 5, note: 'тут', ts: '', serverId: 9, base: 'там' } as Bookmark)
+    await local.addQuote({ text: 'Рядок', book: 'Кобзар', author: '', ts: '', serverId: 3, base: 'Рядок' })
+    await local.addQuote({ text: 'Стерта', book: 'Кобзар', author: '', ts: '', serverId: 4, deleted: true })
+    await local.saveCollection({ id: 5, name: 'Полиця', books: ['7', 'lb:1'], description: '', created: '' })
+    const file = await createBackup()
+
+    localStorage.clear()
+    clearAll()
+    useLocalBooks().localBooks.value = []
+    await restoreBackup(file)
+
+    expect(localStorage.getItem('leerio_pos_7')).toContain('20')
+    expect(await local.getAllProgress()).toEqual({ '7': 42 })
+    expect(await local.getPosition('7')).toEqual({ track_index: 1, position: 20 })
+    expect(await local.getSettings()).toMatchObject({ yearly_goal: 12 })
+    expect(await local.getRecords('statuses')).toEqual({ '7': 'reading' })
+    expect(await local.getRecords('notes')).toEqual({ 'lb:1': 'Думка' })
+    expect(await local.getRecords('tags')).toEqual({ '7': ['дорога'] })
+    expect(await local.getRecords('ratings')).toEqual({ '7': 5 })
+    expect((await local.getSyncRows('ratings')).size + (await local.getSyncRows('notes')).size).toBe(0)
+    expect(await local.getBookmarks('lb:1')).toEqual([expect.not.objectContaining({ serverId: 9 })])
+    expect(await local.storedQuotes()).toEqual([expect.objectContaining({ text: 'Рядок' })])
+    expect(await local.getCollections()).toMatchObject([{ name: 'Полиця', books: ['7', 'lb:1'] }])
+    // The book from files is named, though its sound is not here
+    expect(await local.getKnownBooks()).toMatchObject([{ id: 'lb:1', title: 'Свій запис', mp3_count: 0 }])
+    expect(parseBackup(await createBackup()).books).toEqual([{ id: 'lb:1', title: 'Свій запис', author: 'Автор' }])
   })
 })

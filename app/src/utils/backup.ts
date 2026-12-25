@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { exportLocalData, importLocalData, type BackupData } from '../composables/useLocalData'
+import { useLocalBooks } from '../composables/useLocalBooks'
+import { exportLocalData, importLocalData, useLocalData, type BackupData } from '../composables/useLocalData'
 import { STORAGE } from '../constants/storage'
+import { deviceBook } from './deviceBook'
 
 const MAX_BYTES = 16 * 1024 * 1024
 const SETTINGS = new Set<string>([STORAGE.VOLUME, STORAGE.PLAYBACK_RATE, STORAGE.LOCALE, STORAGE.LAST_PLAYED])
@@ -23,6 +25,14 @@ interface Backup {
   created: string
   preferences: Record<string, string>
   data: BackupData
+  /** Books added from files: their sound does not fit in, what is written about them needs their names */
+  books?: FileBook[]
+}
+
+interface FileBook {
+  id: string
+  title: string
+  author: string
 }
 
 const native = registerPlugin<{
@@ -88,6 +98,17 @@ function validBooks(value: unknown): boolean {
   )
 }
 
+function validFileBook(value: unknown): boolean {
+  return (
+    object(value) &&
+    typeof value.id === 'string' &&
+    keySafe(value.id) &&
+    value.id.startsWith('lb:') &&
+    typeof value.title === 'string' &&
+    typeof value.author === 'string'
+  )
+}
+
 function allowedPreference(key: string, value: string): boolean {
   if (key.startsWith(STORAGE.BOOK_RATE_PREFIX)) return Number(value) >= 0.25 && Number(value) <= 4
   if (key === STORAGE.SMART_REWIND) return value === 'true' || value === 'false'
@@ -119,7 +140,8 @@ export function parseBackup(json: string): Backup {
     raw.version !== 1 ||
     typeof raw.created !== 'string' ||
     !object(raw.preferences) ||
-    !object(raw.data)
+    !object(raw.data) ||
+    (raw.books !== undefined && !(Array.isArray(raw.books) && raw.books.every(validFileBook)))
   ) {
     throw new Error('Unsupported backup')
   }
@@ -146,6 +168,13 @@ export function parseBackup(json: string): Backup {
   return raw as unknown as Backup
 }
 
+/** Those on the device, and those known from a backup restored before */
+async function fileBooks(): Promise<FileBook[]> {
+  const known = (await useLocalData().getKnownBooks()).filter((book) => book.id.startsWith('lb:'))
+  const books = [...known, ...useLocalBooks().localBooks.value]
+  return [...new Map(books.map(({ id, title, author }) => [id, { id, title, author }])).values()]
+}
+
 export async function createBackup(): Promise<string> {
   const preferences: Record<string, string> = {}
   for (let i = 0; i < localStorage.length; i++) {
@@ -165,6 +194,7 @@ export async function createBackup(): Promise<string> {
     created: new Date().toISOString(),
     preferences,
     data: await exportLocalData(),
+    books: await fileBooks(),
   }
   const json = JSON.stringify(payload)
   parseBackup(json)
@@ -174,6 +204,10 @@ export async function createBackup(): Promise<string> {
 export async function restoreBackup(json: string): Promise<void> {
   const backup = parseBackup(json)
   await importLocalData(backup.data)
+  const { rememberBook } = useLocalData()
+  const { getLocalBook } = useLocalBooks()
+  for (const book of backup.books ?? [])
+    if (!getLocalBook(book.id)) await rememberBook(deviceBook({ ...book, tracks: [] }))
   for (const [key, value] of Object.entries(backup.preferences)) {
     if (key === STORAGE.FS_BOOKS) {
       const current = JSON.parse(localStorage.getItem(key) || '{}')

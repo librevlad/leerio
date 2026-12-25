@@ -225,8 +225,8 @@ export async function clearAccountData(): Promise<void> {
   for (const [name, store] of Object.entries(personalStores)) {
     for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await idb.del(key, store)
   }
-  // Answers of the server kept for offline are the leaving person's too
-  for (const key of await keys(booksStore)) await idb.del(key, booksStore)
+  // Answers of the server kept for offline are the leaving person's too; books added from files are the device's
+  for (const key of await keys(booksStore)) if (!String(key).startsWith('lb:')) await idb.del(key, booksStore)
   const cached = Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.CACHE_PREFIX))
   for (const key of [...accountLocalKeys(), ...cached]) localStorage.removeItem(key)
   // Where the browser refuses this storage, nothing is kept in it either
@@ -534,7 +534,7 @@ export function useLocalData() {
     await set(CATALOG_KEY, books, booksStore)
   }
 
-  /** A server book that was opened or listened to: it may be missing from the public catalog */
+  /** A server book that was opened or listened to, a book of a restored backup: neither is in the public catalog */
   async function rememberBook(book: Book): Promise<void> {
     // A copy without Vue's proxies, which IndexedDB refuses
     await set(book.id, JSON.parse(JSON.stringify(book)), booksStore)
@@ -544,7 +544,7 @@ export function useLocalData() {
     return get<Book>(bookId, booksStore)
   }
 
-  /** Every server book this device has met */
+  /** Every book this device has met */
   async function getKnownBooks(): Promise<Book[]> {
     const rows = (await entries(booksStore)) as [IDBValidKey, Book | Book[]][]
     return rows.flatMap(([, value]) => value)

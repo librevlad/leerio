@@ -30,6 +30,9 @@ function rememberUser() {
   }
 }
 
+/** Another person's data was replaced: screens in memory must be reopened */
+let replacedAnother = false
+
 /** A sign-out the full storage could not take */
 let leaving = false
 const signedOut = () => leaving || localStorage.getItem(STORAGE.SIGNED_OUT) !== null
@@ -70,9 +73,6 @@ async function finishSignOut(): Promise<boolean> {
 }
 onReconnectPermanent(() => void finishSignOut())
 
-/** True once a sign-in replaced another person's data: screens in memory must be reopened */
-let replacedAnother = false
-
 async function signIn(data: User): Promise<User> {
   // Before `user` changes: everything that syncs or saves waits for it
   if (await claimAccountData(data.user_id)) replacedAnother = true
@@ -101,9 +101,9 @@ export function useAuth() {
     checkPromise = (async () => {
       loading.value = true
       try {
-        await finishInterruptedSwitch()
+        if (await finishInterruptedSwitch()) replacedAnother = true
         // Killed before the data of the one who signed out was put aside
-        if (signedOut() && sessionAccount() !== '') await claimAccountData('')
+        if (signedOut() && sessionAccount() !== '' && (await claimAccountData(''))) replacedAnother = true
         if (!(await finishSignOut())) throw new Error('The sign-out has not reached the server')
         const res = await fetch(apiUrl('/auth/me'), {
           credentials: 'include',
@@ -114,14 +114,16 @@ export function useAuth() {
         if (res.ok) {
           const data = await res.json()
           if (checkAbort !== controller) return !!user.value
-          await confirmAccountData(data.user_id)
+          if (await confirmAccountData(data.user_id)) replacedAnother = true
           if (checkAbort !== controller) return !!user.value
           user.value = data
           rememberUser()
           return true
         }
         if (res.status === 401 || res.status === 403) {
-          await settleOwner()
+          // The session is over: what the person left waits for their next sign-in
+          if (await confirmAccountData('')) replacedAnother = true
+          if (checkAbort !== controller) return !!user.value
           user.value = null
           rememberUser()
           return false
@@ -146,6 +148,7 @@ export function useAuth() {
           checked.value = true
           checkPromise = null
           checkAbort = null
+          if (replacedAnother) window.location.reload()
         }
       }
     })()
