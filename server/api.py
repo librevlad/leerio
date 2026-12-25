@@ -13,6 +13,7 @@ import os
 import random
 import re
 import shutil
+import threading
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -48,6 +49,7 @@ from .core import (
     LABEL_TO_FOLDER,
     LIST_TO_STATUS,
     STATUS_STYLE,
+    catalog_mp3_files,
     compute_achievements,
     estimate_personal_duration_hours,
     find_similar,
@@ -237,7 +239,7 @@ def _audio_files(book_path: Path) -> list[Path]:
 
 def _stream_from_filesystem(book_path: Path, track_index: int, request: Request, personal: bool = False):
     """Stream an audio file from the local filesystem with Range support."""
-    audio_files = _audio_files(book_path) if personal else sorted(book_path.rglob("*.mp3"), key=lambda f: str(f))
+    audio_files = _audio_files(book_path) if personal else catalog_mp3_files(book_path)
     if track_index < 0 or track_index >= len(audio_files):
         raise HTTPException(404, "Track not found")
 
@@ -440,6 +442,8 @@ async def lifespan(app: FastAPI):
     check_jwt_secret()
     db.init_db()
     db.sync_books()
+    # Reads every new file: the server answers meanwhile
+    threading.Thread(target=db.measure_tracks, daemon=True).start()
     yield
 
 

@@ -307,23 +307,9 @@ def estimate_personal_duration_hours(path: Path) -> float | None:
     return total / 3600 if total > 0 else None
 
 
-def count_mp3(path: Path) -> int:
-    return sum(1 for f in path.rglob("*.mp3"))
-
-
-def estimate_duration_hours(path: Path) -> float | None:
-    """Estimate audiobook duration in hours using mutagen (fast: reads headers only)."""
-    try:
-        from mutagen.mp3 import MP3
-    except ImportError:
-        return None
-    total = 0.0
-    for f in path.rglob("*.mp3"):
-        try:
-            total += MP3(str(f)).info.length
-        except Exception:
-            pass
-    return total / 3600 if total > 0 else None
+def catalog_mp3_files(path: Path) -> list[Path]:
+    """The chapters of a catalog book: the place in this list is the number of the chapter."""
+    return sorted(path.rglob("*.mp3"), key=str)
 
 
 def fmt_duration(hours: float | None) -> str:

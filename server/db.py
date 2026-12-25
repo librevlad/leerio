@@ -825,8 +825,7 @@ def _sync_books_from_filesystem():
     from .core import (
         BOOKS_DIR,
         CATEGORIES,
-        count_mp3,
-        estimate_duration_hours,
+        catalog_mp3_files,
         folder_size_mb,
         make_slug,
         parse_folder_name,
@@ -862,19 +861,18 @@ def _sync_books_from_filesystem():
             if slug in existing_slugs:
                 continue
 
-            mp3_count = count_mp3(book_dir)
-            if mp3_count == 0:
+            mp3s = catalog_mp3_files(book_dir)
+            if not mp3s:
                 continue
 
             has_cover = any(book_dir.glob("cover.*"))
-            duration_hours = estimate_duration_hours(book_dir) or 0.0
             size_mb = folder_size_mb(book_dir)
             s3_prefix = f"{cat}/{folder}"
 
             conn.execute(
                 """INSERT INTO books (slug, title, author, reader, category, folder,
-                   s3_prefix, has_cover, mp3_count, duration_hours, size_mb)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   s3_prefix, has_cover, mp3_count, size_mb)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     slug,
                     title,
@@ -884,8 +882,7 @@ def _sync_books_from_filesystem():
                     folder,
                     s3_prefix,
                     int(has_cover),
-                    mp3_count,
-                    duration_hours,
+                    len(mp3s),
                     size_mb,
                 ),
             )
@@ -893,7 +890,6 @@ def _sync_books_from_filesystem():
             inserted += 1
 
             book_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-            mp3s = sorted(book_dir.rglob("*.mp3"), key=lambda f: str(f))
             for idx, mp3 in enumerate(mp3s):
                 conn.execute(
                     "INSERT INTO tracks (book_id, idx, filename, s3_key) VALUES (?, ?, ?, ?)",
@@ -903,6 +899,44 @@ def _sync_books_from_filesystem():
     conn.commit()
     if inserted:
         logger.info("Synced %d new books from filesystem", inserted)
+
+
+def measure_tracks():
+    """Fill in the length and size of catalog files not looked at yet.
+
+    A size without a length marks a file that could not be read: it is not tried again.
+    """
+    from .core import BOOKS_DIR, catalog_mp3_files
+    from .ingest.extract_metadata import extract_track_duration
+
+    conn = _get_conn()
+    books = conn.execute(
+        """SELECT id, category, folder FROM books WHERE id IN
+           (SELECT book_id FROM tracks WHERE duration = 0 AND size_bytes = 0)"""
+    ).fetchall()
+    for book in books:
+        files = catalog_mp3_files(BOOKS_DIR / book["category"] / book["folder"])
+        waiting = conn.execute(
+            "SELECT id, idx, filename FROM tracks WHERE book_id = ? AND duration = 0 AND size_bytes = 0", (book["id"],)
+        ).fetchall()
+        measured = []
+        for track in waiting:
+            file = files[track["idx"]] if track["idx"] < len(files) else None
+            if not file or file.name != track["filename"]:
+                continue
+            try:
+                measured.append((round(extract_track_duration(file), 2), file.stat().st_size, track["id"]))
+            except OSError as e:
+                logger.warning("Cannot look at %s: %s", file, e)
+        if not measured:
+            continue
+        conn.executemany("UPDATE tracks SET duration = ?, size_bytes = ? WHERE id = ?", measured)
+        conn.execute(
+            """UPDATE books SET duration_hours = (SELECT SUM(duration) / 3600 FROM tracks WHERE book_id = books.id)
+               WHERE id = ? AND COALESCE(duration_hours, 0) = 0""",
+            (book["id"],),
+        )
+        conn.commit()
 
 
 # ===========================================================================
