@@ -43,10 +43,22 @@ def _get_conn() -> sqlite3.Connection:
     return conn
 
 
+class Connection(sqlite3.Connection):
+    """Shared by the requests of one thread: a failed one leaves nothing half-done, and no lock, to the next."""
+
+    def execute(self, *args) -> sqlite3.Cursor:
+        try:
+            return super().execute(*args)
+        except sqlite3.Error:
+            self.rollback()
+            raise
+
+
 @contextmanager
 def writing():
     """The lock is taken before the first read, so nothing changes between what is read here and what is written."""
     with _get_conn() as conn:
+        conn.rollback()
         conn.execute("BEGIN IMMEDIATE")
         yield conn
 
@@ -55,13 +67,14 @@ def writing():
 def reading():
     """Everything read inside is of one moment."""
     with _get_conn() as conn:
+        conn.rollback()
         conn.execute("BEGIN")
         yield conn
 
 
 def _fresh_conn() -> sqlite3.Connection:
     """Create a new connection."""
-    conn = sqlite3.connect(str(DB_PATH), timeout=30)
+    conn = sqlite3.connect(str(DB_PATH), timeout=30, factory=Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -1066,15 +1079,8 @@ def note_change(
 
 
 def get_user_settings(user_id: str) -> dict:
-    """Return user settings, creating defaults if missing."""
-    conn = _get_conn()
-    row = conn.execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,)).fetchone()
-    if row:
-        return dict(row)
-    # Create defaults
-    conn.execute("INSERT INTO user_settings (user_id) VALUES (?)", (user_id,))
-    conn.commit()
-    return {"user_id": user_id, "yearly_goal": 24, "playback_speed": 1.0}
+    row = _get_conn().execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,)).fetchone()
+    return dict(row) if row else {"user_id": user_id, "yearly_goal": 24, "playback_speed": 1.0}
 
 
 def update_user_settings(user_id: str, **kwargs) -> dict:
@@ -1461,14 +1467,8 @@ def get_dashboard_data(user_id: str, year: str) -> dict:
         (user_id, user_id, user_id, f"{year}-01-01"),
     ).fetchone()
 
-    # 4. Settings (creates defaults if missing — side-effect kept)
-    settings_row = conn.execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,)).fetchone()
-    if not settings_row:
-        conn.execute("INSERT INTO user_settings (user_id) VALUES (?)", (user_id,))
-        conn.commit()
-        settings = {"user_id": user_id, "yearly_goal": 24, "playback_speed": 1.0}
-    else:
-        settings = dict(settings_row)
+    # 4. Settings
+    settings = get_user_settings(user_id)
 
     # 5. Random quote
     quote_row = conn.execute(

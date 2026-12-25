@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from server import db
+from server import db, records
 
 from .conftest import TEST_USER
 from .test_records import OTHER, act_as, client, device  # noqa: F401
@@ -155,3 +155,18 @@ def test_an_earlier_app_still_shows_the_catalog_and_signs_out(client):  # noqa: 
 def test_the_phone_may_read_the_refusal(client):  # noqa: F811
     answer = client.get("/api/auth/me", headers={"X-Leerio-App": "", "Origin": "https://localhost"})
     assert answer.headers["access-control-allow-origin"] == "https://localhost"
+
+
+def test_a_failed_request_leaves_nothing_open_to_the_next(client):  # noqa: F811
+    """Requests of one thread share a connection: a transaction left open refused the records and kept the lock."""
+    add = f"INSERT INTO user_settings (user_id) VALUES ('{TEST_USER['user_id']}')"
+    conn = db._get_conn()
+    conn.execute(add)
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(add)
+    assert not conn.in_transaction
+    conn.execute("UPDATE users SET name = name")  # broken off before its commit
+    assert conn.in_transaction
+    records.read(TEST_USER["user_id"])
+    assert not conn.in_transaction
