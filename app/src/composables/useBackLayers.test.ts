@@ -6,6 +6,7 @@ import type { Router } from 'vue-router'
 const page = { render: () => null }
 const player = ref(false)
 const sheet = ref(false)
+const keepSheet = ref(false)
 
 let router: Router
 let wrapper: VueWrapper
@@ -39,7 +40,10 @@ async function start() {
     setup() {
       const close = (overlay: typeof player) => () => (overlay.value = false)
       useBackLayer(() => player.value, close(player))
-      useBackLayer(() => sheet.value, close(sheet))
+      useBackLayer(
+        () => sheet.value,
+        () => (sheet.value = keepSheet.value),
+      )
       return () => h(RouterView)
     },
   })
@@ -77,6 +81,19 @@ describe('Back closes what is on top before it leaves the page', () => {
     expect([player.value, sheet.value, at().shown]).toEqual([false, false, '/book'])
     await back()
     expect(at()).toMatchObject({ path: '/library', shown: '/library' })
+  })
+
+  it('a sheet that keeps unsaved text open is still what the next Back is about', async () => {
+    keepSheet.value = true
+    sheet.value = true
+    await settled()
+    await back()
+    expect([sheet.value, at().shown, at().overlays]).toEqual([true, '/book', 1])
+    keepSheet.value = false
+    await back()
+    expect([sheet.value, at().shown]).toEqual([false, '/book'])
+    await back()
+    expect(at().shown).toBe('/library')
   })
 
   it('closed by a button, it leaves no entry behind', async () => {

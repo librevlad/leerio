@@ -5,7 +5,7 @@ import i18n from '../i18n'
 import { useBooks } from '../composables/useBooks'
 import { useLocalData } from '../composables/useLocalData'
 import { useToast } from '../composables/useToast'
-import { clearAll } from '../test/idbMemory'
+import { clearAll, storage } from '../test/idbMemory'
 import type { Book } from '../types'
 import MemoryView from './MemoryView.vue'
 
@@ -97,5 +97,16 @@ describe('Memory', () => {
     toasts.value[toasts.value.length - 1]!.action!.run()
     await flushPromises()
     expect(await stored()).toEqual(['Нова думка'])
+  })
+
+  it('a change that cannot be saved stays in its field', async () => {
+    const w = await open()
+    await w.get('button[aria-label="Изменить"]').trigger('click')
+    await w.get('textarea').setValue('Нова думка')
+    storage.beforeWrite = () => Promise.reject(new Error('full'))
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    storage.beforeWrite = undefined
+    expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('Нова думка')
   })
 })

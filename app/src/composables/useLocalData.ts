@@ -325,12 +325,24 @@ export function useLocalData() {
 
   // ── Order of chapters ────────────────────────────────────────
   /**
-   * The chapters of a book were put in another order (`order[new] = old`): the saved place and the
-   * bookmarks stay with their file. Returns the way back.
+   * The chapters of a book have changed: `order[new] = old`, -1 for an added one. The saved place and the
+   * bookmarks stay with their file. A removed chapter takes its bookmarks along, and a place in it moves to
+   * the chapter that followed. Returns the way back.
    */
   async function moveChapters(bookId: string, order: number[]): Promise<() => Promise<void>> {
     const placeOf = new Map(order.map((from, to) => [from, to]))
-    const moved = (index: number) => placeOf.get(index) ?? index
+    function movedPlace(place: PlaybackPosition): PlaybackPosition {
+      const { track_index: was, finished } = place
+      const next = [...placeOf.keys()].filter((index) => index > was).sort((a, b) => a - b)[0]
+      const now = placeOf.get(was)
+      const moved = {
+        ...place,
+        track_index: now ?? placeOf.get(next ?? -1) ?? 0,
+        ...(now === undefined && { position: 0 }),
+      }
+      // Chapters added after the end: the book goes on
+      return finished && moved.track_index !== order.length - 1 ? { ...moved, finished: false } : moved
+    }
     const key = `${STORAGE.POSITION_PREFIX}${bookId}`
     const bookmarks = await storedBookmarks(bookId)
     const position = await getPosition(bookId)
@@ -345,15 +357,15 @@ export function useLocalData() {
       if (bookmarks.length) {
         await set(
           bookId,
-          bookmarks.map((b) => ({ ...b, track: moved(b.track) })),
+          bookmarks.flatMap((b) => (placeOf.has(b.track) ? { ...b, track: placeOf.get(b.track)! } : [])),
           bookmarkStore,
         )
       }
-      if (position) await setPosition(bookId, { ...position, track_index: moved(position.track_index) })
+      if (position) await setPosition(bookId, movedPlace(position))
       // Last and without a pause before the caller goes on: the player saves its place every second
       instant = localStorage.getItem(key)
       const place = readJson(instant) as PlaybackPosition | null
-      if (place) localStorage.setItem(key, JSON.stringify({ ...place, track_index: moved(place.track_index) }))
+      if (place) localStorage.setItem(key, JSON.stringify(movedPlace(place)))
       return undo
     } catch (error) {
       await undo().catch(() => {})
@@ -393,6 +405,27 @@ export function useLocalData() {
   /** Confirmed as it was at `at`: a change made since then still waits */
   async function clearPending(kind: Kind, bookId: string, at: number): Promise<void> {
     if ((await get<number>(`${kind}:${bookId}`, pendingStore)) === at) await del(`${kind}:${bookId}`, pendingStore)
+  }
+
+  // ── A deleted book ───────────────────────────────────────────
+  async function forgetPlace(bookId: string): Promise<void> {
+    localStorage.removeItem(`${STORAGE.POSITION_PREFIX}${bookId}`)
+    await Promise.all([progressStore, positionStore].map((store) => del(bookId, store)))
+  }
+
+  /** Everything kept under the book's own name; quotes and collections only refer to it */
+  async function forgetBook(bookId: string): Promise<void> {
+    const kinds = Object.keys(recordStores) as Kind[]
+    const stores = [statusStore, bookmarkStore, trackMetaStore, booksStore, ...Object.values(recordStores)]
+    await Promise.all([
+      forgetPlace(bookId),
+      ...stores.map((store) => del(bookId, store)),
+      ...kinds.map((kind) => del(`${kind}:${bookId}`, pendingStore)),
+    ])
+    localStorage.removeItem(`${STORAGE.BOOK_RATE_PREFIX}${bookId}`)
+    if ((readJson(localStorage.getItem(STORAGE.LAST_PLAYED)) as { id?: string } | null)?.id === bookId) {
+      localStorage.removeItem(STORAGE.LAST_PLAYED)
+    }
   }
 
   // ── Quotes and collections ───────────────────────────────────
@@ -527,6 +560,8 @@ export function useLocalData() {
     getPending,
     markPending,
     clearPending,
+    forgetPlace,
+    forgetBook,
     // Quotes
     storedQuotes,
     getQuotes,

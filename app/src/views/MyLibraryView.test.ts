@@ -2,24 +2,39 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { enableAutoUnmount, mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import i18n from '../i18n'
+import { useBooks } from '@/composables/useBooks'
+import { useLocalData } from '@/composables/useLocalData'
 import { useRecords } from '@/composables/useRecords'
+import { clearAll } from '@/test/idbMemory'
+import { ApiError } from '@/utils/apiError'
 import MyLibraryView from './MyLibraryView.vue'
 
 vi.mock('idb-keyval', () => import('@/test/idbMemory'))
-const env = vi.hoisted(() => ({ native: true, server: false, cloud: false }))
+const env = vi.hoisted(() => ({ native: true, server: false, cloud: false, signedIn: false }))
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => env.native, getPlatform: () => (env.native ? 'android' : 'web') },
   registerPlugin: () => ({}),
 }))
-vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ serverReachable: ref(env.server) }) }))
+vi.mock('@/composables/useAuth', () => ({
+  useAuth: () => ({ serverReachable: ref(env.server), isLoggedIn: ref(env.signedIn) }),
+}))
+const api = vi.hoisted(() => ({
+  getBooks: vi.fn(),
+  setProgress: vi.fn(async () => {}),
+  removeBookStatus: vi.fn(async () => {}),
+  getAllTagsMap: vi.fn(async () => ({})),
+}))
+vi.mock('@/api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', userBookCoverUrl: () => '' }))
 vi.mock('@/composables/useCloud', () => ({ useCloud: () => ({ available: ref(env.cloud) }) }))
+const server = vi.hoisted(() => ({ error: { value: null as unknown }, load: vi.fn(async () => {}) }))
 vi.mock('@/composables/useUserBooks', () => ({
   useUserBooks: () => ({
     userBooks: ref([]),
     ttsJobs: ref([]),
     loading: ref(false),
-    loadUserBooks: vi.fn(() => Promise.resolve()),
+    error: server.error,
+    loadUserBooks: server.load,
     loadTTSJobs: vi.fn(() => Promise.resolve()),
     deleteBook: vi.fn(),
     pollJob: vi.fn(),
@@ -59,6 +74,13 @@ vi.mock('@/composables/usePlayer', () => ({
   usePlayer: () => ({ currentBook: current, closePlayer }),
   resumePosition: () => null,
 }))
+beforeEach(() => {
+  env.signedIn = false
+  server.error.value = null
+  server.load.mockClear()
+  api.getBooks.mockReset().mockResolvedValue([])
+  useBooks().books.value = []
+})
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
@@ -133,7 +155,7 @@ describe('My Library: removing a book from the device folders', () => {
 
   it('the book leaves the list, and the question says the files stay', async () => {
     const { w, question } = await tapTrash(true)
-    expect(question).toBe('Убрать «Харизма» из библиотеки? Файлы останутся на устройстве')
+    expect(question).toBe('Убрать «Харизма»? Прогресс, закладки и заметки удалятся, файлы останутся на устройстве')
     expect(scanner.removed).toEqual(['fs:Харизма'])
     expect(toast.success).toHaveBeenCalledWith('Убрано из библиотеки')
     expect(w.text()).not.toContain('Харизма')
@@ -248,5 +270,100 @@ describe('My Library: search and order', () => {
     expect(titles(w)).toEqual(['Вий'])
     await searchFor(w, 'СТРАШНЕ')
     expect(titles(w)).toEqual(['Вий'])
+  })
+})
+
+describe('My Library: books of the catalog', () => {
+  const book = (id: string, title: string, more = {}) => ({ id, title, author: '', category: '', progress: 0, ...more })
+  const titles = (w: ReturnType<typeof mount>) => w.findAll('p.line-clamp-2').map((p) => p.text())
+  const local = useLocalData()
+
+  beforeEach(() => {
+    localStorage.clear()
+    clearAll()
+    for (const id of Object.keys(scanner.books)) delete scanner.books[id]
+    device.books = []
+    i18n.global.locale.value = 'ru'
+    Object.assign(env, { native: false, server: true, signedIn: true })
+    toast.success.mockClear()
+  })
+
+  async function open() {
+    const w = mount(MyLibraryView, {
+      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true } },
+    })
+    await flushPromises()
+    return w
+  }
+
+  it('a status, progress or a tag puts a book here; "not interested" and the rest stay in the catalog', async () => {
+    await useRecords().saveBookRecord('tags', '3', ['дорога'])
+    api.getBooks.mockResolvedValue([
+      book('1', 'Кобзар', { book_status: 'want_to_read' }),
+      book('2', 'Вий', { progress: 12 }),
+      book('3', 'Нос'),
+      book('4', 'Тигролови', { book_status: 'rejected' }),
+      book('5', 'Мцыри'),
+    ])
+    const w = await open()
+    expect(titles(w).sort()).toEqual(['Вий', 'Кобзар', 'Нос'])
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'дорога')!
+      .trigger('click')
+    expect(titles(w)).toEqual(['Нос'])
+  })
+
+  it('a guest has them by what is kept on the device', async () => {
+    env.signedIn = false
+    await local.setBookStatus('1', 'reading')
+    api.getBooks.mockResolvedValue([book('1', 'Кобзар'), book('2', 'Вий')])
+    expect(titles(await open())).toEqual(['Кобзар'])
+  })
+
+  it('a finished book is marked, wherever it lives', async () => {
+    await local.setBookStatus('lb:1', 'done')
+    device.books = [
+      { id: 'lb:1', title: 'Своя', author: '', addedAt: '', tracks: [{}] },
+      { id: 'lb:2', title: 'Друга', author: '', addedAt: '', tracks: [{}] },
+    ]
+    api.getBooks.mockResolvedValue([book('1', 'Кобзар', { book_status: 'done' })])
+    const rows = (await open()).findAll('.group').map((row) => row.text())
+    expect(rows.filter((text) => text.includes('Прослушано'))).toEqual(
+      ['СвояПрослушано', 'КобзарПрослушано'].map((t) => expect.stringContaining(t)),
+    )
+  })
+
+  it('is taken out with its status, progress and tags', async () => {
+    vi.stubGlobal('confirm', () => true)
+    await useRecords().saveBookRecord('tags', '1', ['дорога'])
+    await local.setProgress('1', 40)
+    api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар', { book_status: 'reading', progress: 40 })])
+    api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар')])
+    const w = await open()
+    await w.get('button[aria-label="Удалить книгу"]').trigger('click')
+    await flushPromises()
+    expect(api.removeBookStatus).toHaveBeenCalledWith('1')
+    expect(api.setProgress).toHaveBeenCalledWith('1', 0)
+    expect(titles(w)).toEqual([])
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['an empty list', []],
+    ['books of the device', [{ id: 'lb:1', title: 'Своя', author: '', addedAt: '', tracks: [{}] }]],
+  ])('the server failed: an error with a retry next to %s, never "empty"', async (_name, books) => {
+    device.books = books
+    server.error.value = new ApiError(500, 'boom')
+    const w = await open()
+    expect(titles(w)).toEqual(books.map((b) => b.title))
+    expect(w.text()).toContain('Сервер Leerio не отвечает')
+    expect(w.text()).not.toContain('Ваша библиотека пуста')
+    server.load.mockClear()
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Повторить')!
+      .trigger('click')
+    expect(server.load).toHaveBeenCalled()
   })
 })

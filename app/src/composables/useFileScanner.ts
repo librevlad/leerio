@@ -14,8 +14,9 @@ import { ref } from 'vue'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { STORAGE } from '../constants/storage'
-import { compareFileNames, stripAudioExtension } from '../utils/audioFiles'
+import { chapterFileNames, compareFileNames, stripAudioExtension } from '../utils/audioFiles'
 import { fetchCoversForBooks } from './useBookCovers'
+import type { LocalBookChanges } from './useLocalBooks'
 import type { AudioEdition, FsBookMeta, FsTrack } from '../types'
 
 const SCAN_DIRS = ['Audiobooks', 'Download', 'Music']
@@ -213,11 +214,12 @@ export function useFileScanner() {
     const files: { rel: string; name: string; size: number }[] = []
     await collectAudio(path, '', 0, files)
     files.sort((a, b) => compareFileNames(a.rel, b.rel))
+    const names = chapterFileNames(files.map((f) => `${path}/${f.rel}`))
 
     return {
       tracks: files.map((f, i) => ({
         index: i,
-        filename: f.name,
+        filename: names[i]!,
         path: `${path}/${f.rel}`,
         duration: 0,
       })),
@@ -265,12 +267,13 @@ export function useFileScanner() {
     commit(next)
   }
 
-  /** `coverDataUrl`: empty takes the listener's own cover away, undefined leaves it */
-  function editFsBook(id: string, title: string, author: string, coverDataUrl?: string) {
+  /** The files are the listener's own: of the chapters only their names change, the order is that of the folder */
+  function editFsBook(id: string, title: string, author: string, { coverDataUrl, chapters }: LocalBookChanges = {}) {
     const book = fsBooks.value[id]
     if (!book) throw new Error('Book not found')
     const edited = { ...book, title, author }
     if (coverDataUrl !== undefined) edited.coverDataUrl = coverDataUrl || undefined
+    if (chapters) edited.tracks = book.tracks.map((track, i) => ({ ...track, filename: chapters[i]!.filename }))
     // Later scans skip known folders, so the correction stays
     const next = { ...fsBooks.value, [id]: edited }
     commit(next)

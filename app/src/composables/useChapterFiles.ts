@@ -1,5 +1,5 @@
-import { shallowRef } from 'vue'
-import { compareFileNames, filePath, moveItem } from '../utils/audioFiles'
+import { shallowRef, watch, type Ref, type ShallowRef } from 'vue'
+import { compareFileNames, filePath, guessBookMeta, moveItem } from '../utils/audioFiles'
 
 /** Files picked for a new book, in the order they will play */
 export function useChapterFiles(accepts: (file: File) => boolean) {
@@ -27,4 +27,15 @@ export function useChapterFiles(accepts: (file: File) => boolean) {
   }
 
   return { files, add, move, remove }
+}
+
+/** The files name the book until the listener does */
+export function useGuessedMeta(files: ShallowRef<File[]>, title: Ref<string>, author: Ref<string>) {
+  let guessed = { title: '', author: '' }
+  watch(files, () => {
+    const next = guessBookMeta(files.value)
+    if (title.value === guessed.title) title.value = next.title
+    if (author.value === guessed.author) author.value = next.author
+    guessed = next
+  })
 }

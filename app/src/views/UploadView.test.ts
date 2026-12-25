@@ -12,7 +12,7 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => ({}),
 }))
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ serverReachable: ref(env.server) }) }))
-vi.mock('@/composables/useNetwork', () => ({ useNetwork: () => ({ isOnline: ref(true) }) }))
+vi.mock('@/composables/useNetwork', () => ({ useNetwork: () => ({ isOnline: ref(true), saidByBar: () => false }) }))
 vi.mock('@/composables/usePlayer', () => ({ usePlayer: () => ({ loadBook: vi.fn(async () => {}) }) }))
 vi.mock('@/composables/useTelemetry', () => ({ useTracking: () => ({ track: vi.fn() }) }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
@@ -99,6 +99,7 @@ describe('files of a new book', () => {
     addLocalBook.mockRejectedValue(new UnplayableFilesError(['2.mp3']))
     const { w, path } = await open()
     await pick(w, '1.mp3', '2.mp3')
+    await w.get('input[placeholder="Название книги"]').setValue('Книга')
     await submit(w)
     await flushPromises()
     expect(toast.error).toHaveBeenCalledWith('Не воспроизводится: 2.mp3')
@@ -106,6 +107,46 @@ describe('files of a new book', () => {
     expect(names(w)).toEqual(['1.mp3', '2.mp3'])
     expect(path()).toBe('/upload')
   })
+})
+
+describe('a book just added', () => {
+  it('takes the place of the form: Back does not lead to an empty one', async () => {
+    const { w, router } = await open()
+    const replace = vi.spyOn(router, 'replace')
+    await pick(w, 'Кобзар 1.mp3', 'Кобзар 2.mp3')
+    await submit(w)
+    await flushPromises()
+    expect(addLocalBook.mock.calls[0]![1].title).toBe('Кобзар')
+    expect(replace).toHaveBeenCalledWith('/book/lb:1')
+  })
+
+  it('files named "Глава 1…" leave the title to the listener; what they typed is not touched', async () => {
+    const { w } = await open()
+    const title = () => (w.get('input[placeholder="Название книги"]').element as HTMLInputElement).value
+    await pick(w, 'Кобзар 1.mp3')
+    expect(title()).toBe('Кобзар 1')
+    await pick(w, 'Кобзар 2.mp3')
+    expect(title()).toBe('Кобзар')
+    await w.get('button[aria-label="Убрать «Кобзар 1.mp3»"]').trigger('click')
+    await w.get('button[aria-label="Убрать «Кобзар 2.mp3»"]').trigger('click')
+    await pick(w, 'Глава 1.mp3', 'Глава 2.mp3')
+    expect(title()).toBe('')
+    await w.get('input[placeholder="Название книги"]').setValue('Своя')
+    await pick(w, 'Глава 3.mp3')
+    expect(title()).toBe('Своя')
+  })
+})
+
+it('the chosen tab is brought into sight', async () => {
+  const into = vi.fn()
+  Element.prototype.scrollIntoView = function () {
+    into(this.textContent!.trim())
+  }
+  const { w } = await open()
+  expect(into).toHaveBeenLastCalledWith('С устройства')
+  await w.findAll('.scrollbar-hide button')[0]!.trigger('click')
+  await flushPromises()
+  expect(into).toHaveBeenLastCalledWith('Загрузить на сервер')
 })
 
 describe('leaving with something entered', () => {

@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import type { LocalBook, LocalTrack } from '../types'
 import { STORAGE } from '../constants/storage'
+import { chapterFileNames, filePath } from '../utils/audioFiles'
 import { useLocalData } from './useLocalData'
 
 const STORAGE_KEY = STORAGE.LOCAL_BOOKS
@@ -62,7 +63,7 @@ async function getBlob(key: string): Promise<Blob | undefined> {
   })
 }
 
-async function deleteBlobs(prefix: string) {
+async function deleteBlobs(prefix: string, except = new Set<string>()) {
   const db = await openDB()
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(DB_STORE, 'readwrite')
@@ -70,13 +71,21 @@ async function deleteBlobs(prefix: string) {
     const req = store.getAllKeys()
     req.onsuccess = () => {
       for (const key of req.result) {
-        if (String(key).startsWith(prefix)) store.delete(key)
+        if (String(key).startsWith(prefix) && !except.has(String(key))) store.delete(key)
       }
     }
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error ?? new Error('Storage transaction aborted'))
   })
+}
+
+function revokeUrls(of: (key: string) => boolean) {
+  for (const [key, url] of activeBlobUrls) {
+    if (!of(key)) continue
+    URL.revokeObjectURL(url)
+    activeBlobUrls.delete(key)
+  }
 }
 
 function generateId(): string {
@@ -122,11 +131,30 @@ export function saveErrorText(error: unknown, t: Translate, otherwise: string): 
   return t(isStorageFull(error) ? 'upload.errStorageFull' : otherwise, {})
 }
 
+/** A chapter as the listener left it: one the book had under the number `from`, or a new `file` */
+export interface ChapterDraft {
+  from?: number
+  file?: File
+  filename: string
+}
+
 export interface LocalBookChanges {
   /** Empty: the book goes without a cover */
   coverDataUrl?: string
-  /** `order[new] = old` */
-  order?: number[]
+  /** All chapters the book is to have, in their order */
+  chapters?: ChapterDraft[]
+}
+
+/** `order[new] = old`, -1 for an added chapter */
+export const chapterOrder = (chapters: ChapterDraft[]) => chapters.map(({ from }) => from ?? -1)
+
+/** Lengths in seconds. Some of the files do not play: none is good for a book */
+async function probeAll(files: File[]): Promise<number[]> {
+  const durations: (number | null)[] = []
+  for (const file of files) durations.push(await probeAudio(file))
+  const unplayable = files.filter((_, i) => durations[i] === null)
+  if (unplayable.length) throw new UnplayableFilesError(unplayable.map((file) => file.name))
+  return durations.map((seconds) => seconds ?? 0)
 }
 
 export function useLocalBooks() {
@@ -143,10 +171,8 @@ export function useLocalBooks() {
     const tracks: LocalTrack[] = []
 
     if (!files.length) throw new Error('No audio files selected')
-    const durations: (number | null)[] = []
-    for (const file of files) durations.push(await probeAudio(file))
-    const unplayable = files.filter((_, i) => durations[i] === null)
-    if (unplayable.length) throw new UnplayableFilesError(unplayable.map((file) => file.name))
+    const durations = await probeAll(files)
+    const names = chapterFileNames(files.map(filePath))
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i]
@@ -155,9 +181,9 @@ export function useLocalBooks() {
         await storeBlob(blobKey, file)
         tracks.push({
           index: i,
-          filename: file.name,
+          filename: names[i]!,
           path: blobKey,
-          duration: durations[i] ?? 0,
+          duration: durations[i]!,
         })
       }
 
@@ -179,28 +205,55 @@ export function useLocalBooks() {
     }
   }
 
+  /** The files of a book's new chapters, stored; the keys of the rest stay as they are */
+  async function storeNewChapters(id: string, before: LocalTrack[], chapters: ChapterDraft[]): Promise<LocalTrack[]> {
+    const added = chapters.flatMap(({ file }) => file ?? [])
+    const durations = new Map((await probeAll(added)).map((seconds, i) => [added[i]!, seconds]))
+    const tracks: LocalTrack[] = []
+    for (const [index, { from, file, filename }] of chapters.entries()) {
+      const path = file ? `${id}/${crypto.randomUUID()}` : before[from!]!.path
+      if (file) await storeBlob(path, file)
+      tracks.push({ index, filename, path, duration: file ? durations.get(file)! : before[from!]!.duration })
+    }
+    return tracks
+  }
+
   async function editLocalBook(
     id: string,
     title: string,
     author: string,
-    { coverDataUrl, order }: LocalBookChanges = {},
+    { coverDataUrl, chapters }: LocalBookChanges = {},
   ): Promise<void> {
-    const undo = order && (await useLocalData().moveChapters(id, order))
+    const before = getLocalBook(id)?.tracks ?? []
+    let tracks = before
+    let undo: (() => Promise<void>) | undefined
     try {
+      if (chapters) {
+        tracks = await storeNewChapters(id, before, chapters)
+        undo = await useLocalData().moveChapters(id, chapterOrder(chapters))
+      }
       saveMeta(
         loadMeta().map((b) => {
           if (b.id !== id) return b
-          const next = { ...b, title, author }
+          const next = { ...b, title, author, tracks }
           if (coverDataUrl !== undefined) next.coverDataUrl = coverDataUrl || undefined
-          // The audio stays where it is stored: `path` keeps leading to it
-          if (order) next.tracks = order.map((from, index) => ({ ...b.tracks[from]!, index }))
           return next
         }),
       )
     } catch (error) {
       await undo?.()
+      await dropUnusedAudio(id)
       throw error
     }
+    if (chapters) await dropUnusedAudio(id)
+  }
+
+  /** Audio of removed chapters, or of ones that were not saved after all */
+  async function dropUnusedAudio(id: string) {
+    const used = new Set(getLocalBook(id)?.tracks.map((track) => track.path))
+    // What the library says is done already: audio that would not go only takes up room
+    await deleteBlobs(`${id}/`, used).catch(() => {})
+    revokeUrls((key) => key.startsWith(`${id}/`) && !used.has(key))
   }
 
   /** `cloudId`: the copy of the book on the server */
@@ -211,13 +264,7 @@ export function useLocalBooks() {
   async function removeLocalBook(id: string) {
     const all = loadMeta().filter((b) => b.id !== id)
     saveMeta(all)
-    await deleteBlobs(`${id}/`)
-    for (const [key, url] of activeBlobUrls) {
-      if (key.startsWith(`${id}/`)) {
-        URL.revokeObjectURL(url)
-        activeBlobUrls.delete(key)
-      }
-    }
+    await dropUnusedAudio(id)
   }
 
   function getLocalBook(id: string): LocalBook | undefined {
@@ -238,14 +285,7 @@ export function useLocalBooks() {
     return url
   }
 
-  function revokeAudioUrls(keepKeys?: Set<string>) {
-    for (const [key, url] of activeBlobUrls) {
-      if (!keepKeys || !keepKeys.has(key)) {
-        URL.revokeObjectURL(url)
-        activeBlobUrls.delete(key)
-      }
-    }
-  }
+  const revokeAudioUrls = (keepKeys?: Set<string>) => revokeUrls((key) => !keepKeys?.has(key))
 
   function totalSize(): number {
     // rough estimate from metadata

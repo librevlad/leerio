@@ -7,12 +7,14 @@ import { useKnownBooks } from '../composables/useKnownBooks'
 import { useRecords } from '../composables/useRecords'
 import { useToast } from '../composables/useToast'
 import type { Collection } from '../types'
+import { moveItem } from '../utils/audioFiles'
 import BottomSheet from '../components/layout/BottomSheet.vue'
 import CheckList from '../components/shared/CheckList.vue'
 import CoverThumb from '../components/shared/CoverThumb.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
+import ChapterList from '../components/upload/ChapterList.vue'
 import EntryEditor from '../components/shared/EntryEditor.vue'
-import { IconArrowLeft, IconEdit, IconLibrary, IconPlus, IconX } from '../components/shared/icons'
+import { IconArrowLeft, IconEdit, IconLibrary, IconList, IconPlus, IconX } from '../components/shared/icons'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -63,6 +65,15 @@ function setBooks(next: string[]) {
   return change(() => records.editCollection(id, { books: next }))
 }
 
+const ordering = ref(false)
+useBackLayer(
+  () => ordering.value,
+  () => (ordering.value = false),
+)
+const orderItems = computed(() =>
+  rows.value.map(({ id, book }) => ({ key: id, name: book?.title ?? t('book.unknownBook') })),
+)
+
 function toggle(bookId: string) {
   const now = collection.value!.books
   return setBooks(now.includes(bookId) ? now.filter((id) => id !== bookId) : [...now, bookId])
@@ -76,8 +87,10 @@ async function takeOut(bookId: string) {
 
 function rename(name: string) {
   const { id } = collection.value!
-  editing.value = false
-  return change(() => records.editCollection(id, { name }))
+  return change(async () => {
+    await records.editCollection(id, { name })
+    editing.value = false
+  })
 }
 
 async function remove() {
@@ -118,6 +131,14 @@ async function remove() {
         >
           <IconEdit :size="18" />
         </button>
+        <button
+          v-if="rows.length > 1"
+          class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--t3) hover:bg-white/10 hover:text-(--t1)"
+          :aria-label="t('collections.order')"
+          @click="ordering = true"
+        >
+          <IconList :size="18" />
+        </button>
         <button class="btn btn-primary min-h-11 shrink-0" @click="picking = true">
           <IconPlus :size="16" />
           {{ t('collections.books') }}
@@ -156,6 +177,15 @@ async function remove() {
         </div>
       </div>
     </template>
+
+    <BottomSheet :open="ordering" :label="t('collections.order')" @close="ordering = false">
+      <h2 class="m-0 px-3 pb-3 text-[16px] font-bold text-(--t1)">{{ t('collections.order') }}</h2>
+      <ChapterList
+        class="m-0 list-none px-3"
+        :items="orderItems"
+        @move="(from, to) => setBooks(moveItem(collection!.books, from, to))"
+      />
+    </BottomSheet>
 
     <BottomSheet :open="picking" :label="t('collections.books')" @close="picking = false">
       <CheckList :items="choice" :placeholder="t('library.search')" @toggle="toggle" />

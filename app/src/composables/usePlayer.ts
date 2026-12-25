@@ -1,5 +1,5 @@
 import { ref, computed } from 'vue'
-import { api, audioUrl, coverUrl, userBookCoverUrl } from '../api'
+import { api, audioUrl } from '../api'
 import { useDownloads } from './useDownloads'
 import { useAuth } from './useAuth'
 import { validatedEdition } from '../utils/audioEdition'
@@ -19,7 +19,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { PlaybackIntent, type AudioInterruption } from '../utils/playbackIntent'
 import { bookRate, saveBookRate, rewindAfterPause } from '../utils/listeningPreferences'
-import { bookCover, shrinkCover } from '../utils/bookCover'
+import { bookCover, serverBookCover, shrinkCover } from '../utils/bookCover'
 import { formatTime, trackDisplayName } from '../utils/format'
 import {
   nativeAvailable,
@@ -636,8 +636,7 @@ async function loadArtwork(book: Book): Promise<void> {
       if (loadOpId === coverOpId) artwork = { src, type: 'image/jpeg' }
       return
     }
-    const url = book.id.startsWith('ub:') ? userBookCoverUrl(book.id.split(':')[2] ?? '') : coverUrl(book.id)
-    const response = await fetch(url, { credentials: 'include', redirect: 'follow' })
+    const response = await fetch(serverBookCover(book.id), { credentials: 'include', redirect: 'follow' })
     if (!response.ok || loadOpId !== coverOpId) return
 
     const type = response.headers.get('Content-Type') || 'image/jpeg'
@@ -1510,16 +1509,21 @@ function renameBook(id: string, title: string, author: string) {
   rememberLastPlayed({ id, title, author })
 }
 
-/** The chapters of a device book were put in another order (`order[new] = old`): what plays goes on under its new number */
-function reorderTracks(id: string, order: number[]) {
-  if (currentBook.value?.id !== id || tracks.value.length !== order.length) return
-  tracks.value = order.map((from, index) => ({ ...tracks.value[from]!, index }))
+/**
+ * The chapters of a device book have changed (`order[new] = old`, -1 for an added one): what plays goes on under
+ * its new number. The chapter that plays is not removed under the player: close it first.
+ */
+function reorderTracks(id: string, order: number[], next = order.map((from) => tracks.value[from]!)) {
+  if (currentBook.value?.id !== id || !tracks.value.length || !order.includes(currentTrackIndex.value)) return
+  tracks.value = next.map((track, index) => ({ ...track, index }))
   currentTrackIndex.value = order.indexOf(currentTrackIndex.value)
   if (pendingPosition) pendingPosition.trackIndex = order.indexOf(pendingPosition.trackIndex)
+  if (currentTrackIndex.value < order.length - 1) bookFinished.value = false
   if (manualPause) manualPause.track = order.indexOf(manualPause.track)
   nextTrackUrl = null
   nextTrackIndex = null
   savePosition()
+  updateMediaSession()
   void preloadNextTrack()
 }
 

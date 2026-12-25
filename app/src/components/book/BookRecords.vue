@@ -25,6 +25,8 @@ const allTags = ref<string[]>([])
 const quotes = ref<Quote[]>([])
 const collections = ref<Collection[]>([])
 const quoteDraft = ref('')
+/** The text of a note that could not be saved: the field keeps it for the next try */
+const unsavedNote = ref<string>()
 
 /** Quotes of earlier versions know their book by its name only */
 const isOfThisBook = (quote: Quote) =>
@@ -54,32 +56,41 @@ watch([() => props.book.id, records.version], () => load().catch(() => toast.err
 })
 watch(
   () => props.book.id,
-  () => (quoteDraft.value = ''),
+  () => ((quoteDraft.value = ''), (unsavedNote.value = undefined)),
 )
 
+/** False: not saved, and the listener has been told */
 async function change(action: () => Promise<unknown>, done?: string, undo?: () => Promise<unknown>) {
   try {
     await action()
     if (done && undo) toast.success(done, { label: t('common.undo'), run: () => void change(undo) })
+    return true
   } catch {
     toast.error(t('book.recordError'))
+    return false
   }
 }
 
 const setRating = (value: number) => change(() => records.saveBookRecord('ratings', props.book.id, value))
 
-function saveNote(text: string) {
+async function saveNote(text: string) {
   const { id } = props.book
   const before = note.value
   const save = () => records.saveBookRecord('notes', id, text)
-  if (text) return change(save)
+  if (text || !before) {
+    unsavedNote.value = (await change(save)) || id !== props.book.id ? undefined : text
+    return
+  }
   return change(save, t('book.noteDeleted'), () => records.saveBookRecord('notes', id, before))
 }
 
-function addQuote(text: string) {
+async function addQuote(text: string) {
   const { id, title, author } = props.book
-  return change(() => records.addQuote({ text, book: title, author, ts: new Date().toISOString(), bookId: id }))
+  const quote = { text, book: title, author, ts: new Date().toISOString(), bookId: id }
+  if (!(await change(() => records.addQuote(quote)))) quoteDraft.value ||= text
 }
+
+const editQuote = (quote: Quote, text: string) => change(() => records.editQuote(quote.id, text))
 
 function removeQuote(quote: Quote) {
   const { text, book, author, ts, bookId } = quote
@@ -96,6 +107,16 @@ async function shareQuote(quote: Quote) {
 }
 
 const saveTags = (next: string[]) => change(() => records.saveBookRecord('tags', props.book.id, next))
+/** Taken off its last book, a tag is gone altogether */
+async function toggleTag(tag: string) {
+  const { id } = props.book
+  const before = [...tags.value] // IndexedDB refuses the reactive list
+  const next = toggled(before, tag)
+  const others = Object.entries(await records.getBookRecords('tags')).filter(([other]) => other !== id)
+  if (next.includes(tag) || others.some(([, list]) => list.includes(tag))) return saveTags(next)
+  const save = (list: string[]) => () => records.saveBookRecord('tags', id, list)
+  return change(save(next), t('book.tagDeleted'), save(before))
+}
 const toggled = (list: string[], key: string) => (list.includes(key) ? list.filter((x) => x !== key) : [...list, key])
 
 /** A tag goes from every book that has it, and comes back to the same ones */
@@ -163,13 +184,13 @@ const sheetLabel = computed(() => tiles.value.find((tile) => tile.key === sheet.
 
     <BottomSheet :open="sheet !== null" :label="sheetLabel" @close="close">
       <h2 class="m-0 px-3 pb-3 text-[16px] font-bold text-(--t1)">{{ sheetLabel }}</h2>
-      <BookNotes v-if="sheet === 'note'" :note="note" @save="saveNote" @close="close" />
+      <BookNotes v-if="sheet === 'note'" :note="note" :draft="unsavedNote" @save="saveNote" @close="close" />
       <BookQuotes
         v-else-if="sheet === 'quotes'"
         v-model:draft="quoteDraft"
         :quotes="quotes"
+        :edit="editQuote"
         @add="addQuote"
-        @edit="(quote, text) => change(() => records.editQuote(quote.id, text))"
         @share="shareQuote"
         @remove="removeQuote"
       />
@@ -178,7 +199,7 @@ const sheetLabel = computed(() => tiles.value.find((tile) => tile.key === sheet.
         editable
         :placeholder="t('book.newTag')"
         :items="allTags.map((tag) => ({ key: tag, label: tag, checked: tags.includes(tag) }))"
-        @toggle="saveTags(toggled(tags, $event))"
+        @toggle="toggleTag"
         @add="saveTags([...tags, $event])"
         @rename="(tag, name) => change(() => records.renameTag(tag, name))"
         @remove="removeTag"

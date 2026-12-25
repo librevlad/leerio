@@ -193,6 +193,14 @@ describe('collections', () => {
     expect((await records.getCollections())[0]).toMatchObject({ id: col.id, books: ['lb:1', '8'] })
   })
 
+  it('stand in the order set on another device; books of this one keep their places', async () => {
+    await records.addCollection('Дорога', ['7', 'lb:1', '8'])
+    await syncRecords()
+    server.collections[0]!.books = [8, 7, 9]
+    await syncRecords()
+    expect((await records.getCollections())[0]!.books).toEqual(['8', 'lb:1', '7', '9'])
+  })
+
   it('of an earlier version take the server id as their own', async () => {
     server.collections = [{ id: 3, name: 'Стара', books: [7], description: '', created_at: '' }]
     const old = { id: 3, name: 'Стара', books: [7] as never, description: '', created: '' }

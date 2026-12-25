@@ -3,12 +3,12 @@ import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 /** Leaving saves what was typed: a note is never lost to a stray tap */
-const props = defineProps<{ note: string }>()
+const props = defineProps<{ note: string; draft?: string }>()
 const emit = defineEmits<{ save: [note: string]; close: [] }>()
 const { t } = useI18n()
 
-const text = ref(props.note)
-const vFocus = { mounted: (el: HTMLElement) => props.note || el.focus() }
+const text = ref(props.draft ?? props.note)
+const vFocus = { mounted: (el: HTMLElement) => text.value || el.focus() }
 
 function remove() {
   text.value = ''
@@ -17,7 +17,7 @@ function remove() {
 
 onBeforeUnmount(() => {
   const note = text.value.trim()
-  if (note !== props.note) emit('save', note)
+  if (note !== props.note || props.draft !== undefined) emit('save', note)
 })
 </script>
 

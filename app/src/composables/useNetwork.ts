@@ -1,4 +1,5 @@
 import { ref, onUnmounted } from 'vue'
+import { Capacitor } from '@capacitor/core'
 import { useToast } from './useToast'
 
 const isOnline = ref(navigator.onLine)
@@ -41,5 +42,8 @@ export function useNetwork() {
     })
   }
 
-  return { isOnline, onReconnect }
+  /** On the web a bar over every page says that there is no connection: nothing else has to */
+  const saidByBar = () => !isOnline.value && !Capacitor.isNativePlatform()
+
+  return { isOnline, onReconnect, saidByBar }
 }

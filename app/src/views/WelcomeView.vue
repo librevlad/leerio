@@ -7,7 +7,7 @@ import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
 import { saveErrorText, useLocalBooks } from '../composables/useLocalBooks'
 import { useChapterFiles } from '../composables/useChapterFiles'
-import { AUDIO_ACCEPT, AUDIO_FORMATS, guessBookMeta, isAudioFile } from '../utils/audioFiles'
+import { AUDIO_ACCEPT, AUDIO_FORMATS, guessBookMeta, isAudioFile, stripAudioExtension } from '../utils/audioFiles'
 import { STORAGE } from '../constants/storage'
 import FileList from '../components/upload/FileList.vue'
 import { IconFolder, IconMicrophone, IconUpload } from '../components/shared/icons'
@@ -71,7 +71,8 @@ async function finish() {
   if (first) {
     uploading.value = true
     try {
-      await addLocalBook(files.value, guessBookMeta(first))
+      const { title, author } = guessBookMeta(files.value)
+      await addLocalBook(files.value, { title: title || stripAudioExtension(first.name), author })
       toast.success(t('upload.successLocal'))
     } catch (e) {
       toast.error(saveErrorText(e, t, 'upload.errAddFailed'))

@@ -103,13 +103,14 @@ const collectionApi: ListApi<Collection, ServerCollection> = {
   same: (col, row) => col.id === row.id || (col.name === row.name && String(onServer(col.books)) === String(row.books)),
   fromServer: (row, col) => {
     const books = row.books.map(String)
-    const kept = (col?.books ?? []).filter((id) => !isCatalogBook(id) || books.includes(id))
+    // The order of catalog books is the server's; books it does not know keep their places among them
+    const kept = (col?.books ?? []).flatMap((id) => (isCatalogBook(id) ? (books.shift() ?? []) : id))
     return {
       id: col?.id ?? row.id,
       name: row.name,
       description: row.description,
       created: row.created_at,
-      books: [...kept, ...books.filter((id) => !kept.includes(id))],
+      books: [...kept, ...books],
     }
   },
 }
@@ -255,6 +256,21 @@ async function removeCollection(col: Collection) {
   changed('collections')
 }
 
+/**
+ * The book is deleted: its place, bookmarks, note, tags, rating and status go, collections are left without it.
+ * A quote is the listener's own text: it stays under the book's name, only the link is gone.
+ */
+async function forgetBook(bookId: string) {
+  await local.forgetBook(bookId)
+  for (const quote of await local.storedQuotes()) {
+    if (quote.bookId === bookId) await local.saveQuote({ ...quote, bookId: undefined })
+  }
+  for (const { id, books } of await local.getCollections()) {
+    if (books.includes(bookId)) await editCollection(id, { books: books.filter((other) => other !== bookId) })
+  }
+  version.value++
+}
+
 export function useRecords() {
   return {
     version,
@@ -270,5 +286,6 @@ export function useRecords() {
     addCollection,
     editCollection,
     removeCollection,
+    forgetBook,
   }
 }

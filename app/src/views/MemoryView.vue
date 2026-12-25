@@ -12,6 +12,7 @@ import { useToast } from '../composables/useToast'
 import type { Bookmark, Quote } from '../types'
 import FilterChips from '../components/shared/FilterChips.vue'
 import EntryEditor from '../components/shared/EntryEditor.vue'
+import LongText from '../components/shared/LongText.vue'
 import { IconEdit } from '../components/shared/icons'
 
 const { t } = useI18n()
@@ -63,9 +64,9 @@ const markedBook = ref<string>()
 const bookmarks = useBookmarks(markedBook)
 
 async function change(action: () => Promise<unknown>, undo?: () => Promise<unknown>) {
-  editing.value = ''
   try {
     await action()
+    editing.value = ''
     await refresh()
     if (undo) toast.success(t('memory.deleted'), { label: t('common.undo'), run: () => void change(undo) })
   } catch {
@@ -186,7 +187,7 @@ async function share(entry: MemoryEntry) {
           @cancel="editing = ''"
           @remove="remove(entry)"
         />
-        <p v-else-if="entry.text" class="text-[14px] break-words whitespace-pre-wrap text-(--t2)">{{ entry.text }}</p>
+        <LongText v-else-if="entry.text" class="text-[14px] text-(--t2)" :text="entry.text" />
         <div v-if="editing !== entry.id" class="flex flex-wrap gap-2">
           <button v-if="canPlay(entry)" class="btn btn-primary min-h-11 text-[12px]" @click="playMoment(entry)">
             {{ t('memory.playMoment') }}

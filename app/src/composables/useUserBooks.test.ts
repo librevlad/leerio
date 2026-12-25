@@ -63,6 +63,16 @@ describe('useUserBooks', () => {
     expect(ub.loading.value).toBe(false)
   })
 
+  it('loadUserBooks() tells why there is nothing to show, until a load succeeds', async () => {
+    const ub = useUserBooks()
+    const down = new TypeError('Failed to fetch')
+    vi.mocked(api.getUserBooks).mockRejectedValueOnce(down).mockResolvedValueOnce([])
+    await ub.loadUserBooks()
+    expect(ub.error.value).toBe(down)
+    await ub.loadUserBooks()
+    expect(ub.error.value).toBeNull()
+  })
+
   it('deleteBook() filters out by slug and calls API', async () => {
     vi.mocked(api.deleteUserBook).mockResolvedValue(undefined as never)
     const ub = useUserBooks()

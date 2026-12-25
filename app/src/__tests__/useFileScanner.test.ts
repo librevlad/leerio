@@ -167,7 +167,7 @@ describe('useFileScanner', () => {
     })
     try {
       expect(() => addFsBooks([{ ...book, id: 'fs:new', folderPath: 'Audiobooks/new', tracks: [] }])).toThrow()
-      expect(() => editFsBook('fs:grow', 'Other', '', 'data:image/jpeg;base64,x')).toThrow()
+      expect(() => editFsBook('fs:grow', 'Other', '', { coverDataUrl: 'data:image/jpeg;base64,x' })).toThrow()
       expect(await scan()).toEqual([])
       expect(fsBooks.value['fs:new']).toBeUndefined()
       expect(fsBooks.value['fs:grow']).toMatchObject({ title: 'Grow', tracks: [track(1)] })

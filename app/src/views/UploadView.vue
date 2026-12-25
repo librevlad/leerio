@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -11,7 +11,7 @@ import TTSTab from '@/components/upload/TTSTab.vue'
 import LocalTab from '@/components/upload/LocalTab.vue'
 
 const { t } = useI18n()
-const { isOnline } = useNetwork()
+const { isOnline, saidByBar } = useNetwork()
 const { serverReachable } = useAuth()
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +30,14 @@ const tabs = computed<Tab[]>(() => (isNative && !serverReachable.value ? ['local
 const chosen = ref<Tab>(String(route.query.tab) in forms ? (route.query.tab as Tab) : 'local')
 const activeTab = computed(() => (tabs.value.includes(chosen.value) ? chosen.value : 'local'))
 
+/** On a phone the row of tabs is wider than the screen */
+const tabRow = ref<HTMLElement>()
+function showActiveTab() {
+  tabRow.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+}
+onMounted(showActiveTab)
+watch(activeTab, showActiveTab, { flush: 'post' })
+
 const dirty = reactive<Record<Tab, boolean>>({ upload: false, tts: false, local: false })
 const unsaved = () => Object.values(dirty).some(Boolean)
 
@@ -46,10 +54,11 @@ onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload))
   <div>
     <h1 class="page-title mb-6">{{ t('upload.title') }}</h1>
 
-    <div v-if="tabs.length > 1" class="scrollbar-hide mb-6 flex gap-2 overflow-x-auto">
+    <div v-if="tabs.length > 1" ref="tabRow" class="scrollbar-hide mb-6 flex gap-2 overflow-x-auto">
       <button
         v-for="tab in tabs"
         :key="tab"
+        :aria-current="activeTab === tab ? 'page' : undefined"
         class="flex min-h-11 flex-shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-[13px] font-medium transition-colors"
         :class="
           activeTab === tab
@@ -79,7 +88,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload))
     </KeepAlive>
 
     <div
-      v-if="!isOnline && activeTab !== 'local'"
+      v-if="!isOnline && !saidByBar() && activeTab !== 'local'"
       class="mt-5 max-w-xl rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-[13px] text-(--t2)"
     >
       {{ t('upload.offlineNote') }}

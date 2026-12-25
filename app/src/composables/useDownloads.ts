@@ -1,7 +1,7 @@
 import { ref, computed } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
-import { audioUrl } from '../api'
+import { audioUrl, coverUrl, userBookCoverUrl } from '../api'
 import type { Book, Track } from '../types'
 import { sessionAccount } from '../utils/sessionAccount'
 import { useLocalData } from './useLocalData'
@@ -24,6 +24,8 @@ interface BookMeta {
   totalTracks?: number
   totalSize: number
   downloadedAt: string
+  /** The cover is on the phone too */
+  cover?: true
   /** Whose personal book it is; absent for books of the catalog */
   owner?: string
 }
@@ -89,6 +91,47 @@ async function init(): Promise<void> {
   if (!isNative.value) return
 
   await loadMeta()
+  await Promise.all(Object.keys(meta.value.books).map((id) => showCover(id).catch(() => {})))
+  void addMissingCovers()
+}
+
+// ── Covers ─────────────────────────────────────────────────────────────────
+
+/** Addresses of the covers on the phone */
+const covers = ref<Record<string, string>>({})
+const coverFile = (bookId: string) => ({ path: `${BOOKS_DIR}/${bookId}/cover.jpg`, directory: Directory.Data })
+const coverOf = (bookId: string): string | undefined => covers.value[bookId]
+
+async function showCover(bookId: string): Promise<void> {
+  if (!meta.value.books[bookId]?.cover) return
+  const { uri } = await Filesystem.getUri(coverFile(bookId))
+  covers.value[bookId] = Capacitor.convertFileSrc(uri)
+}
+
+/** Without it the book plays all the same */
+async function keepCover(bookId: string): Promise<void> {
+  const url = bookId.startsWith('ub:') ? userBookCoverUrl(bookId.split(':')[2] ?? '') : coverUrl(bookId)
+  try {
+    await Filesystem.downloadFile({ url, ...coverFile(bookId) })
+    const book = meta.value.books[bookId]
+    if (!book) return // deleted meanwhile
+    book.cover = true
+    await saveMeta()
+    await showCover(bookId)
+  } catch {
+    /* the next start tries again */
+  }
+}
+
+/** Books downloaded by earlier versions came without covers, and a connection may break before one is there */
+async function addMissingCovers(): Promise<void> {
+  const missing = Object.values(meta.value.books).filter((book) => !book.cover)
+  if (!missing.length) return
+  const known = await useLocalData()
+    .getKnownBooks()
+    .catch(() => [])
+  const withCover = new Set(known.filter((book) => book.has_cover).map((book) => book.id))
+  for (const { bookId } of missing) if (withCover.has(bookId)) await keepCover(bookId)
 }
 
 // ── Download book ──────────────────────────────────────────────────────────
@@ -147,6 +190,7 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
       done.push({ index: track.index, filename: track.filename, size: track.size_bytes || 0 })
       done.sort((a, b) => a.index - b.index)
       meta.value.books[book.id] = {
+        ...(meta.value.books[book.id]?.cover && { cover: true }),
         bookId: book.id,
         title: book.title,
         author: book.author,
@@ -160,6 +204,7 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
       await saveMeta()
       showProgress()
     }
+    if (book.has_cover && meta.value.books[book.id] && !meta.value.books[book.id]!.cover) await keepCover(book.id)
     return true
   } catch (e) {
     console.warn('[downloads] broke off:', e)
@@ -198,6 +243,7 @@ async function deleteBook(bookId: string): Promise<void> {
     /* ignore */
   }
   delete meta.value.books[bookId]
+  delete covers.value[bookId]
   await saveMeta()
 }
 
@@ -215,6 +261,7 @@ async function deleteAllBooks(): Promise<void> {
     }
   }
   meta.value = { books: {} }
+  covers.value = {}
   await saveMeta()
 }
 
@@ -287,6 +334,7 @@ export function useDownloads() {
     deleteBook,
     deleteAllBooks,
     getLocalAudioUrl,
+    coverOf,
 
     downloadedPart,
     isBookDownloaded,

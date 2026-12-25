@@ -1,15 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
+import { useFileScanner } from '../composables/useFileScanner'
+import { exportLocalData, useLocalData } from '../composables/useLocalData'
+import { useRecords } from '../composables/useRecords'
 import i18n from '../i18n'
 import { clearAll } from '../test/idbMemory'
+import type { FsBookMeta } from '../types'
 import { ApiError } from '../utils/apiError'
 import BookDetailView from './BookDetailView.vue'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('../utils/cover', () => ({ smallCover: vi.fn(async () => 'data:image/jpeg;base64,new') }))
 const route = vi.hoisted(() => ({ params: { id: '' } }))
-const router = { push: vi.fn(), back: vi.fn() }
+const router = { push: vi.fn(), replace: vi.fn(), back: vi.fn() }
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => router }))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => false },
@@ -27,7 +31,7 @@ const player = vi.hoisted(() => ({
 const current = ref<{ id: string } | null>(null)
 const place = ref<{ trackIndex: number; seekPos: number; finished?: boolean } | null>(null)
 vi.mock('../composables/usePlayer', () => ({
-  usePlayer: () => ({ ...player, currentBook: current, isPlaying: ref(false) }),
+  usePlayer: () => ({ ...player, currentBook: current, currentTrackIndex: ref(0), isPlaying: ref(false) }),
   resumePosition: () => place.value,
   takeRemotePosition: async () => {},
 }))
@@ -200,7 +204,7 @@ describe('actions of the book on a phone', () => {
 
     api.getBook.mockRejectedValueOnce(new ApiError(404, 'Book not found'))
     await openPage('7')
-    expect(router.push).toHaveBeenCalledWith('/library')
+    expect(router.replace).toHaveBeenCalledWith('/library')
     expect(toast.error).toHaveBeenCalledWith('Не найдено. Возможно, это уже удалили')
   })
 })
@@ -242,6 +246,45 @@ describe('deleting a book', () => {
   })
 })
 
+describe('deleting a book of the device', () => {
+  it.each(['lb:b', 'fs:a'])('%s: everything kept about it goes, its quotes stay as text', async (id) => {
+    const local = useLocalData()
+    const records = useRecords()
+    vi.stubGlobal('confirm', () => true)
+    await local.setBookStatus(id, 'reading')
+    await local.setProgress(id, 40)
+    await local.setPosition(id, { track_index: 1, position: 5 })
+    await local.addBookmark(id, { track: 0, time: 1, note: '', ts: '' })
+    await records.saveBookRecord('notes', id, 'Думка')
+    await records.saveBookRecord('tags', id, ['дорога'])
+    await records.saveBookRecord('ratings', id, 5)
+    await records.addQuote({ text: 'Реве', book: 'Кобзар', author: '', ts: '', bookId: id })
+    await records.addCollection('Зима', [id, '7'])
+    localStorage.setItem(`leerio_pos_${id}`, '{}')
+    localStorage.setItem(`leerio_book_rate_${id}`, '1.5')
+    localStorage.setItem('leerio_last_played', JSON.stringify({ id }))
+
+    const w = await openPage(id)
+    await w.get('[data-testid="edit-book"]').trigger('click')
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Удалить книгу')!
+      .trigger('click')
+    await flushPromises()
+    vi.unstubAllGlobals()
+
+    expect(router.replace).toHaveBeenCalledWith('/my-library')
+    expect(
+      Object.keys(localStorage).filter((key) => localStorage.getItem(key)!.includes(id) || key.includes(id)),
+    ).toEqual([])
+    const { quotes, collections, ...rest } = await exportLocalData()
+    expect(JSON.stringify(rest)).not.toContain(id)
+    expect(quotes).toMatchObject([[expect.anything(), { text: 'Реве', book: 'Кобзар' }]])
+    expect(JSON.stringify(quotes)).not.toContain(id)
+    expect(collections).toMatchObject([[expect.anything(), { name: 'Зима', books: ['7'] }]])
+  })
+})
+
 describe('correcting a device book: cover and chapters', () => {
   const tracks = [3, 1, 2].map((n, index) => ({ index, filename: `0${n}.mp3`, path: `lb:c/${index}`, duration: 60 }))
   const stored = () => JSON.parse(localStorage.getItem('leerio_local_books')!)[0]
@@ -280,8 +323,89 @@ describe('correcting a device book: cover and chapters', () => {
       ['03.mp3', 'lb:c/0'],
     ])
     expect(JSON.parse(localStorage.getItem('leerio_pos_lb:c')!)).toMatchObject({ track_index: 2, position: 5 })
-    expect(player.reorderTracks).toHaveBeenCalledWith('lb:c', [1, 2, 0])
+    expect(player.reorderTracks).toHaveBeenCalledWith('lb:c', [1, 2, 0], stored().tracks)
     expect(w.find('form').exists()).toBe(false)
+  })
+
+  const item = (w: Awaited<ReturnType<typeof openPage>>, label: string) => w.get(`button[aria-label="${label}"]`)
+  const chapterNames = (w: Awaited<ReturnType<typeof openPage>>) =>
+    w.findAll('[data-testid="chapter"]').map((c) => c.text())
+
+  it('a chapter is renamed, another one removed after a question, new ones added', async () => {
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    const w = await openPage('lb:c')
+    await edit(w)
+    await item(w, 'Изменить: Глава 1').trigger('click')
+    await w.get('input[aria-label="Название главы"]').setValue('Пролог')
+    await item(w, 'Готово').trigger('click')
+    expect(chapterNames(w)).toEqual(['1Глава 3', '2Пролог', '3Глава 2'])
+
+    await item(w, 'Изменить: Глава 3').trigger('click')
+    await item(w, 'Удалить главу «Глава 3»').trigger('click')
+    expect(ask).toHaveBeenCalledWith('Удалить главу «Глава 3» вместе с её закладками?')
+    expect(chapterNames(w)).toHaveLength(3)
+    ask.mockReturnValue(true)
+    await item(w, 'Удалить главу «Глава 3»').trigger('click')
+    expect(chapterNames(w)).toEqual(['1Пролог', '2Глава 2'])
+
+    const input = w.get('input[name="chapters"]')
+    Object.defineProperty(input.element, 'files', { value: [new File(['x'], '5.mp3'), new File(['x'], '4.mp3')] })
+    await input.trigger('change')
+    expect(chapterNames(w)).toEqual(['1Пролог', '2Глава 2', '3Глава 4', '4Глава 5'])
+    vi.unstubAllGlobals()
+  })
+
+  it('the chapter that plays is removed: the player closes first', async () => {
+    vi.stubGlobal('confirm', () => true)
+    current.value = { id: 'lb:c' }
+    const w = await openPage('lb:c')
+    await edit(w)
+    await item(w, 'Изменить: Глава 3').trigger('click')
+    await item(w, 'Удалить главу «Глава 3»').trigger('click')
+    await save(w)
+    expect(player.closePlayer).toHaveBeenCalledTimes(1)
+    expect(stored().tracks.map((t: { filename: string }) => t.filename)).toEqual(['01.mp3', '02.mp3'])
+    vi.unstubAllGlobals()
+  })
+
+  it("chapters of a folder are only renamed: their files and order are the listener's own", async () => {
+    const folder = { ...meta, id: 'fs:a', folderPath: 'Books/a', tracks: tracks.map((t) => ({ ...t })) }
+    localStorage.setItem('leerio_fs_books', JSON.stringify({ 'fs:a': folder }))
+    useFileScanner().fsBooks.value['fs:a'] = folder as FsBookMeta
+    const w = await openPage('fs:a')
+    await edit(w)
+    expect(w.find('button[aria-label^="Опустить"]').exists()).toBe(false)
+    expect(w.find('input[name="chapters"]').exists()).toBe(false)
+    await item(w, 'Изменить: Глава 1').trigger('click')
+    expect(w.find('button[aria-label^="Удалить главу"]').exists()).toBe(false)
+    await w.get('input[aria-label="Название главы"]').setValue('Пролог')
+    await save(w)
+    const book = JSON.parse(localStorage.getItem('leerio_fs_books')!)['fs:a']
+    expect(book.tracks[1]).toMatchObject({ filename: 'Пролог.mp3', path: 'lb:c/1' })
+  })
+
+  it('a tap outside: unsaved changes are asked about, without them the dialog just closes', async () => {
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    const w = await openPage('lb:c')
+    const open = () => w.find('[role="dialog"]').exists()
+    await edit(w)
+    w.get('[role="dialog"]').element.parentElement!.click()
+    await flushPromises()
+    expect([ask.mock.calls.length, open()]).toEqual([0, false])
+
+    await edit(w)
+    await w.get('input[name="title"]').setValue('Нова')
+    w.get('[role="dialog"]').element.parentElement!.click()
+    await flushPromises()
+    expect(ask).toHaveBeenCalledWith('Закрыть без сохранения?')
+    expect((w.get('input[name="title"]').element as HTMLInputElement).value).toBe('Нова')
+    ask.mockReturnValue(true)
+    w.get('[role="dialog"]').element.parentElement!.click()
+    await flushPromises()
+    expect(open()).toBe(false)
+    vi.unstubAllGlobals()
   })
 
   it.each([

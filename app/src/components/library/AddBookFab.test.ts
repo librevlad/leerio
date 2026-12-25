@@ -52,3 +52,12 @@ it('the entry that names ZIP leads to the tab that takes it', async () => {
   await choose('ZIP')
   expect(push).toHaveBeenCalledWith('/upload?tab=upload')
 })
+
+it('Back closes the menu, not the page', async () => {
+  const w = mount(AddBookFab, { global: { plugins: [i18n], stubs: { teleport: true } } })
+  await w.get('button[aria-label="Добавить книгу"]').trigger('click')
+  const before = location.href
+  history.back()
+  await vi.waitFor(() => expect(w.find('[role="menu"]').exists()).toBe(false))
+  expect(location.href).toBe(before)
+})
