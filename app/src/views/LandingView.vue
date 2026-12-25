@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../composables/useAuth'
 
+const { t } = useI18n()
 const router = useRouter()
+const steps = computed(() => [
+  { title: t('landing.step1Title'), text: t('landing.step1Text') },
+  { title: t('landing.step2Title'), text: t('landing.step2Text') },
+  { title: t('landing.step3Title'), text: t('landing.step3Text') },
+])
 const { isLoggedIn, checkAuth } = useAuth()
 
 onMounted(async () => {
@@ -27,17 +34,13 @@ function scrollToFeatures() {
 
       <div class="hero-inner">
         <img src="/logo.png" alt="Leerio" class="hero-logo" />
-        <h1 class="hero-title font-display">
-          Your library.<br />
-          Your words. Your time.
-        </h1>
-        <p class="hero-subtitle">
-          Listen to your own audiobooks, turn ebooks into audio on Android, and keep your place. Start locally without
-          an account.
-        </p>
+        <h1 class="hero-title font-display">{{ t('landing.title') }}</h1>
+        <p class="hero-subtitle">{{ t('landing.subtitle') }}</p>
         <div class="hero-actions">
-          <router-link to="/welcome" class="btn btn-primary hero-cta">Try Free</router-link>
-          <button class="btn btn-ghost hero-cta-secondary" @click="scrollToFeatures">Learn More</button>
+          <router-link to="/welcome" class="btn btn-primary hero-cta">{{ t('landing.start') }}</router-link>
+          <button class="btn btn-ghost hero-cta-secondary" @click="scrollToFeatures">
+            {{ t('landing.learnMore') }}
+          </button>
         </div>
       </div>
     </section>
@@ -45,31 +48,13 @@ function scrollToFeatures() {
     <!-- How it works -->
     <section id="features" class="how-it-works">
       <div class="how-inner">
-        <h2 class="how-heading font-display">How it works</h2>
+        <h2 class="how-heading font-display">{{ t('landing.how') }}</h2>
         <div class="steps">
-          <div class="step">
-            <span class="step-num font-display">01</span>
+          <div v-for="(step, i) in steps" :key="i" class="step">
+            <span class="step-num font-display">0{{ i + 1 }}</span>
             <div class="step-content">
-              <h3 class="step-title">Upload your files</h3>
-              <p class="step-desc">
-                Add MP3, M4A, or M4B locally. On Android, scan existing audiobook folders or narrate an ebook.
-              </p>
-            </div>
-          </div>
-          <div class="step">
-            <span class="step-num font-display">02</span>
-            <div class="step-content">
-              <h3 class="step-title">Listen anywhere</h3>
-              <p class="step-desc">
-                Keep listening offline. Sign in only if you want supported cloud and sync features.
-              </p>
-            </div>
-          </div>
-          <div class="step">
-            <span class="step-num font-display">03</span>
-            <div class="step-content">
-              <h3 class="step-title">No server needed</h3>
-              <p class="step-desc">Local books do not need a server. Cloud features are optional.</p>
+              <h3 class="step-title">{{ step.title }}</h3>
+              <p class="step-desc">{{ step.text }}</p>
             </div>
           </div>
         </div>
@@ -80,11 +65,11 @@ function scrollToFeatures() {
     <footer class="landing-footer">
       <div class="footer-inner">
         <div class="footer-links">
-          <router-link to="/login" class="footer-link">Sign in</router-link>
+          <router-link to="/login" class="footer-link">{{ t('nav.login') }}</router-link>
           <span class="footer-sep"></span>
-          <a href="/legal/dmca" class="footer-link">DMCA</a>
+          <router-link to="/legal/dmca" class="footer-link">DMCA</router-link>
         </div>
-        <p class="footer-brand">Made by Leerio</p>
+        <p class="footer-brand">Leerio</p>
       </div>
     </footer>
   </div>
@@ -128,10 +113,11 @@ function scrollToFeatures() {
   width: 64px;
   height: 64px;
   border-radius: 16px;
-  margin-bottom: 32px;
+  margin: 0 auto 32px;
 }
 
 .hero-title {
+  white-space: pre-line;
   font-size: 36px;
   font-weight: 900;
   letter-spacing: -0.03em;
@@ -257,6 +243,9 @@ function scrollToFeatures() {
 }
 
 .footer-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-size: 13px;
   color: var(--t3);
   text-decoration: none;

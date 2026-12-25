@@ -218,6 +218,36 @@ test.describe('FAB position', () => {
 })
 
 // ══════════════════════════════════════════════════════════════════════
+// A BOOK FROM FILES OF THE DEVICE
+// ══════════════════════════════════════════════════════════════════════
+
+test('files stand in reading order, a broken one is refused, leaving asks first', async ({ page }) => {
+  const audio = readFileSync(join(__dirname, '..', 'test-audio.mp3'))
+  const file = (name: string, buffer: Buffer) => ({ name, mimeType: 'audio/mpeg', buffer })
+  await page.goto('/upload?tab=local')
+  await page
+    .locator('input[type="file"][multiple]')
+    .setInputFiles([
+      file('10.mp3', audio),
+      file('2.mp3', audio),
+      file('1 broken.mp3', Buffer.from('this is not audio at all')),
+    ])
+  const chapters = page.getByTestId('chapter')
+  await expect(chapters).toHaveText([/1 broken\.mp3/, /2\.mp3/, /10\.mp3/])
+
+  await page.getByRole('button', { name: 'Добавить на устройство' }).click()
+  await expect(page.getByText(/Не воспроизводится: .*1 broken\.mp3/)).toBeVisible({ timeout: 15_000 })
+  await expect(chapters).toHaveCount(3)
+
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await page.locator('a[href="/settings"]:visible').first().click()
+  await expect(page).toHaveURL(/\/upload/)
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.locator('a[href="/settings"]:visible').first().click()
+  await expect(page).toHaveURL(/\/settings/)
+})
+
+// ══════════════════════════════════════════════════════════════════════
 // SCAN RESULTS HEURISTICS & SELECT/DESELECT
 // ══════════════════════════════════════════════════════════════════════
 

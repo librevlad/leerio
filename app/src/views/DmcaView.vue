@@ -1,73 +1,58 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
+const { t, locale } = useI18n()
 const router = useRouter()
+const updated = computed(() =>
+  new Date(2026, 2, 26).toLocaleDateString(locale.value, { day: 'numeric', month: 'long', year: 'numeric' }),
+)
 </script>
 
 <template>
   <div class="dmca-page">
-    <button class="dmca-back" @click="router.back()">&larr; Back</button>
-    <h1 class="dmca-title">DMCA Policy</h1>
-    <p class="dmca-date">Last updated: March 26, 2026</p>
+    <button class="dmca-back" @click="router.back()">&larr; {{ t('common.back') }}</button>
+    <h1 class="dmca-title">{{ t('dmca.title') }}</h1>
+    <p class="dmca-date">{{ t('dmca.updated', { date: updated }) }}</p>
 
     <section>
-      <h2 class="dmca-heading">Notification of Copyright Infringement</h2>
-      <p class="dmca-text">
-        Leerio respects intellectual property rights. If you believe content hosted on Leerio infringes your copyright,
-        please send a written notification containing:
-      </p>
+      <h2 class="dmca-heading">{{ t('dmca.noticeTitle') }}</h2>
+      <p class="dmca-text">{{ t('dmca.noticeText') }}</p>
       <ul class="dmca-list">
-        <li>Your physical or electronic signature</li>
-        <li>Identification of the copyrighted work claimed to be infringed</li>
-        <li>Identification of the material that is claimed to be infringing, with enough detail to locate it</li>
-        <li>Your contact information (address, telephone number, email)</li>
-        <li>
-          A statement that you have a good faith belief that the use is not authorized by the copyright owner, its
-          agent, or the law
-        </li>
-        <li>
-          A statement, made under penalty of perjury, that the information in the notification is accurate and that you
-          are authorized to act on behalf of the copyright owner
-        </li>
+        <li>{{ t('dmca.signature') }}</li>
+        <li>{{ t('dmca.noticeWork') }}</li>
+        <li>{{ t('dmca.noticeMaterial') }}</li>
+        <li>{{ t('dmca.noticeContact') }}</li>
+        <li>{{ t('dmca.noticeGoodFaith') }}</li>
+        <li>{{ t('dmca.noticeAccurate') }}</li>
       </ul>
     </section>
 
     <section>
-      <h2 class="dmca-heading">DMCA Agent</h2>
+      <h2 class="dmca-heading">{{ t('dmca.agentTitle') }}</h2>
       <p class="dmca-text">
-        Send copyright infringement notifications to:
+        {{ t('dmca.agentText') }}
         <a href="mailto:dmca@leerio.app" class="dmca-link">dmca@leerio.app</a>
       </p>
-      <p class="dmca-text">Please include "DMCA Notice" in the subject line.</p>
+      <p class="dmca-text">{{ t('dmca.agentSubject') }}</p>
     </section>
 
     <section>
-      <h2 class="dmca-heading">Counter-Notification</h2>
-      <p class="dmca-text">
-        If you believe your content was removed in error, you may send a counter-notification containing:
-      </p>
+      <h2 class="dmca-heading">{{ t('dmca.counterTitle') }}</h2>
+      <p class="dmca-text">{{ t('dmca.counterText') }}</p>
       <ul class="dmca-list">
-        <li>Your physical or electronic signature</li>
-        <li>Identification of the material that was removed and the location where it previously appeared</li>
-        <li>
-          A statement under penalty of perjury that you believe the material was removed or disabled as a result of
-          mistake or misidentification
-        </li>
-        <li>Your name, address, and telephone number</li>
-        <li>
-          A statement that you consent to the jurisdiction of the federal district court for the judicial district in
-          which your address is located, and that you will accept service of process from the person who provided the
-          original DMCA notification
-        </li>
+        <li>{{ t('dmca.signature') }}</li>
+        <li>{{ t('dmca.counterMaterial') }}</li>
+        <li>{{ t('dmca.counterMistake') }}</li>
+        <li>{{ t('dmca.counterContact') }}</li>
+        <li>{{ t('dmca.counterCourt') }}</li>
       </ul>
     </section>
 
     <section>
-      <h2 class="dmca-heading">Repeat Infringers</h2>
-      <p class="dmca-text">
-        Leerio will, in appropriate circumstances, terminate the accounts of users who are repeat infringers of
-        copyrighted works.
-      </p>
+      <h2 class="dmca-heading">{{ t('dmca.repeatTitle') }}</h2>
+      <p class="dmca-text">{{ t('dmca.repeatText') }}</p>
     </section>
   </div>
 </template>
@@ -80,7 +65,8 @@ const router = useRouter()
 
 .dmca-back {
   display: inline-block;
-  margin-bottom: 24px;
+  min-height: 44px;
+  margin-bottom: 12px;
   padding: 0;
   border: none;
   background: none;

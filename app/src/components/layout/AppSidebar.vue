@@ -142,7 +142,7 @@ async function handleLogout() {
           </div>
           <div class="min-w-0 flex-1">
             <p class="truncate text-[12px] font-medium text-(--t2)">{{ user.name }}</p>
-            <p v-if="user.plan !== 'premium'" class="text-[10px] text-(--t3)">Free</p>
+            <p v-if="user.plan !== 'premium'" class="text-[10px] text-(--t3)">{{ t('pro.free') }}</p>
           </div>
         </div>
 

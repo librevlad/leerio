@@ -11,6 +11,7 @@ vi.mock('../api', () => ({
     startSession: vi.fn().mockResolvedValue(undefined),
     stopSession: vi.fn().mockResolvedValue(undefined),
     getUserBookTracks: vi.fn(),
+    setBookStatus: vi.fn().mockResolvedValue(undefined),
   },
   audioUrl: vi.fn((_id: string, _idx: number) => 'http://test/audio.mp3'),
   coverUrl: vi.fn((id: string) => `http://test/books/${id}/cover`),
@@ -38,18 +39,22 @@ vi.mock('./useDownloads', () => ({
   }),
 }))
 
+const localBook = vi.hoisted(() => ({ value: undefined as unknown }))
 vi.mock('./useLocalBooks', () => ({
   useLocalBooks: () => ({
-    getLocalBook: vi.fn(),
-    getLocalAudioUrl: vi.fn(),
+    getLocalBook: () => localBook.value,
+    getLocalAudioUrl: vi.fn(async (id: string, index: number) => `blob:${id}/${index}`),
   }),
 }))
 
+const store = vi.hoisted(() => ({ statuses: {} as Record<string, string>, progress: {} as Record<string, number> }))
 vi.mock('./useLocalData', () => ({
+  isServerBook: (id: string) => /^(\d+$|ub:)/.test(id),
   useLocalData: () => ({
+    setBookStatus: async (id: string, status: string) => void (store.statuses[id] = status),
     setPosition: vi.fn().mockResolvedValue(undefined),
     getPosition: vi.fn().mockResolvedValue(undefined),
-    setProgress: vi.fn().mockResolvedValue(undefined),
+    setProgress: async (id: string, pct: number) => void (store.progress[id] = pct),
     getProgress: vi.fn().mockResolvedValue(undefined),
     getTrackMeta: vi.fn().mockResolvedValue(undefined),
     setTrackMeta: vi.fn().mockResolvedValue(undefined),
@@ -204,8 +209,10 @@ describe('usePlayer', () => {
       expect(usePlayer().formatTime(65)).toBe('1:05')
     })
 
-    it('formats 3661 as 61:01', () => {
-      expect(usePlayer().formatTime(3661)).toBe('61:01')
+    it('counts hours', () => {
+      expect(usePlayer().formatTime(3661)).toBe('1:01:01')
+      expect(usePlayer().formatTime(5400)).toBe('1:30:00')
+      expect(usePlayer().formatTime(3599.9)).toBe('59:59')
     })
 
     it('returns 0:00 for NaN', () => {
@@ -605,7 +612,7 @@ describe('usePlayer', () => {
       expect(metadata.artwork).toBeUndefined()
     })
 
-    it('registers seekbackward handler with 10s default', async () => {
+    it('skips 15 s back from the lock screen, as the player does', async () => {
       await setupBookMocks('4')
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no cover')))
 
@@ -619,7 +626,7 @@ describe('usePlayer', () => {
       p.currentTime.value = 50
       p.isLoading.value = false
       seekbackwardCall![1]({})
-      expect(p.currentTime.value).toBe(40)
+      expect(p.currentTime.value).toBe(35)
     })
 
     it('registers seekforward handler with 30s default', async () => {
@@ -792,7 +799,7 @@ describe('usePlayer', () => {
 
   // ── setSleepTimer with -1 (end-of-track mode) ────────────────────────
   describe('setSleepTimer end-of-track', () => {
-    it('setSleepTimer(-1) sets sleepTimer to 0 and pauses at track end', () => {
+    it('setSleepTimer(-1) stops at the end of the chapter with the next one ready', () => {
       const p = usePlayer()
       p.tracks.value = [
         { index: 0, filename: 'a.mp3', path: '', duration: 60 },
@@ -815,12 +822,12 @@ describe('usePlayer', () => {
       p.setSleepTimer(-1)
       expect(p.sleepTimer.value).toBe(0)
 
-      // Simulate track ending — should pause instead of going to next track
-      mockAudio.pause.mockClear()
+      mockAudio.play.mockClear()
       mockAudio._emit('ended')
       expect(p.isPlaying.value).toBe(false)
-      // Should NOT have advanced to next track
-      expect(p.currentTrackIndex.value).toBe(0)
+      expect(mockAudio.play).not.toHaveBeenCalled()
+      expect(p.currentTrackIndex.value).toBe(1)
+      expect(p.sleepTimer.value).toBe(null)
     })
 
     it('sleepAtTrackEnd is cleared by setSleepTimer(null)', () => {
@@ -1381,6 +1388,31 @@ describe('position across switches', () => {
     expect(saved('a')).toMatchObject({ track_index: 2, position: 0.4 })
   })
 
+  it('chapters put in another order while a book plays: the same file goes on, its place under the new number', () => {
+    const p = usePlayer()
+    p.currentBook.value = book('a', 'A')
+    p.tracks.value = threeTracks
+    p.currentTrackIndex.value = 2
+    p.currentTime.value = 40
+    p.isLoading.value = false
+    mockAudio.src = 'http://test/playing.mp3'
+    mockAudio.pause.mockClear()
+
+    p.reorderTracks('other', [2, 0, 1])
+    expect(p.tracks.value).toEqual(threeTracks)
+
+    p.reorderTracks('a', [2, 0, 1])
+    expect(p.currentTrackIndex.value).toBe(0)
+    expect(p.tracks.value.map((t) => [t.index, t.filename])).toEqual([
+      [0, threeTracks[2]!.filename],
+      [1, threeTracks[0]!.filename],
+      [2, threeTracks[1]!.filename],
+    ])
+    expect(mockAudio.src).toBe('http://test/playing.mp3')
+    expect(mockAudio.pause).not.toHaveBeenCalled()
+    expect(saved('a')).toMatchObject({ track_index: 0, position: 40 })
+  })
+
   it('labels follow the book in the player; other books show where they were left', () => {
     const p = usePlayer()
     localStorage.setItem('leerio_pos_b', JSON.stringify({ track_index: 1, position: 12 }))
@@ -1393,5 +1425,280 @@ describe('position across switches', () => {
     p.currentTrackIndex.value = 2
     expect(label.value).toBe(2)
     expect(resumePosition('b')).toEqual({ trackIndex: 1, seekPos: 12 })
+  })
+})
+
+describe('the end of a chapter and of the book', () => {
+  const book = (id: string) => ({
+    id,
+    folder: '',
+    category: '',
+    author: '',
+    title: id,
+    reader: '',
+    path: '',
+    progress: 0,
+    tags: [],
+    note: '',
+  })
+  const chapters = (durations: number[]) =>
+    durations.map((duration, index) => ({ index, filename: `0${index + 1}.mp3`, path: '', duration }))
+  const saved = (id: string) => JSON.parse(localStorage.getItem(`leerio_pos_${id}`) || 'null')
+
+  /** The book plays its chapter `index`, `time` seconds in */
+  async function playing(id: string, index: number, time: number) {
+    vi.mocked(api.getBookTracks).mockResolvedValue({ tracks: chapters([90, 90, 90]) } as never)
+    vi.mocked(api.getPlaybackPosition).mockRejectedValue(new Error('no place yet'))
+    const p = usePlayer()
+    await p.loadBook(book(id), index)
+    chapterLoads()
+    mockAudio.currentTime = time
+    mockAudio._emit('playing')
+    mockAudio._emit('play')
+    return p
+  }
+  function chapterLoads(duration = 90) {
+    mockAudio.currentTime = 0
+    mockAudio._setDuration(duration)
+    mockAudio._emit('loadedmetadata')
+  }
+  /** The browser pauses the element, then reports the end */
+  async function chapterEnds() {
+    mockAudio.currentTime = mockAudio.duration
+    mockAudio._emit('timeupdate')
+    mockAudio.pause()
+    mockAudio._emit('pause')
+    mockAudio._emit('ended')
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    authState.loggedIn = false
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
+    usePlayer().closePlayer()
+    localStorage.clear()
+    store.statuses = {}
+    store.progress = {}
+    mockAudio.currentTime = 0
+    mockAudio._setDuration(0)
+    mockAudio.play.mockClear()
+    vi.mocked(api.setBookStatus).mockClear()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('a chapter leads to the next one, playing', async () => {
+    const p = await playing('1', 0, 80)
+    mockAudio.play.mockClear()
+    await chapterEnds()
+    expect(p.currentTrackIndex.value).toBe(1)
+    expect(mockAudio.play).toHaveBeenCalledTimes(1)
+    expect(store.statuses).toEqual({})
+  })
+
+  it('"end of chapter" on the timer: Play starts the next chapter, also after a restart', async () => {
+    const p = await playing('1', 0, 80)
+    p.setSleepTimer(-1)
+    mockAudio.play.mockClear()
+    await chapterEnds()
+    expect(mockAudio.play).not.toHaveBeenCalled()
+    expect(saved('1')).toMatchObject({ track_index: 1, position: 0 })
+
+    chapterLoads()
+    p.togglePlay()
+    expect(p.currentTrackIndex.value).toBe(1)
+    expect(mockAudio.currentTime).toBe(0)
+    expect(mockAudio.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('a place chosen in the waiting chapter is not lost', async () => {
+    const p = await playing('1', 0, 80)
+    p.setSleepTimer(-1)
+    await chapterEnds()
+    chapterLoads()
+    p.seek(33)
+    window.dispatchEvent(new Event('beforeunload'))
+    expect(saved('1')).toMatchObject({ track_index: 1, position: 33 })
+  })
+
+  it('a place chosen before the first Play is not lost', async () => {
+    vi.mocked(api.getBookTracks).mockResolvedValue({ tracks: chapters([90, 90]) } as never)
+    vi.mocked(api.getPlaybackPosition).mockRejectedValue(new Error('no place yet'))
+    const p = usePlayer()
+    await p.loadBook(book('1'), undefined, false)
+    chapterLoads()
+    p.seek(33)
+    window.dispatchEvent(new Event('beforeunload'))
+    expect(saved('1')).toMatchObject({ track_index: 0, position: 33 })
+  })
+
+  it('"end of chapter" in the last chapter finishes the book', async () => {
+    const p = await playing('1', 2, 80)
+    p.setSleepTimer(-1)
+    await chapterEnds()
+    expect(p.bookFinished.value).toBe(true)
+    expect(p.sleepTimer.value).toBe(null)
+  })
+
+  it('a book listened to the end is done here and on the server, and stays so', async () => {
+    authState.loggedIn = true
+    const p = await playing('1', 2, 80)
+    await chapterEnds()
+    expect(p.isPlaying.value).toBe(false)
+    expect(store.statuses).toEqual({ '1': 'done' })
+    expect(store.progress['1']).toBe(100)
+    expect(vi.mocked(api.setBookStatus).mock.calls).toEqual([['1', 'done']])
+    expect(resumePosition('1')?.finished).toBe(true)
+    p.closePlayer()
+    expect(resumePosition('1')).toEqual({ trackIndex: 2, seekPos: 90, finished: true })
+  })
+
+  it('a guest and a device book: done on the device, nothing is sent', async () => {
+    await playing('1', 2, 80)
+    await chapterEnds()
+    authState.loggedIn = true
+    localBook.value = { tracks: chapters([90, 90]) }
+    await playing('lb:x', 1, 80)
+    await chapterEnds()
+    expect(store.statuses).toEqual({ '1': 'done', 'lb:x': 'done' })
+    expect(api.setBookStatus).not.toHaveBeenCalled()
+  })
+
+  it('Play on a finished book starts it over: in the player and after a restart', async () => {
+    const p = await playing('1', 2, 80)
+    await chapterEnds()
+    p.togglePlay()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.currentTrackIndex.value).toBe(0)
+    expect(p.bookFinished.value).toBe(false)
+
+    await p.playTrack(2)
+    chapterLoads()
+    mockAudio._emit('playing')
+    await chapterEnds()
+    p.closePlayer()
+    await p.loadBook(book('1'), undefined, false)
+    expect([p.currentTrackIndex.value, p.bookFinished.value]).toEqual([2, true])
+    chapterLoads()
+    expect(mockAudio.currentTime).toBe(90)
+    p.closePlayer()
+
+    mockAudio.play.mockClear()
+    await p.loadBook(book('1'))
+    expect([p.currentTrackIndex.value, p.bookFinished.value]).toEqual([0, false])
+    expect(mockAudio.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('going back in a finished book makes it unfinished', async () => {
+    const p = await playing('1', 2, 80)
+    await chapterEnds()
+    p.seek(30)
+    expect(p.bookFinished.value).toBe(false)
+    expect(saved('1')).toMatchObject({ track_index: 2, position: 30 })
+    expect(saved('1').finished).toBeUndefined()
+  })
+
+  it('a place saved at the end of a chapter opens at the next one', async () => {
+    localStorage.setItem('leerio_pos_1', JSON.stringify({ track_index: 0, position: 90 }))
+    vi.mocked(api.getBookTracks).mockResolvedValue({ tracks: chapters([90, 90]) } as never)
+    vi.mocked(api.getPlaybackPosition).mockRejectedValue(new Error('offline'))
+    const p = usePlayer()
+    await p.loadBook(book('1'))
+    chapterLoads()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.currentTrackIndex.value).toBe(1)
+  })
+
+  it('a chapter chosen while the book is loading does not get the saved time', async () => {
+    localStorage.setItem('leerio_pos_1', JSON.stringify({ track_index: 0, position: 40 }))
+    vi.mocked(api.getBookTracks).mockResolvedValue({ tracks: chapters([90, 90]) } as never)
+    vi.mocked(api.getPlaybackPosition).mockRejectedValue(new Error('offline'))
+    const p = usePlayer()
+    await p.loadBook(book('1'))
+    await p.playTrack(1)
+    chapterLoads()
+    expect(mockAudio.currentTime).toBe(0)
+  })
+
+  it('a bookmark at the very end of a chapter plays that end, not the chapter anew', async () => {
+    const p = await playing('1', 0, 10)
+    await p.playTrack(1, 90)
+    chapterLoads()
+    expect(mockAudio.currentTime).toBe(89.5)
+  })
+
+  it('skipping past the end of the last chapter finishes the book', async () => {
+    const p = await playing('1', 2, 80)
+    p.skipForward(30)
+    expect(p.bookFinished.value).toBe(true)
+    expect(saved('1')).toMatchObject({ track_index: 2, position: 90, finished: true })
+  })
+
+  it('the length of the book is shown only when every chapter has one', async () => {
+    localBook.value = { tracks: chapters([0, 0]) }
+    const p = await playing('lb:x', 0, 2)
+    expect(p.lengthKnown.value).toBe(false)
+    expect(p.shownTime.value).toEqual({ elapsed: 2, total: 90, percent: (2 / 90) * 100 })
+    expect(p.overallProgress.value).toBe(0)
+
+    await p.playTrack(1)
+    chapterLoads(60)
+    mockAudio.currentTime = 15
+    mockAudio._emit('playing')
+    expect(p.shownTime.value).toEqual({ elapsed: 105, total: 150, percent: 70 })
+  })
+
+  it('a file that fails shows Play, and Play tries again', async () => {
+    const p = await playing('1', 1, 20)
+    expect(p.isPlaying.value).toBe(true)
+    mockAudio._emit('error')
+    expect([p.isPlaying.value, p.audioError.value]).toEqual([false, true])
+    mockAudio.load.mockClear()
+    p.togglePlay()
+    expect(mockAudio.load).toHaveBeenCalledTimes(1)
+  })
+
+  it('+5 minutes prolong the running timer without restarting its minute', async () => {
+    const p = await playing('1', 0, 0)
+    p.setSleepTimer(5)
+    await vi.advanceTimersByTimeAsync(90_000)
+    p.extendSleepTimer(5)
+    expect(p.sleepTimer.value).toBe(9)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(p.sleepTimer.value).toBe(8)
+  })
+
+  describe('lock screen', () => {
+    const metadata = vi.fn()
+    beforeEach(() => {
+      metadata.mockClear()
+      Object.defineProperty(navigator, 'mediaSession', {
+        value: {
+          set metadata(value: unknown) {
+            metadata(value)
+          },
+          setActionHandler: vi.fn(),
+          setPositionState: vi.fn(),
+        },
+        configurable: true,
+      })
+    })
+
+    it('shows the chapter as the player names it', async () => {
+      await import('../i18n')
+      await playing('1', 1, 0)
+      expect(metadata.mock.lastCall![0]).toMatchObject({ title: 'Chapter 2', album: '1' })
+    })
+
+    it('shows the cover kept on the device, made small', async () => {
+      const shrink = vi.spyOn(await import('../utils/bookCover'), 'shrinkCover')
+      shrink.mockResolvedValue('data:image/jpeg;base64,small')
+      localBook.value = { tracks: chapters([90]), coverDataUrl: 'data:image/png;base64,big' }
+      await playing('lb:x', 0, 0)
+      expect(shrink).toHaveBeenCalledWith('data:image/png;base64,big')
+      expect(metadata.mock.lastCall![0].artwork).toEqual([
+        { src: 'data:image/jpeg;base64,small', type: 'image/jpeg', sizes: '512x512' },
+      ])
+    })
   })
 })

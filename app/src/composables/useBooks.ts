@@ -1,41 +1,38 @@
 import { ref, computed } from 'vue'
 import { api } from '../api'
 import type { Book } from '../types'
+import { useBookStatus } from './useBookStatus'
 import { useLocalData } from './useLocalData'
 
 const books = ref<Book[]>([])
 const loading = ref(false)
+/** Why there is nothing to show; null while there are books or none were asked for */
+const error = ref<unknown>(null)
 let inflight: Promise<void> | null = null
-const localData = useLocalData()
 
 export function useBooks() {
-  async function load(params?: Record<string, string>) {
-    if (inflight) return inflight
+  const localData = useLocalData()
+  const { withStatus } = useBookStatus()
+
+  async function fetchCatalog() {
+    try {
+      const fresh = await api.getBooks({ sort: 'title' })
+      localData.setBooks(fresh).catch(() => {})
+      books.value = await withStatus(fresh)
+      error.value = null
+    } catch (e) {
+      // A failed refresh keeps the list that is on the screen
+      if (!books.value.length) books.value = await withStatus(await localData.getBooks().catch(() => []))
+      error.value = books.value.length ? null : e
+    }
+  }
+
+  function load(): Promise<void> {
     loading.value = true
-    inflight = api
-      .getBooks(params)
-      .then((b) => {
-        books.value = b
-        // Cache full list for offline browsing
-        if (!params) localData.setBooks(b).catch(() => {})
-      })
-      .catch(async () => {
-        // Preserve existing books on network error — don't wipe the library
-        if (!books.value.length) {
-          try {
-            const cached = await localData.getBooks()
-            if (cached.length) {
-              books.value = cached
-            }
-          } catch {
-            /* IndexedDB failed too */
-          }
-        }
-      })
-      .finally(() => {
-        loading.value = false
-        inflight = null
-      })
+    inflight ??= fetchCatalog().finally(() => {
+      loading.value = false
+      inflight = null
+    })
     return inflight
   }
 
@@ -48,5 +45,5 @@ export function useBooks() {
     })
   })
 
-  return { books, loading, load, categories }
+  return { books, loading, error, load, categories }
 }

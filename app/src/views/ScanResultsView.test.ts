@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import realI18n from '../i18n'
 
 /**
  * Promise (owner's decision 27.11.2026: "бесплатно — до 5 книг"): the free plan never adds more
@@ -9,6 +10,9 @@ import { createI18n } from 'vue-i18n'
  */
 
 const limited = ref(false)
+const accessDenied = ref<false | 'ask' | 'settings'>(false)
+const scan = vi.fn(async () => (accessDenied.value ? [] : found))
+const openAccessSettings = vi.fn()
 const addFsBooks = vi.fn()
 const found = Array.from({ length: 7 }, (_, i) => ({
   id: `fs:Book ${i + 1}`,
@@ -26,7 +30,9 @@ const found = Array.from({ length: 7 }, (_, i) => ({
 
 vi.mock('../composables/useFileScanner', () => ({
   useFileScanner: () => ({
-    scan: async () => found,
+    scan,
+    accessDenied,
+    openAccessSettings,
     fsBooks: ref({}),
     addFsBooks,
     scanning: ref(false),
@@ -54,7 +60,10 @@ describe('ScanResultsView', () => {
     const w = mount(ScanResultsView, {
       global: {
         plugins: [i18n],
-        stubs: { PaywallModal: { props: ['open'], template: '<div class="paywall">{{ open }}</div>' } },
+        stubs: {
+          RouterLink: RouterLinkStub,
+          PaywallModal: { props: ['open'], template: '<div class="paywall">{{ open }}</div>' },
+        },
         directives: { ripple: {} },
       },
     })
@@ -68,5 +77,61 @@ describe('ScanResultsView', () => {
 
     expect(addFsBooks).not.toHaveBeenCalled()
     expect(w.find('.paywall').text()).toBe('true')
+  })
+})
+
+describe('no access to files', () => {
+  beforeEach(() => {
+    realI18n.global.locale.value = 'ru'
+    limited.value = false
+    vi.clearAllMocks()
+  })
+
+  async function open() {
+    const { default: ScanResultsView } = await import('./ScanResultsView.vue')
+    const w = mount(ScanResultsView, {
+      global: {
+        plugins: [realI18n],
+        stubs: { PaywallModal: true, RouterLink: RouterLinkStub },
+        directives: { ripple: {} },
+      },
+    })
+    await flushPromises()
+    return w
+  }
+
+  it('is said as such, and the button asks again', async () => {
+    accessDenied.value = 'ask'
+    const w = await open()
+    expect(w.get('h1').text()).toBe('Нет доступа к аудиофайлам')
+    expect(w.text()).not.toContain('не найдены')
+    expect(w.getComponent(RouterLinkStub).props('to')).toEqual({ path: '/upload', query: { tab: 'local' } })
+
+    scan.mockImplementationOnce(async () => {
+      accessDenied.value = false
+      return found
+    })
+    await w.get('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(scan).toHaveBeenCalledTimes(2)
+    expect(w.text()).toContain('Book 7')
+    w.unmount()
+  })
+
+  it('after the last refusal the button opens the settings, and the scan runs on the way back', async () => {
+    accessDenied.value = 'settings'
+    const w = await open()
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(scan).toHaveBeenCalledTimes(1)
+
+    expect(w.get('button.btn-primary').text()).toBe('Открыть настройки')
+    await w.get('button.btn-primary').trigger('click')
+    expect(openAccessSettings).toHaveBeenCalled()
+    accessDenied.value = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(scan).toHaveBeenCalledTimes(2)
+    expect(w.text()).toContain('Book 7')
+    w.unmount()
   })
 })

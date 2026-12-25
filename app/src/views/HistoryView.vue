@@ -19,11 +19,13 @@ import {
   IconDownload,
   IconMusic,
 } from '../components/shared/icons'
+import { errorText } from '../utils/errorText'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const entries = ref<HistoryEntry[]>([])
 const loading = ref(true)
+const error = ref<unknown>(null)
 const search = ref('')
 const actionFilter = ref('')
 const coverErrors = reactive(new Set<string>())
@@ -79,8 +81,10 @@ async function loadHistory() {
     if (actionFilter.value) params.action = actionFilter.value
     if (search.value) params.search = search.value
     entries.value = await api.getHistory(params)
-  } catch {
+    error.value = null
+  } catch (e) {
     entries.value = []
+    error.value = e
   } finally {
     loading.value = false
   }
@@ -108,7 +112,7 @@ const grouped = computed(() => {
   const groups: { date: string; entries: HistoryEntry[] }[] = []
   let currentDate = ''
   for (const e of entries.value) {
-    const d = new Date(e.ts).toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' })
+    const d = new Date(e.ts).toLocaleDateString(locale.value, { day: 'numeric', month: 'long', year: 'numeric' })
     if (d !== currentDate) {
       currentDate = d
       groups.push({ date: d, entries: [] })
@@ -119,7 +123,7 @@ const grouped = computed(() => {
 })
 
 function formatTime(ts: string): string {
-  return new Date(ts).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
+  return new Date(ts).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })
 }
 </script>
 
@@ -131,7 +135,7 @@ function formatTime(ts: string): string {
     <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
       <div>
         <h1 class="page-title">{{ t('history.title') }}</h1>
-        <p v-if="!loading" class="mt-1 text-[13px] text-(--t3)">
+        <p v-if="!loading && !error" class="mt-1 text-[13px] text-(--t3)">
           <span class="font-bold text-(--accent)">{{ entries.length }}</span>
           {{ t('plural.entry', entries.length) }}
         </p>
@@ -144,7 +148,7 @@ function formatTime(ts: string): string {
       <button
         v-for="a in actions"
         :key="a.value"
-        class="flex-shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors"
+        class="min-h-11 flex-shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors"
         :class="
           actionFilter === a.value
             ? 'border-white/10 bg-white/[0.08] text-(--t1)'
@@ -229,6 +233,8 @@ function formatTime(ts: string): string {
         </div>
       </div>
     </div>
+
+    <EmptyState v-else-if="error" :title="errorText(error)" :action-label="t('common.retry')" @action="loadHistory" />
 
     <EmptyState v-else :title="t('history.emptyTitle')" :description="t('history.emptyDesc')" />
   </div>

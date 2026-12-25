@@ -3,6 +3,7 @@
  *
  * Convention: each subfolder = one book. Folder name = book title.
  * Audio files inside (including nested "CD1/", "Part 2/" folders) = tracks, sorted by path.
+ * An audio file lying next to those folders = a book of one track.
  *
  * Scans: /Audiobooks/, /Download/, /Music/ (ExternalStorage).
  * On web: no-op (returns empty).
@@ -13,6 +14,7 @@ import { ref } from 'vue'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { STORAGE } from '../constants/storage'
+import { compareFileNames, stripAudioExtension } from '../utils/audioFiles'
 import { fetchCoversForBooks } from './useBookCovers'
 import type { AudioEdition, FsBookMeta, FsTrack } from '../types'
 
@@ -23,13 +25,19 @@ const MAX_DEPTH = 3 // book folder → nested part folders
 const NOT_BOOK_KEYWORDS = /podcast|music|ringtone|notification|alarm|recording/i
 
 // Native (android/.../AudioPermissionPlugin.java): READ_MEDIA_AUDIO on Android 13+
-const AudioPermission = registerPlugin<{ request(): Promise<{ granted: boolean }> }>('AudioPermission')
+const AudioPermission = registerPlugin<{
+  /** `blocked`: Android will not show its question again, only the app's settings can change the answer */
+  request(): Promise<{ granted: boolean; blocked: boolean }>
+  openSettings(): Promise<void>
+}>('AudioPermission')
 
 // ── Singleton state ────────────────────────────────────────────────────
 
 const fsBooks = ref<Record<string, FsBookMeta>>(loadFromStorage())
 const scanning = ref(false)
 const scanProgress = ref('')
+/** The last scan had no access to files: 'ask' to ask again, 'settings' when only the settings can open it */
+const accessDenied = ref<false | 'ask' | 'settings'>(false)
 let scanAborted = false
 
 function loadFromStorage(): Record<string, FsBookMeta> {
@@ -42,6 +50,12 @@ function loadFromStorage(): Record<string, FsBookMeta> {
 
 function persist() {
   localStorage.setItem(STORAGE.FS_BOOKS, JSON.stringify(fsBooks.value))
+}
+
+/** Written first, shown second: a failed write leaves the visible library as it was */
+function commit(next: Record<string, FsBookMeta>) {
+  localStorage.setItem(STORAGE.FS_BOOKS, JSON.stringify(next))
+  fsBooks.value = next
 }
 
 // ── Public API ─────────────────────────────────────────────────────────
@@ -57,23 +71,21 @@ export function useFileScanner() {
 
   const isNative = Capacitor.isNativePlatform()
 
-  async function requestPermissions(): Promise<boolean> {
-    try {
-      const status = await Filesystem.requestPermissions()
-      if (status.publicStorage !== 'granted') return false
-      // Filesystem says "granted" on Android 13+ without asking — other apps' audio stays hidden
-      const audio = await AudioPermission.request()
-      return audio.granted
-    } catch {
-      return false
-    }
+  async function requestAccess(): Promise<typeof accessDenied.value> {
+    const { publicStorage } = await Filesystem.requestPermissions()
+    if (publicStorage !== 'granted') return publicStorage === 'denied' ? 'settings' : 'ask'
+    // Filesystem says "granted" on Android 13+ without asking — other apps' audio stays hidden
+    const audio = await AudioPermission.request()
+    if (audio.granted) return false
+    return audio.blocked ? 'settings' : 'ask'
   }
 
   async function scan(): Promise<FsBookMeta[]> {
     if (!isNative) return []
 
-    const granted = await requestPermissions()
-    if (!granted) return []
+    accessDenied.value = false
+    accessDenied.value = await requestAccess().catch(() => 'ask' as const)
+    if (accessDenied.value) return []
 
     scanAborted = false
     scanning.value = true
@@ -81,7 +93,7 @@ export function useFileScanner() {
 
     const found: FsBookMeta[] = []
     const knownPaths = new Map(Object.values(fsBooks.value).map((book) => [book.folderPath, book]))
-    let updated = false
+    const grown: Record<string, FsBookMeta> = {}
     const incompleteCloud = new Set<string>()
     try {
       const pending: { folder: string }[] = JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]')
@@ -106,7 +118,7 @@ export function useFileScanner() {
             const bookPath = `${dir}/${entry.name}`
             if (incompleteCloud.has(bookPath)) continue
             const standalone = entry.type !== 'directory'
-            if (standalone && (dir !== 'Audiobooks' || !/\.m4b$/i.test(entry.name))) continue
+            if (standalone && !AUDIO_EXT.test(entry.name)) continue
             const existing = knownPaths.get(bookPath)
 
             const { tracks, sizeBytes } = standalone
@@ -120,10 +132,12 @@ export function useFileScanner() {
               // Never silently shift chapter indices: only a verified append can change an existing list.
               const prefix = existing.tracks.every((track, i) => track.path === tracks[i]?.path)
               if (prefix && tracks.length > existing.tracks.length) {
-                existing.tracks = [...existing.tracks, ...tracks.slice(existing.tracks.length)]
-                existing.sizeBytes = sizeBytes
-                existing.edition = undefined
-                updated = true
+                grown[existing.id] = {
+                  ...existing,
+                  tracks: [...existing.tracks, ...tracks.slice(existing.tracks.length)],
+                  sizeBytes,
+                  edition: undefined,
+                }
               }
               continue
             }
@@ -132,7 +146,7 @@ export function useFileScanner() {
               const legacy = `fs:${entry.name}`
               const taken = fsBooks.value[legacy] || found.some((b) => b.id === legacy)
               const id = standalone || taken ? filesystemPathId(bookPath) : legacy
-              const displayName = standalone ? entry.name.replace(/\.m4b$/i, '') : entry.name
+              const displayName = standalone ? stripAudioExtension(entry.name) : entry.name
 
               found.push({
                 id,
@@ -157,7 +171,13 @@ export function useFileScanner() {
         }
       }
 
-      if (updated) persist()
+      if (Object.keys(grown).length) {
+        try {
+          commit({ ...fsBooks.value, ...grown })
+        } catch {
+          /* Full storage: the next scan finds the new files again. */
+        }
+      }
       return found
     } finally {
       scanning.value = false
@@ -192,7 +212,7 @@ export function useFileScanner() {
   async function scanFolder(path: string): Promise<{ tracks: FsTrack[]; sizeBytes: number }> {
     const files: { rel: string; name: string; size: number }[] = []
     await collectAudio(path, '', 0, files)
-    files.sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true }))
+    files.sort((a, b) => compareFileNames(a.rel, b.rel))
 
     return {
       tracks: files.map((f, i) => ({
@@ -232,33 +252,34 @@ export function useFileScanner() {
   }
 
   function addFsBooks(books: FsBookMeta[]) {
+    const next = { ...fsBooks.value }
     for (const book of books) {
-      const existing = Object.values(fsBooks.value).find((b) => b.folderPath === book.folderPath)
-      const conflict = fsBooks.value[book.id]
+      const existing = Object.values(next).find((b) => b.folderPath === book.folderPath)
+      const conflict = next[book.id]
       const id = existing?.id ?? (conflict ? filesystemPathId(book.folderPath) : book.id)
       const sameTracks =
         existing?.tracks.length === book.tracks.length &&
         existing.tracks.every((track, i) => track.path === book.tracks[i]?.path)
-      fsBooks.value[id] = { ...existing, ...book, id, edition: sameTracks ? existing?.edition : undefined }
+      next[id] = { ...existing, ...book, id, edition: sameTracks ? existing?.edition : undefined }
     }
-    persist()
+    commit(next)
   }
 
-  function editFsBook(id: string, title: string, author: string) {
+  /** `coverDataUrl`: empty takes the listener's own cover away, undefined leaves it */
+  function editFsBook(id: string, title: string, author: string, coverDataUrl?: string) {
     const book = fsBooks.value[id]
     if (!book) throw new Error('Book not found')
-    // Metadata first, as in removeFsBook. Later scans skip known folders, so the correction stays.
-    const next = { ...fsBooks.value, [id]: { ...book, title, author } }
-    localStorage.setItem(STORAGE.FS_BOOKS, JSON.stringify(next))
-    fsBooks.value = next
+    const edited = { ...book, title, author }
+    if (coverDataUrl !== undefined) edited.coverDataUrl = coverDataUrl || undefined
+    // Later scans skip known folders, so the correction stays
+    const next = { ...fsBooks.value, [id]: edited }
+    commit(next)
   }
 
   function removeFsBook(id: string) {
-    // Commit metadata first; a failed write must leave the visible library intact.
     const next = { ...fsBooks.value }
     delete next[id]
-    localStorage.setItem(STORAGE.FS_BOOKS, JSON.stringify(next))
-    fsBooks.value = next
+    commit(next)
   }
 
   function setEdition(id: string, edition: AudioEdition) {
@@ -315,7 +336,9 @@ export function useFileScanner() {
     fsBooks,
     scanning,
     scanProgress,
+    accessDenied,
     scan,
+    openAccessSettings: () => AudioPermission.openSettings(),
     abortScan,
     validateFsBooks,
     checkFsBook,
@@ -393,25 +416,15 @@ export function extractAuthor(folderName: string): string {
 }
 
 /**
- * Heuristic: folder is probably not an audiobook. Pass the full path ("Music/Scorpions") — Music/ means music.
- * One file is a single, unless it is an M4B: that container is a whole audiobook in one file.
+ * Heuristic: probably not an audiobook. Pass the full path ("Music/Scorpions") — Music/ means music.
+ * One file is a single, unless it is an M4B (a whole audiobook in one file) or was put straight into Audiobooks/.
  */
 export function isLikelyNotBook(
   folderPath: string,
   tracks: (Pick<FsTrack, 'filename'> & Partial<Pick<FsTrack, 'path'>>)[],
 ): boolean {
-  // The scanner explicitly accepts a root Audiobooks M4B as a whole book.
-  // Its filename is the title, not a Music/Recording folder classification.
-  const track = tracks[0]
-  if (
-    tracks.length === 1 &&
-    /^Audiobooks\/[^/\\]+\.m4b$/i.test(folderPath) &&
-    track?.path === folderPath &&
-    /\.m4b$/i.test(track.filename)
-  ) {
-    return false
-  }
+  // A file in Audiobooks/ is named after the book: "Music Theory" there is a title, not a folder of music
+  if (tracks.length === 1 && tracks[0]?.path === folderPath && /^Audiobooks\/[^/\\]+$/i.test(folderPath)) return false
   if (tracks.length < 2 && !tracks.some((t) => /\.m4b$/i.test(t.filename))) return true
-  if (NOT_BOOK_KEYWORDS.test(folderPath)) return true
-  return false
+  return NOT_BOOK_KEYWORDS.test(folderPath)
 }

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useAuth } from '@/composables/useAuth'
 import { useNetwork } from '@/composables/useNetwork'
 import { IconUpload, IconPlay, IconMicrophone, IconSmartphone } from '@/components/shared/icons'
 import UploadTab from '@/components/upload/UploadTab.vue'
@@ -11,57 +12,71 @@ import LocalTab from '@/components/upload/LocalTab.vue'
 
 const { t } = useI18n()
 const { isOnline } = useNetwork()
+const { serverReachable } = useAuth()
 const route = useRoute()
+const router = useRouter()
+const isNative = Capacitor.isNativePlatform()
 
-type Tab = 'upload' | 'youtube' | 'tts' | 'local'
+const forms = {
+  upload: { label: 'upload.tabUpload', icon: IconUpload },
+  tts: { label: 'upload.tabTts', icon: IconMicrophone },
+  local: { label: 'upload.tabLocal', icon: IconSmartphone },
+}
+type Tab = keyof typeof forms
+
+// The APK without the server offers what works on the device (as the "+" menu does)
+const tabs = computed<Tab[]>(() => (isNative && !serverReachable.value ? ['local'] : ['upload', 'tts', 'local']))
 // Uploading to a server must always be an explicit choice.
-const defaultTab = 'local'
-const allowedTabs: Tab[] = Capacitor.isNativePlatform()
-  ? ['upload', 'tts', 'local']
-  : ['upload', 'youtube', 'tts', 'local']
-const initTab = allowedTabs.includes(route.query.tab as Tab) ? (route.query.tab as Tab) : defaultTab
-const activeTab = ref<Tab>(initTab)
+const chosen = ref<Tab>(String(route.query.tab) in forms ? (route.query.tab as Tab) : 'local')
+const activeTab = computed(() => (tabs.value.includes(chosen.value) ? chosen.value : 'local'))
 
-const tabDefs = [
-  { key: 'upload' as const, label: t('upload.tabUpload'), icon: IconUpload },
-  { key: 'youtube' as const, label: t('upload.tabYouTube'), icon: IconPlay },
-  { key: 'tts' as const, label: t('upload.tabTts'), icon: IconMicrophone },
-  { key: 'local' as const, label: t('upload.tabLocal'), icon: IconSmartphone },
-].filter((tab) => allowedTabs.includes(tab.key))
+const dirty = reactive<Record<Tab, boolean>>({ upload: false, tts: false, local: false })
+const unsaved = () => Object.values(dirty).some(Boolean)
+
+onBeforeRouteLeave(() => !unsaved() || confirm(t('upload.leaveConfirm')))
+
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (unsaved()) e.preventDefault()
+}
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload))
 </script>
 
 <template>
   <div>
-    <div class="mb-6">
-      <h1 class="page-title">{{ t('upload.title') }}</h1>
-      <p class="mt-1 text-[13px] text-(--t3)">{{ t('upload.subtitle') }}</p>
-    </div>
+    <h1 class="page-title mb-6">{{ t('upload.title') }}</h1>
 
-    <div class="scrollbar-hide mb-6 flex gap-2 overflow-x-auto">
+    <div v-if="tabs.length > 1" class="scrollbar-hide mb-6 flex gap-2 overflow-x-auto">
       <button
-        v-for="tab in tabDefs"
-        :key="tab.key"
-        class="flex flex-shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-[13px] font-medium transition-colors"
+        v-for="tab in tabs"
+        :key="tab"
+        class="flex min-h-11 flex-shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-[13px] font-medium transition-colors"
         :class="
-          activeTab === tab.key
+          activeTab === tab
             ? 'border-(--accent)/30 bg-(--accent)/10 text-(--accent)'
             : 'border-transparent text-(--t3) hover:bg-white/5 hover:text-(--t2)'
         "
-        @click="activeTab = tab.key"
+        @click="chosen = tab"
       >
-        <component :is="tab.icon" :size="16" />
-        {{ tab.label }}
+        <component :is="forms[tab].icon" :size="16" />
+        {{ t(forms[tab].label) }}
+      </button>
+      <button
+        v-if="!isNative"
+        class="flex min-h-11 flex-shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-4 py-2 text-[13px] font-medium text-(--t3) transition-colors hover:bg-white/5 hover:text-(--t2)"
+        @click="router.push('/youtube-import')"
+      >
+        <IconPlay :size="16" />
+        {{ t('upload.tabYouTube') }}
       </button>
     </div>
 
-    <UploadTab v-if="activeTab === 'upload'" />
-    <div v-else-if="activeTab === 'youtube'" class="flex flex-col items-center gap-4 py-12 text-center">
-      <div class="text-[40px]">🎥</div>
-      <p class="text-[14px] text-(--t2)">{{ t('upload.youtubeRedirect') }}</p>
-      <router-link to="/youtube-import" class="btn btn-primary">{{ t('upload.youtubeGoTo') }}</router-link>
-    </div>
-    <TTSTab v-else-if="activeTab === 'tts'" />
-    <LocalTab v-else-if="activeTab === 'local'" />
+    <!-- Kept alive: what was entered in one form survives a look at another -->
+    <KeepAlive>
+      <UploadTab v-if="activeTab === 'upload'" v-model:dirty="dirty.upload" />
+      <TTSTab v-else-if="activeTab === 'tts'" v-model:dirty="dirty.tts" />
+      <LocalTab v-else v-model:dirty="dirty.local" />
+    </KeepAlive>
 
     <div
       v-if="!isOnline && activeTab !== 'local'"

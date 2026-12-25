@@ -26,6 +26,7 @@ const collectionStore = createStore('leerio-collections', 'collections')
 const settingsStore = createStore('leerio-settings', 'settings')
 const trackMetaStore = createStore('leerio-track-meta', 'track-meta')
 const booksStore = createStore('leerio-books-meta', 'books-meta')
+const CATALOG_KEY = 'all_books'
 
 const backupStores = {
   statuses: statusStore,
@@ -131,6 +132,7 @@ export async function clearAccountData(): Promise<void> {
     for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await del(key, store)
   }
   // Answers of the server kept for offline are the leaving person's too
+  for (const key of await keys(booksStore)) await del(key, booksStore)
   const cached = Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.CACHE_PREFIX))
   for (const key of [...accountLocalKeys(), ...cached]) localStorage.removeItem(key)
 }
@@ -288,6 +290,44 @@ export function useLocalData() {
     await set(bookId, [...result, ...[...touched.values()].filter((b) => !resultIds.has(b.id))], bookmarkStore)
   }
 
+  // ── Order of chapters ────────────────────────────────────────
+  /**
+   * The chapters of a book were put in another order (`order[new] = old`): the saved place and the
+   * bookmarks stay with their file. Returns the way back.
+   */
+  async function moveChapters(bookId: string, order: number[]): Promise<() => Promise<void>> {
+    const placeOf = new Map(order.map((from, to) => [from, to]))
+    const moved = (index: number) => placeOf.get(index) ?? index
+    const key = `${STORAGE.POSITION_PREFIX}${bookId}`
+    const bookmarks = await storedBookmarks(bookId)
+    const position = await getPosition(bookId)
+    let instant: string | null = null
+
+    const undo = async () => {
+      if (instant) localStorage.setItem(key, instant)
+      if (bookmarks.length) await set(bookId, bookmarks, bookmarkStore)
+      if (position) await setPosition(bookId, position)
+    }
+    try {
+      if (bookmarks.length) {
+        await set(
+          bookId,
+          bookmarks.map((b) => ({ ...b, track: moved(b.track) })),
+          bookmarkStore,
+        )
+      }
+      if (position) await setPosition(bookId, { ...position, track_index: moved(position.track_index) })
+      // Last and without a pause before the caller goes on: the player saves its place every second
+      instant = localStorage.getItem(key)
+      const place = readJson(instant) as PlaybackPosition | null
+      if (place) localStorage.setItem(key, JSON.stringify({ ...place, track_index: moved(place.track_index) }))
+      return undo
+    } catch (error) {
+      await undo().catch(() => {})
+      throw error
+    }
+  }
+
   // ── Notes ────────────────────────────────────────────────────
   async function getNote(bookId: string): Promise<string | undefined> {
     return get<string>(bookId, noteStore)
@@ -367,13 +407,29 @@ export function useLocalData() {
     await set(bookId, tracks, trackMetaStore)
   }
 
-  // ── Books Metadata (for offline browsing/search) ───────────────────
+  // ── Books Metadata (offline browsing, titles in Memory) ─────────────
   async function getBooks(): Promise<Book[]> {
-    return (await get<Book[]>('all_books', booksStore)) ?? []
+    return (await get<Book[]>(CATALOG_KEY, booksStore)) ?? []
   }
 
   async function setBooks(books: Book[]): Promise<void> {
-    await set('all_books', books, booksStore)
+    await set(CATALOG_KEY, books, booksStore)
+  }
+
+  /** A server book that was opened or listened to: it may be missing from the public catalog */
+  async function rememberBook(book: Book): Promise<void> {
+    // A copy without Vue's proxies, which IndexedDB refuses
+    await set(book.id, JSON.parse(JSON.stringify(book)), booksStore)
+  }
+
+  async function getSeenBook(bookId: string): Promise<Book | undefined> {
+    return get<Book>(bookId, booksStore)
+  }
+
+  /** Every server book this device has met */
+  async function getKnownBooks(): Promise<Book[]> {
+    const rows = (await entries(booksStore)) as [IDBValidKey, Book | Book[]][]
+    return rows.flatMap(([, value]) => value)
   }
 
   // ── Settings ─────────────────────────────────────────────────
@@ -431,6 +487,7 @@ export function useLocalData() {
     patchBookmark,
     removeBookmark,
     mergeBookmarks,
+    moveChapters,
     bookmarkCount,
     // Notes
     getNote,
@@ -458,6 +515,9 @@ export function useLocalData() {
     // Books metadata
     getBooks,
     setBooks,
+    rememberBook,
+    getSeenBook,
+    getKnownBooks,
     // Settings
     getSettings,
     setSettings,

@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import type { User } from '../types'
 import { apiUrl } from '../api'
 import { STORAGE } from '../constants/storage'
+import { toApiError } from '../utils/apiError'
 import { setSessionAccount } from '../utils/sessionAccount'
 import { claimAccountData } from './useAccountData'
 
@@ -125,17 +126,7 @@ export function useAuth() {
       credentials: 'include',
       body: JSON.stringify({ id_token: idToken }),
     })
-    if (!res.ok) {
-      const text = await res.text().catch(() => res.statusText)
-      let detail = text
-      try {
-        const json = JSON.parse(text)
-        if (json.detail) detail = json.detail
-      } catch {
-        /* not JSON */
-      }
-      throw new Error(`${res.status}: ${detail}`)
-    }
+    if (!res.ok) throw await toApiError(res)
     return signIn(await res.json())
   }
 
@@ -147,17 +138,7 @@ export function useAuth() {
       credentials: 'include',
       body: JSON.stringify({ email, password }),
     })
-    if (!res.ok) {
-      const text = await res.text().catch(() => res.statusText)
-      let detail = text
-      try {
-        const json = JSON.parse(text)
-        if (json.detail) detail = json.detail
-      } catch {
-        /* not JSON */
-      }
-      throw new Error(`${res.status}: ${detail}`)
-    }
+    if (!res.ok) throw await toApiError(res)
     return signIn(await res.json())
   }
 
@@ -184,17 +165,7 @@ export function useAuth() {
       credentials: 'include',
       body: JSON.stringify({ name, email, password }),
     })
-    if (!res.ok) {
-      const text = await res.text().catch(() => res.statusText)
-      let detail = text
-      try {
-        const json = JSON.parse(text)
-        if (json.detail) detail = json.detail
-      } catch {
-        /* not JSON */
-      }
-      throw new Error(`${res.status}: ${detail}`)
-    }
+    if (!res.ok) throw await toApiError(res)
   }
 
   async function verifyEmail(email: string, code: string): Promise<User> {
@@ -205,17 +176,7 @@ export function useAuth() {
       credentials: 'include',
       body: JSON.stringify({ email, code }),
     })
-    if (!res.ok) {
-      const text = await res.text().catch(() => res.statusText)
-      let detail = text
-      try {
-        const json = JSON.parse(text)
-        if (json.detail) detail = json.detail
-      } catch {
-        /* not JSON */
-      }
-      throw new Error(`${res.status}: ${detail}`)
-    }
+    if (!res.ok) throw await toApiError(res)
     return signIn(await res.json())
   }
 
@@ -226,10 +187,7 @@ export function useAuth() {
       credentials: 'include',
       body: JSON.stringify({ email }),
     })
-    if (!res.ok) {
-      const text = await res.text().catch(() => res.statusText)
-      throw new Error(text)
-    }
+    if (!res.ok) throw await toApiError(res)
   }
 
   async function resetPassword(email: string, code: string, password: string): Promise<void> {
@@ -239,17 +197,7 @@ export function useAuth() {
       credentials: 'include',
       body: JSON.stringify({ email, code, password }),
     })
-    if (!res.ok) {
-      const text = await res.text().catch(() => res.statusText)
-      let detail = text
-      try {
-        const json = JSON.parse(text)
-        if (json.detail) detail = json.detail
-      } catch {
-        /* not JSON */
-      }
-      throw new Error(`${res.status}: ${detail}`)
-    }
+    if (!res.ok) throw await toApiError(res)
   }
 
   async function deletionRequest(action: 'status' | 'code' | 'confirm', code?: string): Promise<boolean> {
@@ -261,7 +209,7 @@ export function useAuth() {
       headers: { 'Content-Type': 'application/json', 'X-Leerio-Account': user.value.user_id },
       body: action === 'confirm' ? JSON.stringify({ code }) : undefined,
     })
-    if (!res.ok) throw new Error('Deletion request failed')
+    if (!res.ok) throw await toApiError(res)
     return (await res.json()).pending === true
   }
 

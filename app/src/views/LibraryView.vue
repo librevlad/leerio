@@ -7,21 +7,25 @@ import BookCard from '../components/shared/BookCard.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
 import PullIndicator from '../components/shared/PullIndicator.vue'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
+import { errorText } from '../utils/errorText'
+import { matchesQuery } from '../utils/search'
 import type { BookStatusValue } from '../types'
 import AddBookFab from '../components/library/AddBookFab.vue'
 
 const route = useRoute()
 const { t } = useI18n()
 const router = useRouter()
-const { books, loading, load, categories } = useBooks()
+const { books, loading, error, load, categories } = useBooks()
 
 const search = ref((route.query.q as string) || '')
 const category = ref((route.query.category as string) || '')
 const statusFilter = ref<BookStatusValue | ''>((route.query.status as BookStatusValue) || '')
-const visibleCount = ref(40)
 const showStatusMenu = ref(false)
 
 const PAGE_SIZE = 40
+const visibleCount = ref(PAGE_SIZE)
+/** What is searched for: spaces alone are nothing */
+const query = computed(() => search.value.trim())
 
 const categoryCounts = computed(() => {
   const counts: Record<string, number> = {}
@@ -31,49 +35,33 @@ const categoryCounts = computed(() => {
   return counts
 })
 
-const hasActiveFilters = computed(() => search.value !== '' || category.value !== '' || statusFilter.value !== '')
+const hasActiveFilters = computed(() => query.value !== '' || category.value !== '' || statusFilter.value !== '')
 
-onMounted(() => loadBooks())
+onMounted(load)
 
 function syncQuery() {
-  const query: Record<string, string> = {}
-  if (category.value) query.category = category.value
-  if (statusFilter.value) query.status = statusFilter.value
-  if (search.value) query.q = search.value
-  router.replace({ query })
-}
-
-watch(category, () => {
-  visibleCount.value = PAGE_SIZE
-  loadBooks()
-  syncQuery()
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-})
-watch([statusFilter, search], () => {
-  visibleCount.value = PAGE_SIZE
-  syncQuery()
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-})
-
-function loadBooks() {
-  const params: Record<string, string> = { sort: 'title' }
+  const params: Record<string, string> = {}
   if (category.value) params.category = category.value
-  load(params)
+  if (statusFilter.value) params.status = statusFilter.value
+  if (query.value) params.q = query.value
+  router.replace({ query: params })
 }
+
+watch([category, statusFilter, query], () => {
+  visibleCount.value = PAGE_SIZE
+  syncQuery()
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+})
 
 const filtered = computed(() => {
   let result = books.value
+  if (category.value) {
+    result = result.filter((b) => b.category === category.value)
+  }
   if (statusFilter.value) {
     result = result.filter((b) => b.book_status === statusFilter.value)
   }
-  if (search.value) {
-    const q = search.value.toLowerCase()
-    result = result.filter(
-      (b) =>
-        b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || b.folder.toLowerCase().includes(q),
-    )
-  }
-  return result
+  return result.filter((b) => matchesQuery(query.value, b.title, b.author, b.reader, b.folder))
 })
 
 const visibleBooks = computed(() => filtered.value.slice(0, visibleCount.value))
@@ -114,7 +102,7 @@ function showMore() {
   visibleCount.value += PAGE_SIZE
 }
 
-const { refreshing, pullProgress } = usePullToRefresh(async () => loadBooks())
+const { refreshing, pullProgress } = usePullToRefresh(load)
 
 // Auto-load more on scroll (intersection observer)
 const loadMoreRef = ref<HTMLElement | null>(null)
@@ -182,7 +170,7 @@ watch(loadMoreRef, (el) => {
         @click="category = cat"
       >
         {{ cat }}
-        <span class="text-[10px] opacity-50">{{ categoryCounts[cat] || 0 }}</span>
+        <span class="text-[10px] text-(--t3)">{{ categoryCounts[cat] || 0 }}</span>
       </button>
     </div>
 
@@ -198,7 +186,7 @@ watch(loadMoreRef, (el) => {
         @click="showStatusMenu = !showStatusMenu"
       >
         {{ statusFilter ? statusPills.find((p) => p.value === statusFilter)?.label : t('library.filterStatus') }}
-        <span class="text-[10px] opacity-50">▾</span>
+        <span class="text-[10px] text-(--t3)">▾</span>
       </button>
       <div
         v-if="showStatusMenu"
@@ -208,12 +196,12 @@ watch(loadMoreRef, (el) => {
         <button
           v-for="sp in statusPills"
           :key="sp.value"
-          class="block w-full cursor-pointer rounded-lg border-0 bg-transparent px-3 py-2 text-left text-[12px] whitespace-nowrap transition-colors"
+          class="block min-h-11 w-full cursor-pointer rounded-lg border-0 bg-transparent px-3 py-2 text-left text-[12px] whitespace-nowrap transition-colors"
           :class="statusFilter === sp.value ? 'text-(--accent)' : 'text-(--t2) hover:bg-white/5'"
           @click="selectStatus(sp.value)"
         >
           {{ sp.label }}
-          <span v-if="sp.count" class="ml-1 text-[10px] opacity-50">{{ sp.count }}</span>
+          <span v-if="sp.count" class="ml-1 text-[10px] text-(--t3)">{{ sp.count }}</span>
         </button>
       </div>
     </div>
@@ -231,8 +219,8 @@ watch(loadMoreRef, (el) => {
       <span v-if="statusFilter" class="rounded-full bg-white/[0.06] px-2 py-0.5">
         {{ statusPills.find((p) => p.value === statusFilter)?.label }}
       </span>
-      <span v-if="search" class="rounded-full bg-white/[0.06] px-2 py-0.5">&laquo;{{ search }}&raquo;</span>
-      <button class="ml-1 cursor-pointer text-(--accent) hover:underline" @click="resetFilters">
+      <span v-if="query" class="rounded-full bg-white/[0.06] px-2 py-0.5">&laquo;{{ query }}&raquo;</span>
+      <button class="ml-1 min-h-11 cursor-pointer text-(--accent) hover:underline" @click="resetFilters">
         {{ t('library.reset') }}
       </button>
     </div>
@@ -269,6 +257,8 @@ watch(loadMoreRef, (el) => {
         </div>
       </div>
     </div>
+
+    <EmptyState v-else-if="error" :title="errorText(error)" :action-label="t('common.retry')" @action="load" />
 
     <EmptyState
       v-else

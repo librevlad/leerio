@@ -4,16 +4,14 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api, coverUrl } from '../api'
 import { formatSizeMB, formatRemaining as _formatRemaining, titleInitial } from '../utils/format'
-import type { Book } from '../types'
+import type { Book, BookStatusValue } from '../types'
 import BookActions from '../components/book/BookActions.vue'
 import BookChapters from '../components/book/BookChapters.vue'
+import BookDownload from '../components/book/BookDownload.vue'
 import {
   IconArrowLeft,
-  IconDownload,
   IconEdit,
   IconTrash,
-  IconCheck,
-  IconX,
   IconBookmark,
   IconPlay,
   IconPause,
@@ -28,11 +26,16 @@ import { usePlayer, resumePosition } from '../composables/usePlayer'
 import { useDownloads } from '../composables/useDownloads'
 import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
-import { useLocalData } from '../composables/useLocalData'
+import { isServerBook, useLocalData } from '../composables/useLocalData'
+import { isCatalogBook } from '../composables/useBookmarks'
+import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
 import { useFileScanner } from '../composables/useFileScanner'
-import { useLocalBooks } from '../composables/useLocalBooks'
+import { saveErrorText, useLocalBooks, type LocalBookChanges } from '../composables/useLocalBooks'
 import { Filesystem, Directory } from '@capacitor/filesystem'
+import { ApiError } from '../utils/apiError'
+import { deviceBook } from '../utils/deviceBook'
+import { errorText } from '../utils/errorText'
 import { identifyEdition } from '../utils/audioEdition'
 
 const route = useRoute()
@@ -47,6 +50,7 @@ const dl = useDownloads()
 const { isLoggedIn, user } = useAuth()
 const { gradient: catGradient } = useCategories()
 const local = useLocalData()
+const { withStatus, saveStatus } = useBookStatus()
 const toast = useToast()
 const { getFsBook, markSynced, setEdition, editFsBook } = useFileScanner()
 const { getLocalBook, editLocalBook } = useLocalBooks()
@@ -76,45 +80,36 @@ const playLabel = computed(() => {
   if (isCurrentBook.value && isPlaying.value) return t('player.pause')
   const pos = resumeAt.value
   if (!pos) return t('book.listen')
+  if (pos.finished) return t('player.startOver')
   const total = book.value?.mp3_count
   return total ? `${t('book.continue')} · ${t('player.trackN', { n: pos.trackIndex + 1, total })}` : t('book.continue')
 })
 
-const isDownloaded = computed(() => (book.value ? dl.isBookDownloaded(book.value.id) : false))
-const isDownloading = computed(() => (book.value ? dl.isBookDownloading(book.value.id) : false))
-const dlProgress = computed(() => (book.value ? dl.bookDownloadProgress(book.value.id) : null))
-const dlPercent = computed(() => {
-  const p = dlProgress.value
-  if (!p || p.bytesTotal === 0) return 0
-  return Math.round((p.bytesDownloaded / p.bytesTotal) * 100)
-})
+// Listened to the end while the page is open: the player has marked it, the page follows
+watch(
+  () => isCurrentBook.value && !!resumeAt.value?.finished,
+  (finished) => {
+    if (finished) onStatusChanged('done')
+  },
+)
 
-const lbCoverDataUrl = ref('')
+const deviceCover = ref('')
 const coverSrc = computed(() => {
   if (!book.value) return ''
   const id = book.value.id
-  if (id.startsWith('lb:')) return lbCoverDataUrl.value
+  if (id.startsWith('lb:') || id.startsWith('fs:')) return deviceCover.value
   if (id.startsWith('ub:')) return ''
   return book.value.has_cover ? coverUrl(id) : ''
 })
 
 const isUserBook = computed(() => !!book.value?.id?.startsWith('ub:'))
 const isOwned = computed(() => !!book.value?.is_owned)
-const isInLibrary = computed(() => !!book.value?.book_status || isOwned.value || isUserBook.value || isLbBook.value)
+const canAdd = computed(
+  () => isLoggedIn.value && !!book.value && isCatalogBook(book.value.id) && !book.value.book_status && !isOwned.value,
+)
+const canDownload = computed(() => dl.isNative.value && !!book.value?.mp3_count && isServerBook(book.value.id))
 const canDelete = computed(() => isOwned.value || isUserBook.value || isLbBook.value)
 const canEdit = computed(() => canDelete.value || isFsBook.value)
-
-async function startDownload() {
-  if (!book.value) return
-  const res = await api.getBookTracks(book.value.id)
-  dl.downloadBook(book.value, res.tracks)
-}
-function cancelDl() {
-  if (book.value) dl.cancelDownload(book.value.id)
-}
-async function removeDl() {
-  if (book.value) await dl.deleteBook(book.value.id)
-}
 
 let loadGeneration = 0
 async function loadBook() {
@@ -124,84 +119,59 @@ async function loadBook() {
 
   const id = route.params.id as string
 
-  // Local book (IndexedDB, e.g. YouTube import) — no API call
-  if (id.startsWith('lb:')) {
-    const lbMeta = getLocalBook(id)
-    if (!lbMeta) {
-      toast.error(t('book.fsNotFound'))
-      router.push('/my-library')
-      return
-    }
-    book.value = {
-      id: lbMeta.id,
-      title: lbMeta.title,
-      author: lbMeta.author,
-      folder: '',
-      category: '',
-      reader: '',
-      path: '',
-      progress: 0,
-      tags: [],
-      note: '',
-      mp3_count: lbMeta.tracks.length,
-    }
-    lbCoverDataUrl.value = lbMeta.coverDataUrl || ''
-    document.title = `${lbMeta.title} — Leerio`
-    loading.value = false
-    return
-  }
-
-  // Filesystem book — load from local scanner storage, no API call
-  if (id.startsWith('fs:')) {
-    const fsMeta = getFsBook(id)
-    if (!fsMeta) {
-      toast.error(t('book.fsNotFound'))
-      router.push('/library')
-      return
-    }
-    book.value = {
-      id: fsMeta.id,
-      title: fsMeta.title,
-      author: fsMeta.author,
-      folder: fsMeta.folderPath,
-      category: '',
-      reader: '',
-      path: '',
-      progress: 0,
-      tags: [],
-      note: '',
-      mp3_count: fsMeta.tracks.length,
-    }
-    document.title = `${fsMeta.title} — Leerio`
-    loading.value = false
-    return
-  }
-
   try {
-    const result = await api.getBook(id)
+    let found: Book
+    if (isServerBook(id)) {
+      found = await fetchBook(id)
+      deviceCover.value = ''
+    } else {
+      const meta = getLocalBook(id) ?? getFsBook(id)
+      if (!meta) {
+        toast.error(t('book.fsNotFound'))
+        router.push('/my-library')
+        return
+      }
+      found = deviceBook(meta)
+      deviceCover.value = meta.coverDataUrl ?? ''
+    }
+    const [shown] = await withStatus([found])
+    if (gen !== loadGeneration || !shown) return
+    book.value = shown
+    document.title = `${shown.title} — Leerio`
+  } catch (e) {
     if (gen !== loadGeneration) return
-    book.value = result
-    if (book.value) document.title = `${book.value.title} — Leerio`
-  } catch {
-    if (gen !== loadGeneration) return
+    toast.error(errorText(e))
     router.push('/library')
   } finally {
     if (gen === loadGeneration) loading.value = false
   }
 }
 
+/** The book from the server; without a connection, as it was when last seen */
+async function fetchBook(id: string): Promise<Book> {
+  try {
+    const fresh = await api.getBook(id)
+    local.rememberBook(fresh).catch(() => {})
+    return fresh
+  } catch (e) {
+    const seen =
+      e instanceof ApiError && e.status < 500 ? undefined : await local.getSeenBook(id).catch(() => undefined)
+    if (!seen) throw e
+    return seen
+  }
+}
+
+function onStatusChanged(status: BookStatusValue | undefined) {
+  if (book.value) book.value = { ...book.value, book_status: status }
+}
+
 async function addToLibrary() {
   if (!book.value) return
-  if (!isLoggedIn.value) {
-    toast.info(t('book.loginToListen'))
-    return router.push('/login')
-  }
   try {
-    local.setBookStatus(book.value.id, 'want_to_read').catch(() => {})
-    await api.setBookStatus(book.value.id, 'want_to_read')
-    book.value.book_status = 'want_to_read'
-  } catch {
-    toast.error(t('common.error'))
+    await saveStatus(book.value.id, 'want_to_read')
+    onStatusChanged('want_to_read')
+  } catch (e) {
+    toast.error(errorText(e))
   }
 }
 
@@ -218,32 +188,43 @@ async function deleteBook() {
     } else {
       await api.deleteOwnedBook(id)
     }
+    if (isCurrentBook.value) player.closePlayer()
     toast.success(t('book.deleted'))
     router.push('/my-library')
-  } catch {
-    toast.error(t('common.error'))
+  } catch (e) {
+    toast.error(errorText(e))
   }
 }
 
 const showEdit = ref(false)
 const savingEdit = ref(false)
+/** The list of chapters is read again after their order was changed */
+const chaptersVersion = ref(0)
 
-async function saveEdit(title: string, author: string) {
+async function saveEdit(title: string, author: string, changes: LocalBookChanges) {
   const current = book.value
   if (!current || savingEdit.value) return
   const id = current.id
   savingEdit.value = true
   try {
-    if (id.startsWith('fs:')) editFsBook(id, title, author)
-    else if (id.startsWith('lb:')) editLocalBook(id, title, author)
+    if (id.startsWith('fs:')) editFsBook(id, title, author, changes.coverDataUrl)
+    else if (id.startsWith('lb:')) await editLocalBook(id, title, author, changes)
     else if (id.startsWith('ub:')) await api.updateUserBook(id.split(':').slice(2).join(':'), title, author)
     else await api.updateOwnedBook(id, title, author)
     book.value = { ...current, title, author }
     document.title = `${title} — Leerio`
     player.renameBook(id, title, author)
+    if (changes.coverDataUrl !== undefined) {
+      deviceCover.value = changes.coverDataUrl
+      coverError.value = false
+    }
+    if (changes.order) {
+      player.reorderTracks(id, changes.order)
+      chaptersVersion.value++
+    }
     showEdit.value = false
-  } catch {
-    toast.error(t('book.editError'))
+  } catch (e) {
+    toast.error(saveErrorText(e, t, 'book.editError'))
   } finally {
     savingEdit.value = false
   }
@@ -261,20 +242,14 @@ async function startListening() {
     toast.info(t('book.loginToListen'))
     return router.push('/login')
   }
-  player.loadBook(book.value)
-  if (
-    isLoggedIn.value &&
-    !isFsBook.value &&
-    !isLbBook.value &&
-    (!book.value.book_status || book.value.book_status === 'want_to_read')
-  ) {
-    try {
-      local.setBookStatus(book.value.id, 'reading').catch(() => {})
-      await api.setBookStatus(book.value.id, 'reading')
-      book.value.book_status = 'reading'
-    } catch {
-      toast.error(t('common.error'))
-    }
+  const { id, book_status } = book.value
+  void player.loadBook(book.value)
+  if (book_status && book_status !== 'want_to_read') return
+  try {
+    await saveStatus(id, 'reading')
+    if (book.value?.id === id) onStatusChanged('reading')
+  } catch {
+    /* the book plays all the same */
   }
 }
 
@@ -399,6 +374,7 @@ watch(() => route.params.id, loadBook)
     <div v-else-if="book" class="fade-in">
       <EditBookDialog
         :open="showEdit"
+        :book-id="book.id"
         :title="book.title"
         :author="book.author"
         :busy="savingEdit"
@@ -484,65 +460,24 @@ watch(() => route.params.id, loadBook)
             {{ identifying ? t('book.editionWorking') : t('book.editionSync') }}
           </button>
 
-          <!-- Actions (desktop only, below play) -->
-          <div class="mt-3 hidden flex-col gap-2 lg:flex">
-            <!-- Add to library -->
+          <div v-if="canDownload || canAdd || canDelete" class="mt-2 flex flex-wrap gap-2">
+            <BookDownload v-if="canDownload" :book="book" />
             <button
-              v-if="isLoggedIn && !isInLibrary"
-              class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 px-3 py-2 text-[12px] text-(--t2) transition-colors hover:bg-white/5"
-              style="background: rgba(255, 255, 255, 0.03)"
+              v-if="canAdd"
+              class="btn btn-ghost min-h-11 grow justify-center whitespace-nowrap"
               @click="addToLibrary"
             >
-              <IconBookmark :size="14" />
+              <IconBookmark :size="16" />
               {{ t('book.addToLibrary') }}
             </button>
-
-            <!-- Delete book (owned catalog or uploaded) -->
             <button
               v-if="canDelete"
-              class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 px-3 py-2 text-[12px] text-red-400 transition-colors hover:bg-red-500/10"
-              style="background: rgba(255, 255, 255, 0.03)"
+              class="btn btn-danger min-h-11 grow justify-center whitespace-nowrap"
               @click="deleteBook"
             >
-              <IconTrash :size="14" />
+              <IconTrash :size="16" />
               {{ t('book.delete') }}
             </button>
-
-            <!-- Download (native) -->
-            <template v-if="dl.isNative.value && book.mp3_count && book.mp3_count > 0">
-              <button
-                v-if="!isDownloaded && !isDownloading"
-                v-ripple
-                class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 px-3 py-2 text-[12px] text-(--t2) transition-colors hover:bg-white/5"
-                style="background: rgba(255, 255, 255, 0.03)"
-                @click="startDownload"
-              >
-                <IconDownload :size="14" />
-                {{ t('book.download') }}
-              </button>
-              <div v-else-if="isDownloading" class="px-3 py-2">
-                <ProgressBar :percent="dlPercent" height="h-1" />
-                <div class="mt-1 flex items-center justify-between text-[11px] text-(--t3)">
-                  <span>{{ dlPercent }}%</span>
-                  <button
-                    class="cursor-pointer border-0 bg-transparent text-(--t3) hover:text-red-400"
-                    @click="cancelDl"
-                  >
-                    <IconX :size="12" />
-                  </button>
-                </div>
-              </div>
-              <div v-else class="flex items-center gap-2 px-3 py-2 text-[12px] text-emerald-400">
-                <IconCheck :size="14" />
-                {{ t('book.downloaded') }}
-                <button
-                  class="ml-auto cursor-pointer border-0 bg-transparent text-(--t3) hover:text-red-400"
-                  @click="removeDl"
-                >
-                  <IconTrash :size="12" />
-                </button>
-              </div>
-            </template>
           </div>
 
           <!-- Cloud upload: needs an account on the server — no dead button for guests/offline -->
@@ -571,9 +506,6 @@ watch(() => route.params.id, loadBook)
                 {{ t('book.uploadToCloud') }}
               </template>
             </button>
-            <p v-if="!isSynced" class="text-center text-[10px] text-(--t3)">
-              {{ t('book.cloudHint') }}
-            </p>
           </div>
 
           <PaywallModal :open="showPaywall" @close="showPaywall = false" />
@@ -588,15 +520,15 @@ watch(() => route.params.id, loadBook)
 
         <!-- Main content -->
         <div class="min-w-0 flex-1">
-          <!-- Mobile: status pills + add to library -->
-          <div class="mb-4 lg:hidden">
-            <div class="flex flex-wrap items-center gap-2">
-              <BookActions :book-id="book.id" :book-status="book.book_status" @status-changed="loadBook" />
-            </div>
-          </div>
+          <BookActions
+            class="mb-4"
+            :book-id="book.id"
+            :book-status="book.book_status"
+            @status-changed="onStatusChanged"
+          />
 
           <!-- Chapters -->
-          <BookChapters v-if="book.mp3_count && book.mp3_count > 0" :book="book" />
+          <BookChapters v-if="book.mp3_count && book.mp3_count > 0" :key="chaptersVersion" :book="book" />
 
           <!-- Description -->
           <div class="mt-6">
@@ -612,11 +544,6 @@ watch(() => route.params.id, loadBook)
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Desktop: status pills (below sidebar+content grid) -->
-      <div v-if="isLoggedIn" class="mt-5 hidden lg:block">
-        <BookActions :book-id="book.id" :book-status="book.book_status" @status-changed="loadBook" />
       </div>
     </div>
   </div>
