@@ -287,4 +287,19 @@ describe('useSync', () => {
 
     expect(mockLocal.importProgress).toHaveBeenCalledWith({ 'book-1': 50, 'book-2': 100 })
   })
+
+  it('a change the server did not take is not replaced by its older value', async () => {
+    mockLocal.getAllBookStatuses.mockResolvedValueOnce({ '7': { status: 'done', updated: '2026-12-24T12:00:00Z' } })
+    mockLocal.getAllProgress.mockResolvedValueOnce({ '7': 90 })
+    mockApi.getAllBookStatuses.mockResolvedValue({ '7': { status: 'reading', updated: '2026-12-24T10:00:00Z' } })
+    mockApi.getAllProgress.mockResolvedValue({ '7': { pct: 40 } })
+    mockApi.setBookStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mockApi.setProgress.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mockUser.value = { id: '1' }
+    await callUseSync()
+    await nextTick()
+    await flushPromises()
+    expect(mockLocal.importStatuses).toHaveBeenCalledWith({})
+    expect(mockLocal.importProgress).toHaveBeenCalledWith({})
+  })
 })
