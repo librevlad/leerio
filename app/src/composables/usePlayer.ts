@@ -347,19 +347,22 @@ const playerState = computed<'idle' | 'loading' | 'playing' | 'paused' | 'error'
 
 // ── Audio engine ────────────────────────────────────────────────────────────
 
+/** A new source starts at the default speed of the element, not at the current one */
+function applyRate() {
+  if (audio) audio.defaultPlaybackRate = audio.playbackRate = playbackRate.value
+}
+
 function ensureAudio(): HTMLAudioElement {
   if (!audio) {
     audio = new Audio()
     watchInterruptions()
     audio.volume = volume.value
-    audio.playbackRate = playbackRate.value
+    applyRate()
 
     audio.addEventListener('timeupdate', () => {
       if (nativeActive.value) return
       if (pendingPosition && Math.abs(audio!.currentTime - pendingPosition.position) < 1.5) settlePosition()
-      if (!isSeeking) {
-        currentTime.value = audio!.currentTime
-      }
+      if (!isSeeking && !pendingPosition) currentTime.value = audio!.currentTime
     })
 
     // Playing means the switch is over, even if the seek fell short (track shorter than saved)
@@ -447,13 +450,8 @@ function ensureAudio(): HTMLAudioElement {
       if (nativeActive.value) return
       // Ignore errors from stale/empty sources (e.g. after closePlayer or rapid track switch)
       if (!audio?.src || !currentBook.value) return
-      isLoading.value = false
-      isPlaying.value = false
-      audioError.value = true
-      stopSaveTimer()
-      stopPlaybackIntent()
       trackEvent('player_error')
-      toast.error(t('player.loadError'))
+      failAudio()
     })
 
     audio.addEventListener('seeked', () => {
@@ -495,6 +493,12 @@ function ensureAudio(): HTMLAudioElement {
  * in that moment (page hidden, app closed, save timer) writes this target instead.
  */
 let pendingPosition: { bookId: string; trackIndex: number; position: number } | null = null
+
+/** The place being opened, on screen before its audio is there. A negative `time` counts from the end. */
+function showTarget(index: number, time: number) {
+  duration.value = tracks.value[index]?.duration ?? 0
+  currentTime.value = Math.max(0, time < 0 ? duration.value + time : time)
+}
 
 /** The audio reached the new track: its own time is the truth again */
 function settlePosition() {
@@ -777,15 +781,28 @@ function openSource(a: HTMLAudioElement, src: string): boolean {
     a.load()
     return true
   }
-  if (Number.isFinite(pendingPosition?.position)) currentTime.value = pendingPosition!.position
-  duration.value = tracks.value[currentTrackIndex.value]?.duration ?? 0
+  failAudio()
+  return false
+}
+
+const playbackErrorKey = computed(() =>
+  useNetwork().isOnline.value ? 'player.loadError' : 'player.unavailableOffline',
+)
+
+/** The open player names the error next to Retry; elsewhere a message does */
+function failAudio() {
   audioError.value = true
   isLoading.value = false
   isPlaying.value = false
   stopSaveTimer()
   stopPlaybackIntent()
-  toast.error(t(useNetwork().isOnline.value ? 'player.loadError' : 'player.unavailableOffline'))
-  return false
+  if (!isFullscreen.value) toast.error(t(playbackErrorKey.value))
+}
+
+/** A source that failed to load is reported by the audio itself */
+function sayNotPlayed(e: unknown) {
+  if (audio?.error || (e instanceof DOMException && e.name === 'AbortError')) return
+  toast.error(t('player.playbackError'))
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────
@@ -879,6 +896,7 @@ function openAt(bookId: string, place: ResumePlace, autoplay: boolean): ResumePl
   }
   currentTrackIndex.value = start.trackIndex
   pendingPosition = { bookId, trackIndex: start.trackIndex, position: start.seekPos }
+  showTarget(start.trackIndex, start.seekPos)
   return start
 }
 
@@ -956,7 +974,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   bookFinished.value = false
   manualPause = null
   playbackRate.value = bookRate(book.id)
-  if (audio) audio.playbackRate = playbackRate.value
+  applyRate()
   // Until the audio gets there, a save writes where this book resumes — never the previous book's time
   const resume = restorePosition(book.id, startTrackIndex, startSeconds)
   pendingPosition = { bookId: book.id, trackIndex: resume.trackIndex, position: resume.seekPos }
@@ -1164,14 +1182,12 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
     preloadNextTrack()
   } catch {
     if (loadOpId === opId) {
-      isLoading.value = false
-      audioError.value = true
       stopNativeExpectation()
       if (nativeActive.value) {
         nativeActive.value = false
         void nativeCommand('clear').catch(() => {})
       }
-      toast.error(t('player.tracksLoadError'))
+      failAudio()
     }
   } finally {
     if (loadOpId === opId) nativeSwitching = false
@@ -1209,11 +1225,10 @@ async function openTrack(index: number, seekTo: number, autoplay: boolean) {
   const a = ensureAudio()
   a.pause()
 
-  // The old track's time stays on screen until the new one loads, but is never saved for it
-  // Counted from the end, the place is not known until then: nothing is saved, the last saved place stays
+  // Counted from the end, the place is not known until the chapter loads: the last saved place stays
   pendingPosition = { bookId: currentBook.value.id, trackIndex: index, position: seekTo < 0 ? Infinity : seekTo }
   currentTrackIndex.value = index
-  // Don't reset currentTime visually — keep old position until new track loads (AIMP-style)
+  showTarget(index, seekTo)
   audioError.value = false
   isLoading.value = true
 
@@ -1229,8 +1244,7 @@ async function openTrack(index: number, seekTo: number, autoplay: boolean) {
 
   const start = () => {
     playWithFocus(a, token).catch((e) => {
-      if (e instanceof DOMException && e.name === 'AbortError') return
-      if (playOpId === opId) toast.error(t('player.playbackError'))
+      if (playOpId === opId) sayNotPlayed(e)
     })
   }
   if (seekTo !== 0) {
@@ -1254,8 +1268,6 @@ async function openTrack(index: number, seekTo: number, autoplay: boolean) {
   } else {
     isLoading.value = false
     pendingPosition = null
-    currentTime.value = 0
-    duration.value = tracks.value[index]?.duration ?? 0
     savePosition()
   }
   if (!autoplay) isPlaying.value = false
@@ -1308,10 +1320,7 @@ function play() {
   const token = playbackIntent.start()
   trackEvent('player_play')
   trackFirstAudio()
-  playWithFocus(a, token).catch((e) => {
-    if (e instanceof DOMException && e.name === 'AbortError') return
-    toast.error(t('player.playbackError'))
-  })
+  playWithFocus(a, token).catch(sayNotPlayed)
 }
 
 function pause() {
@@ -1437,7 +1446,7 @@ function setPlaybackRate(rate: number) {
   if (!isFinite(rate) || rate < 0.25 || rate > 4) return
   playbackRate.value = rate
   if (nativeActive.value) issueNative('speed', rate)
-  else if (audio) audio.playbackRate = rate
+  else applyRate()
   saveBookRate(currentBook.value?.id, rate)
   updatePositionState()
 }
@@ -1730,6 +1739,7 @@ export function usePlayer() {
     bookFinished,
 
     // Computed
+    playbackErrorKey,
     currentTrack,
     totalDuration,
     totalElapsed,

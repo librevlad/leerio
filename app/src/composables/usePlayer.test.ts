@@ -66,7 +66,10 @@ vi.mock('./useBookStatus', () => ({
 }))
 
 const outside = vi.hoisted(() => ({ isOnline: { value: true }, sayError: vi.fn() }))
-vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: outside.isOnline }) }))
+vi.mock('./useNetwork', async () => {
+  outside.isOnline = (await import('vue')).ref(true)
+  return { useNetwork: () => ({ isOnline: outside.isOnline }) }
+})
 
 vi.mock('./useToast', () => ({
   useToast: () => ({
@@ -108,14 +111,19 @@ function createMockAudio() {
   let _paused = true
   let _volume = 1
   let _playbackRate = 1
+  /** The browser does this for every new source */
+  const reset = () => (_playbackRate = audio.defaultPlaybackRate)
   const listeners: Record<string, Array<(...args: unknown[]) => void>> = {}
 
-  return {
+  const audio = {
+    defaultPlaybackRate: 1,
+    error: null as { code: number } | null,
     get src() {
       return _src
     },
     set src(v: string) {
       _src = v
+      reset()
     },
     get currentTime() {
       return _currentTime
@@ -144,7 +152,7 @@ function createMockAudio() {
     set playbackRate(v: number) {
       _playbackRate = v
     },
-    load: vi.fn(),
+    load: vi.fn(reset),
     play: vi.fn(() => {
       _paused = false
       return Promise.resolve()
@@ -166,6 +174,7 @@ function createMockAudio() {
     },
     _listeners: listeners,
   }
+  return audio
 }
 
 // Create once — the module's singleton `audio` will hold this reference permanently
@@ -1784,6 +1793,100 @@ describe('the end of a chapter and of the book', () => {
     mockAudio.currentTime = 15
     mockAudio._emit('playing')
     expect(p.shownTime.value).toEqual({ elapsed: 105, total: 150, percent: 70 })
+  })
+
+  describe('the chosen speed', () => {
+    const chosen = () => [mockAudio.playbackRate, usePlayer().playbackRate.value]
+
+    it('is the speed of the first chapter', async () => {
+      localStorage.setItem('leerio_playback_rate', '1.5')
+      await playing('1', 0, 0)
+      expect(chosen()).toEqual([1.5, 1.5])
+    })
+
+    it('stays in the next chapter', async () => {
+      const p = await playing('1', 0, 20)
+      p.setPlaybackRate(1.5)
+      mockAudio.load.mockClear()
+      p.nextTrack()
+      await vi.waitFor(() => expect(mockAudio.load).toHaveBeenCalled())
+      expect(chosen()).toEqual([1.5, 1.5])
+    })
+
+    it('stays after Retry', async () => {
+      const p = await playing('1', 0, 20)
+      p.setPlaybackRate(2)
+      mockAudio._emit('error')
+      mockAudio.load.mockClear()
+      p.retryAudio()
+      await vi.waitFor(() => expect(mockAudio.load).toHaveBeenCalled())
+      expect(chosen()).toEqual([2, 2])
+    })
+
+    it('belongs to its book', async () => {
+      const p = await playing('1', 0, 0)
+      p.setPlaybackRate(2)
+      await playing('2', 0, 0)
+      expect(chosen()).toEqual([1, 1])
+      await playing('1', 0, 0)
+      expect(chosen()).toEqual([2, 2])
+    })
+  })
+
+  it("a chapter that is still loading shows its own time, not the old chapter's", async () => {
+    vi.mocked(api.getBookTracks).mockResolvedValue({ tracks: chapters([90, 40]) } as never)
+    const p = usePlayer()
+    await p.loadBook(book('1'), 0)
+    chapterLoads()
+    mockAudio._emit('playing')
+    p.seek(70)
+    p.nextTrack()
+    mockAudio._emit('timeupdate')
+    expect([p.currentTime.value, p.duration.value]).toEqual([0, 40])
+  })
+
+  describe('a chapter that does not load', () => {
+    /** Both the audio and the refused play() report the same failure */
+    async function fails() {
+      const p = await playing('1', 0, 20)
+      outside.sayError.mockClear()
+      p.closeFullscreen()
+      mockAudio.play.mockImplementationOnce(async () => {
+        mockAudio.error = { code: 4 }
+        mockAudio._emit('error')
+        throw new DOMException('', 'NotSupportedError')
+      })
+      return p
+    }
+    afterEach(() => {
+      mockAudio.error = null
+      outside.isOnline.value = true
+    })
+
+    it('is named once', async () => {
+      const p = await fails()
+      p.nextTrack()
+      await vi.waitFor(() => expect(outside.sayError).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(outside.sayError).toHaveBeenCalledTimes(1)
+    })
+
+    it('is named by the open player alone', async () => {
+      const p = await fails()
+      p.openFullscreen()
+      p.nextTrack()
+      await vi.waitFor(() => expect(p.audioError.value).toBe(true))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(outside.sayError).not.toHaveBeenCalled()
+    })
+
+    it('without a connection says so', async () => {
+      const p = await fails()
+      outside.isOnline.value = false
+      p.nextTrack()
+      await vi.waitFor(() => expect(p.audioError.value).toBe(true))
+      expect(p.playbackErrorKey.value).toBe('player.unavailableOffline')
+    })
   })
 
   it('a file that fails shows Play, and Play tries again', async () => {
