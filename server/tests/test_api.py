@@ -1,5 +1,7 @@
 """Smoke tests for API endpoints using TestClient."""
 
+import pytest
+
 
 class TestAuth:
     def test_me_unauthenticated(self, tmp_data_dir, monkeypatch):
@@ -60,6 +62,11 @@ class TestConstants:
         # Categories are now objects with name, color, gradient, sort_order
         assert all("name" in c and "color" in c and "gradient" in c for c in data["categories"])
         assert "book_statuses" in data
+
+    @pytest.mark.parametrize("path", [None, "/usr/bin/yt-dlp"])
+    def test_says_whether_youtube_import_works(self, api_client, monkeypatch, path):
+        monkeypatch.setattr("server.api.shutil.which", lambda name: path)
+        assert api_client.get("/api/config/constants").json()["youtube"] is bool(path)
 
 
 class TestDashboard:

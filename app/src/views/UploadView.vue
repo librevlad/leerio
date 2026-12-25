@@ -5,14 +5,17 @@ import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useAuth } from '@/composables/useAuth'
 import { useNetwork } from '@/composables/useNetwork'
+import { useServerFeatures } from '@/composables/useServerFeatures'
 import { IconUpload, IconPlay, IconMicrophone, IconSmartphone } from '@/components/shared/icons'
 import UploadTab from '@/components/upload/UploadTab.vue'
 import TTSTab from '@/components/upload/TTSTab.vue'
+import EmptyState from '@/components/shared/EmptyState.vue'
 import LocalTab from '@/components/upload/LocalTab.vue'
 
 const { t } = useI18n()
 const { isOnline, saidByBar } = useNetwork()
-const { serverReachable } = useAuth()
+const { serverReachable, isLoggedIn } = useAuth()
+const { youtube } = useServerFeatures()
 const route = useRoute()
 const router = useRouter()
 const isNative = Capacitor.isNativePlatform()
@@ -71,7 +74,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload))
         {{ t(forms[tab].label) }}
       </button>
       <button
-        v-if="!isNative"
+        v-if="youtube"
         class="flex min-h-11 flex-shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-4 py-2 text-[13px] font-medium text-(--t3) transition-colors hover:bg-white/5 hover:text-(--t2)"
         @click="router.push('/youtube-import')"
       >
@@ -80,8 +83,14 @@ onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload))
       </button>
     </div>
 
+    <EmptyState
+      v-if="!isLoggedIn && activeTab !== 'local'"
+      :title="t('errors.signIn')"
+      :action-label="t('nav.login')"
+      @action="router.push('/login')"
+    />
     <!-- Kept alive: what was entered in one form survives a look at another -->
-    <KeepAlive>
+    <KeepAlive v-else>
       <UploadTab v-if="activeTab === 'upload'" v-model:dirty="dirty.upload" />
       <TTSTab v-else-if="activeTab === 'tts'" v-model:dirty="dirty.tts" />
       <LocalTab v-else v-model:dirty="dirty.local" />

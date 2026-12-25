@@ -293,6 +293,8 @@ export interface Constants {
   list_to_status: Record<string, string>
   label_to_folder: Record<string, string>
   folder_to_label: Record<string, string>
+  /** The server can import from YouTube */
+  youtube: boolean
 }
 
 // ── User Books & TTS types ────────────────────────────────────────────────

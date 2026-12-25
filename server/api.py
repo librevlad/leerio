@@ -12,6 +12,7 @@ import logging
 import os
 import random
 import re
+import shutil
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -856,6 +857,7 @@ def get_constants():
         "label_to_folder": LABEL_TO_FOLDER,
         "folder_to_label": FOLDER_TO_LABEL,
         "book_statuses": BOOK_STATUSES,
+        "youtube": shutil.which("yt-dlp") is not None,
     }
 
 
