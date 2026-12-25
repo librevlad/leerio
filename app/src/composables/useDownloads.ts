@@ -1,7 +1,7 @@
 import { ref, computed } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
-import { audioUrl } from '../api'
+import { api, audioUrl } from '../api'
 import type { Book, Track } from '../types'
 import { sessionAccount } from '../utils/sessionAccount'
 import { useLocalData } from './useLocalData'
@@ -24,8 +24,8 @@ interface BookMeta {
   totalTracks?: number
   totalSize: number
   downloadedAt: string
-  /** Whose personal book it is; absent for books of the catalog */
-  owner?: string
+  /** Whose personal book it is; null for a book of the catalog. Missing in records of earlier versions */
+  owner?: string | null
 }
 
 interface DownloadsMeta {
@@ -89,6 +89,20 @@ async function init(): Promise<void> {
   if (!isNative.value) return
 
   await loadMeta()
+  await settleOwners().catch((e) => console.warn('[downloads] owners not known yet:', e))
+}
+
+/** Finds out whose the books downloaded by earlier versions are; until then they are not shown */
+async function settleOwners(): Promise<void> {
+  const settle = async (books: { id: string }[], owner: string | null) => {
+    const ids = new Set(books.map((book) => String(book.id)))
+    const found = Object.values(meta.value.books).filter((b) => ownerOf(b) === undefined && ids.has(b.bookId))
+    for (const book of found) book.owner = owner
+    if (found.length) await saveMeta()
+  }
+  const unknown = () => Object.values(meta.value.books).some((book) => ownerOf(book) === undefined)
+  if (unknown()) await settle(await api.getBooks({ sort: 'title' }).catch(() => useLocalData().getBooks()), null)
+  if (unknown()) await settle(await api.getUserBooks(), sessionAccount() ?? '')
 }
 
 // ── Download book ──────────────────────────────────────────────────────────
@@ -155,7 +169,7 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
         totalTracks: trackList.length,
         totalSize: done.reduce((sum, saved) => sum + saved.size, 0),
         downloadedAt: new Date().toISOString(),
-        ...(book.is_owned && { owner }),
+        owner: book.is_owned ? owner : null,
       }
       await saveMeta()
       showProgress()
@@ -268,7 +282,10 @@ function isTrackDownloaded(bookId: string, trackIndex: number): boolean {
 const ownerOf = (book: BookMeta) => (book.bookId.startsWith('ub:') ? book.bookId.split(':')[1] : book.owner)
 
 const downloadedBooks = computed(() =>
-  Object.values(meta.value.books).filter((book) => (ownerOf(book) ?? sessionAccount()) === sessionAccount()),
+  Object.values(meta.value.books).filter((book) => {
+    const owner = ownerOf(book)
+    return owner === null || owner === (sessionAccount() ?? '')
+  }),
 )
 
 const totalDownloadedSize = computed(() => downloadedBooks.value.reduce((sum, b) => sum + b.totalSize, 0))

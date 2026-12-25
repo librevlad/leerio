@@ -64,6 +64,38 @@ describe('what a listener keeps about a book', () => {
     expect(tile('note').text()).toContain('Дума')
   })
 
+  it('a note is saved while it is being typed; what another device adds meanwhile stays', async () => {
+    const saved = () => local.getRecord('notes', 'lb:1')
+    vi.useFakeTimers()
+    try {
+      await press(tile('note'))
+      await w.get('textarea').setValue('Перша')
+      await vi.advanceTimersByTimeAsync(800)
+      expect(await saved()).toBe('Перша')
+
+      // The window is closed or another one signs out: there is no pause to wait for
+      await w.get('textarea').setValue('Перша думка')
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await saved()).toBe('Перша думка')
+
+      await records.saveBookRecord('notes', 'lb:1', 'З телефона\n\nПерша думка')
+      await vi.advanceTimersByTimeAsync(0)
+      const field = w.get('textarea').element as HTMLTextAreaElement
+      expect(field.value).toBe('З телефона\n\nПерша думка')
+
+      // Emptied to begin anew, it is not deleted yet
+      await w.get('textarea').setValue('')
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(await saved()).toBe('З телефона\n\nПерша думка')
+      expect(toast.success).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
+  })
+
   it('quotes: added, corrected, deleted and brought back; other books keep theirs', async () => {
     await records.addQuote({ text: 'Чужа', book: 'Кобзар', author: 'Шевченко', ts: '', bookId: 'lb:2' })
     await press(tile('quotes'))

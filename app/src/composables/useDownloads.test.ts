@@ -5,7 +5,9 @@ vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true, convertFileSrc: (uri: string) => uri },
 }))
+const api = vi.hoisted(() => ({ getBooks: vi.fn(), getUserBooks: vi.fn() }))
 vi.mock('../api', () => ({
+  api,
   apiUrl: (path: string) => path,
   audioUrl: (id: string, track: number) => `/audio/${id}/${track}`,
 }))
@@ -118,5 +120,30 @@ describe('useDownloads', () => {
     const old = { bookId: '7', title: 'Кобзар', tracks: [{ index: 0 }], totalSize: 1 }
     disk.set('leerio/downloads.json', JSON.stringify({ books: { '7': old } }))
     expect((await openApp()).isBookDownloaded('7')).toBe(true)
+  })
+
+  it('a personal book downloaded by an earlier version is shown to its owner only', async () => {
+    const old = (bookId: string) => ({ bookId, title: bookId, tracks: [{ index: 0 }], totalSize: 1 })
+    disk.set(
+      'leerio/downloads.json',
+      JSON.stringify({ books: { '7': old('7'), '8': old('8'), 'ub:anna:x': old('ub:anna:x') } }),
+    )
+    const shownTo = async (account: string) => {
+      localStorage.setItem('leerio_data_owner', account)
+      return (await openApp()).downloadedBooks.value.map((b) => b.bookId)
+    }
+    api.getBooks.mockRejectedValue(new TypeError('Failed to fetch'))
+    api.getUserBooks.mockRejectedValue(new Error('401'))
+    expect(await shownTo('')).toEqual([])
+    api.getBooks.mockResolvedValue([{ id: '7' }])
+    expect(await shownTo('')).toEqual(['7'])
+    api.getUserBooks.mockResolvedValue([])
+    expect(await shownTo('boris')).toEqual(['7'])
+    api.getUserBooks.mockResolvedValue([{ id: '8' }])
+    expect(await shownTo('anna')).toEqual(['7', '8', 'ub:anna:x'])
+    // Known from now on, also without a connection
+    api.getUserBooks.mockRejectedValue(new TypeError('Failed to fetch'))
+    expect(await shownTo('anna')).toEqual(['7', '8', 'ub:anna:x'])
+    expect(await shownTo('')).toEqual(['7'])
   })
 })
