@@ -177,7 +177,7 @@ vi.stubGlobal('Audio', function () {
 
 import { computed } from 'vue'
 import { api } from '../api'
-import { usePlayer, resumePosition } from './usePlayer'
+import { usePlayer, resumePosition, takeRemotePosition } from './usePlayer'
 
 describe('usePlayer', () => {
   beforeEach(() => {
@@ -1426,6 +1426,19 @@ describe('position across switches', () => {
     p.currentTrackIndex.value = 2
     expect(label.value).toBe(2)
     expect(resumePosition('b')).toEqual({ trackIndex: 1, seekPos: 12 })
+  })
+
+  it('a label follows a newer place from the server, never an older one', async () => {
+    localStorage.setItem('leerio_pos_b', '{"track_index":1,"position":12,"updated":"2026-12-24T10:00:00Z"}')
+    const label = computed(() => resumePosition('b')?.trackIndex)
+    const answer = (track_index: number, updated: string) =>
+      vi.mocked(api.getPlaybackPosition).mockResolvedValueOnce({ track_index, position: 5, updated })
+    answer(0, '2026-12-24T09:00:00+00:00')
+    await takeRemotePosition('b')
+    expect(label.value).toBe(1)
+    answer(2, '2026-12-24T11:00:00+00:00')
+    await takeRemotePosition('b')
+    expect(label.value).toBe(2)
   })
 })
 

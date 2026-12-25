@@ -22,7 +22,7 @@ import {
 import ProgressBar from '../components/shared/ProgressBar.vue'
 import EditBookDialog from '../components/book/EditBookDialog.vue'
 import PaywallModal from '../components/shared/PaywallModal.vue'
-import { usePlayer, resumePosition } from '../composables/usePlayer'
+import { usePlayer, resumePosition, takeRemotePosition } from '../composables/usePlayer'
 import { useDownloads } from '../composables/useDownloads'
 import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
@@ -152,6 +152,7 @@ async function fetchBook(id: string): Promise<Book> {
   try {
     const fresh = await api.getBook(id)
     local.rememberBook(fresh).catch(() => {})
+    if (isLoggedIn.value) takeRemotePosition(id).catch(() => {})
     return fresh
   } catch (e) {
     const seen =

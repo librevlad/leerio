@@ -29,7 +29,9 @@ const place = ref<{ trackIndex: number; seekPos: number; finished?: boolean } | 
 vi.mock('../composables/usePlayer', () => ({
   usePlayer: () => ({ ...player, currentBook: current, isPlaying: ref(false) }),
   resumePosition: () => place.value,
+  takeRemotePosition: async () => {},
 }))
+
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('../composables/useToast', () => ({ useToast: () => toast }))
 const api = vi.hoisted(() => ({
