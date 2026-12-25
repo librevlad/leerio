@@ -1,6 +1,6 @@
 /** Two people take turns on one device; the server is a stand-in that keeps each account apart. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearAll } from '../test/idbMemory'
+import { clearAll, storage } from '../test/idbMemory'
 import type { Book } from '../types'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
@@ -41,7 +41,7 @@ function server(url: string, init: RequestInit = {}): Response {
   if (path === '/auth/me') return json({ user_id: cookie, email: cookie, name: cookie, role: 'user' })
   if (named && named !== cookie) {
     refused.push(`${method} ${path}`)
-    return json({ detail: 'Account changed' }, 403)
+    return json({ detail: 'Account changed' }, 409)
   }
   const me = accounts[cookie]!
   const [, a, b, c] = path.split('/')
@@ -52,7 +52,9 @@ function server(url: string, init: RequestInit = {}): Response {
   if (path === '/user/settings') return json({ user_id: cookie, playback_speed: 1 })
   if (a === 'books' && c === 'progress' && method === 'PUT') me.progress[b!] = body.pct
   if (a === 'user' && b === 'book-status' && method === 'PUT') {
-    me.status[c!] = { status: body.status, updated: new Date().toISOString() }
+    // As SQLite writes it: UTC without saying so
+    const updated = new Date().toISOString().replace('T', ' ').slice(0, 19)
+    me.status[c!] = { status: body.status, updated }
   }
   if (a === 'user' && b === 'bookmarks' && method === 'POST') {
     const row = { id: ++bookmarkId, track_index: body.track, position: body.time, note: body.note, created_at: '' }
@@ -87,6 +89,8 @@ const empty = (): Account => ({ progress: {}, status: {}, bookmarks: {} })
 const bookmark = (track: number, time: number, note = '') => ({ track, time, note, ts: '2026-12-24' })
 
 beforeEach(() => {
+  vi.unstubAllGlobals()
+  storage.beforeWrite = undefined
   clearAll()
   localStorage.clear()
   accounts = { anna: empty(), boris: empty() }
@@ -190,7 +194,7 @@ describe('two people on one device', () => {
     await annaListens()
     const { api } = await import('../api')
     cookie = 'boris' // another tab signed in
-    await expect(api.setProgress('7', 41)).rejects.toThrow('403')
+    await expect(api.setProgress('7', 41)).rejects.toThrow('409')
     expect(refused).toEqual(['PUT /books/7/progress'])
     expect(accounts.boris).toEqual(empty())
   })
@@ -349,5 +353,158 @@ describe('the ways one person could still reach the data of another', () => {
     await back.signIn('anna')
     expect(localStorage.getItem('leerio_book_rate_7')).toBe('2')
     expect(JSON.parse(localStorage.getItem('leerio_last_played')!)).toEqual({ id: '7' })
+  })
+})
+
+/** Windows of one browser take their turns */
+function shareLocks() {
+  let last: Promise<unknown> = Promise.resolve()
+  const request = (_name: string, _options: object, work: () => Promise<unknown>) => {
+    const result = last.then(work)
+    last = result.catch(() => {})
+    return result
+  }
+  vi.stubGlobal('navigator', { onLine: true, userAgent: '', locks: { request } })
+}
+
+const slowStorage = () => (storage.beforeWrite = () => new Promise((r) => setTimeout(r, 1)))
+const until = async (ready: () => boolean) => {
+  while (!ready()) await new Promise((r) => setTimeout(r, 1))
+}
+
+describe('rare moments', () => {
+  it.each(['anna', 'boris'])('a window opened while the data changes hands, the server says it is %s', async (who) => {
+    vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    await annaListens()
+    shareLocks()
+    const switching = await openApp()
+    slowStorage()
+    const signIn = switching.auth.loginWithPassword('boris', 'x')
+    await until(() => localStorage.getItem('leerio_data_switch') !== null)
+    cookie = who
+    const opened = await openApp()
+    const check = opened.auth.checkAuth()
+    await Promise.all([signIn, check])
+    cookie = 'boris'
+    storage.beforeWrite = undefined
+    expect(localStorage.getItem('leerio_data_owner')).toBe('boris')
+    await switching.local.setProgress('9', 33)
+    const next = await openApp()
+    await next.signIn('anna')
+    expect(await next.local.getProgress('9')).toBeUndefined()
+    expect(await next.local.getProgress('7')).toBe(40)
+    expect(accounts.boris!.progress['7']).toBeUndefined()
+  })
+
+  it('killed at any write of a return: nothing put aside is lost', async () => {
+    for (let writes = 0, finished = false; !finished; writes++) {
+      clearAll()
+      localStorage.clear()
+      accounts = { anna: empty(), boris: empty() }
+      await (await annaListens()).auth.logout()
+      const other = await openApp()
+      await other.signIn('boris')
+      await other.local.setProgress('9', 5)
+      let left = writes
+      storage.beforeWrite = () => (left-- > 0 ? undefined : new Promise(() => {}))
+      finished = await Promise.race([
+        other.auth.loginWithPassword('anna', 'x').then(() => true),
+        new Promise<boolean>((r) => setTimeout(() => r(false), 15)),
+      ])
+      storage.beforeWrite = undefined
+      vi.stubGlobal('navigator', { onLine: true, userAgent: '' })
+      const back = await openApp()
+      await back.signIn('anna')
+      expect(await back.local.getProgress('7'), `after ${writes} writes`).toBe(40)
+      expect((await back.local.getBookmarks('7')).map((b) => b.note)).toEqual(['Аннина'])
+      expect(await back.local.getProgress('9')).toBeUndefined()
+    }
+  }, 20_000)
+
+  it('killed right after "Sign out": the person is out all the same', async () => {
+    const app = await annaListens()
+    storage.beforeWrite = () => new Promise(() => {})
+    void app.auth.logout()
+    await app.settle()
+    storage.beforeWrite = undefined
+    offline = true
+    const next = await openApp()
+    expect(await next.auth.checkAuth()).toBe(false)
+    expect(await next.local.getProgress('7')).toBeUndefined()
+    offline = false
+    await next.signIn('anna')
+    expect(await next.local.getProgress('7')).toBe(40)
+  })
+
+  it('a late sign-out does not take the cookie of the next person away', async () => {
+    const app = await annaListens()
+    offline = true
+    await app.auth.logout()
+    offline = false
+    shareLocks()
+    const next = await openApp()
+    slow = { path: /login/, answers: [] }
+    const signIn = next.auth.loginWithPassword('boris', 'x')
+    await next.settle()
+    window.dispatchEvent(new Event('online'))
+    await next.settle()
+    slow.answers.forEach((release) => release())
+    slow = null
+    await signIn
+    await next.settle()
+    expect(cookie).toBe('boris')
+  })
+
+  it('what is still being written when the person signs out goes aside with the rest', async () => {
+    const app = await annaListens()
+    const { useRecords } = await import('./useRecords')
+    for (let id = 100; id < 140; id++) await app.local.setRecord('tags', String(id), ['дорога'])
+    slowStorage()
+    const rename = useRecords().renameTag('дорога', 'поїзд')
+    await app.auth.logout()
+    await rename
+    storage.beforeWrite = undefined
+    expect(await app.local.getRecords('tags')).toEqual({})
+  })
+
+  it('a storage that is refused or full does not lock anyone in or out', async () => {
+    const app = await annaListens()
+    vi.stubGlobal('caches', { delete: () => Promise.reject(new DOMException('', 'SecurityError')) })
+    await app.auth.logout()
+    const next = await openApp()
+    await next.signIn('anna')
+    const setItem = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem').mockImplementation(() => {
+      throw new DOMException('', 'QuotaExceededError')
+    })
+    await next.auth.logout()
+    setItem.mockRestore()
+    expect(next.auth.user.value).toBeNull()
+    expect(cookie).toBeNull()
+  })
+
+  it('the usual speed is personal: each finds their own', async () => {
+    const app = await annaListens()
+    localStorage.setItem('leerio_playback_rate', '2')
+    await app.auth.logout()
+    const next = await openApp()
+    await next.signIn('boris')
+    expect(localStorage.getItem('leerio_playback_rate')).toBe('1')
+    await next.auth.logout()
+    const back = await openApp()
+    await back.signIn('anna')
+    expect(localStorage.getItem('leerio_playback_rate')).toBe('2')
+  })
+})
+
+describe('one person, two devices', () => {
+  it('a newer status from the phone is not undone by the older one kept here', async () => {
+    const app = await annaListens()
+    await app.auth.logout()
+    const later = new Date(Date.now() + 1000).toISOString().replace('T', ' ').slice(0, 19)
+    accounts.anna!.status['7'] = { status: 'done', updated: later }
+    const back = await openApp()
+    await back.signIn('anna')
+    expect(accounts.anna!.status['7']!.status).toBe('done')
+    expect((await back.local.getBookStatus('7'))?.status).toBe('done')
   })
 })

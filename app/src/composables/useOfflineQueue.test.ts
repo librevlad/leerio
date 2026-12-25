@@ -75,7 +75,10 @@ describe('useOfflineQueue', () => {
 
   it('keeps requests durable during replay and joins concurrent replay calls', async () => {
     let complete: (value: Response) => void = () => {}
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise((resolve) => (complete = resolve)))
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(new Promise((resolve) => (complete = resolve)))
+      .mockResolvedValue(new Response())
     const q = useOfflineQueue()
     q.enqueue('PUT', '/api/books/1/playback', { position: 10 })
     const first = q.replay()
@@ -84,8 +87,9 @@ describe('useOfflineQueue', () => {
     q.enqueue('PUT', '/api/books/2/playback', { position: 20 })
     complete(new Response())
     await Promise.all([first, second])
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(localStorage.getItem('leerio_offline_queue') || '[]')).toHaveLength(1)
+    // The one added meanwhile goes too, each of them once
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(q.waiting('/api/')).toBe(false)
   })
 
   it('does not replay a previous account’s changes into a new account', async () => {
@@ -114,7 +118,7 @@ describe('useOfflineQueue', () => {
     expect(kept()).toEqual(['DELETE', 'POST'])
     q.forget('/api/user/book-status/7')
     expect(kept()).toEqual(['POST'])
-    expect(q.waiting()).toBe(true)
+    expect(q.waiting('/api/')).toBe(true)
   })
 
   it('what the server refuses for good does not hold the rest', async () => {
@@ -122,7 +126,24 @@ describe('useOfflineQueue', () => {
     const q = useOfflineQueue()
     q.enqueue('PUT', '/api/books/99/progress', { pct: 5 })
     await q.replay()
-    expect(q.waiting()).toBe(false)
+    expect(q.waiting('/api/')).toBe(false)
+  })
+
+  it('a value changed while the queue is being sent is not followed by its older one', async () => {
+    const sent: string[] = []
+    let answer: (value: Response) => void = () => {}
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      sent.push(String(url))
+      return new Promise((resolve) => (answer = resolve))
+    })
+    const q = useOfflineQueue()
+    q.enqueue('PUT', '/api/books/7/progress', { pct: 5 })
+    q.enqueue('PUT', '/api/user/book-status/7', { status: 'paused' })
+    const replay = q.replay()
+    q.forget('/api/user/book-status/7')
+    answer(new Response())
+    await replay
+    expect(sent).toEqual(['/api/books/7/progress'])
   })
 
   it('replay() is a no-op on empty queue', async () => {

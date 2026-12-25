@@ -142,4 +142,20 @@ def test_a_window_without_an_account_is_a_guest_whatever_the_cookie(anon_client)
         "unnamed": {}, "own": {"X-Leerio-Account": user_id},
         "guest": {"X-Leerio-Account": "guest"}, "other": {"X-Leerio-Account": "someone"},
     }.items()}  # fmt: skip
-    assert asked == {"unnamed": 200, "own": 200, "guest": 401, "other": 403}
+    assert asked == {"unnamed": 200, "own": 200, "guest": 401, "other": 409}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("put", "/api/books/99/progress", {"pct": 5}),
+        ("put", "/api/books/99/notes", {"text": "Нотатка"}),
+        ("put", "/api/books/99/tags", {"tags": ["дорога"]}),
+        ("put", "/api/user/book-status/99", {"status": "done"}),
+        ("put", "/api/user/rating/99", {"rating": 5}),
+        ("post", "/api/user/bookmarks/99", {"track": 0, "time": 1, "note": ""}),
+    ],
+)
+def test_book_deleted_meanwhile(client, method, path, body):
+    """The device drops what gets 404; anything else it would send forever."""
+    assert getattr(client, method)(path, json=body).status_code == 404

@@ -204,6 +204,18 @@ describe('collections', () => {
     expect(server.collections).toEqual([])
   })
 
+  it('created once, though the answer to the creation was lost', async () => {
+    api.createCollection.mockImplementationOnce(async (name: string, books: number[], description?: string) => {
+      server.collections.push({ id: 50, name, books, description: description ?? '', created_at: '' })
+      throw new TypeError('Failed to fetch')
+    })
+    await records.addCollection('Дорога', ['7'])
+    await syncRecords()
+    await syncRecords()
+    expect(server.collections).toHaveLength(1)
+    expect(await records.getCollections()).toMatchObject([{ serverId: 50, books: ['7'] }])
+  })
+
   it('a guest keeps everything on the device', async () => {
     isLoggedIn.value = false
     api.createCollection.mockClear()

@@ -88,6 +88,14 @@ def _parse_book_id(book_id: str) -> int:
         raise HTTPException(404, "Book not found")
 
 
+def _known_book_id(book_id: str, user: dict) -> int:
+    """Id of a book the listener can write about. Raises 404 if it is gone: a device must not send that again."""
+    bid = _parse_book_id(book_id)
+    if not db.get_book_by_id(bid, viewer_user_id=user["user_id"]):
+        raise HTTPException(404, "Book not found")
+    return bid
+
+
 def _book_path(book: dict) -> Path:
     """Resolve filesystem path for a catalog book."""
     return BOOKS_DIR / book["category"] / book["folder"]
@@ -1464,10 +1472,7 @@ def _playback_book_id(book_id: str, user: dict) -> int | str:
         if not _resolve_user_book_path(book_id, user):
             raise HTTPException(404, "Book not found")
         return book_id
-    bid = _parse_book_id(book_id)
-    if not db.get_book_by_id(bid, viewer_user_id=user["user_id"]):
-        raise HTTPException(404, "Book not found")
-    return bid
+    return _known_book_id(book_id, user)
 
 
 @app.get("/api/books/{book_id}/playback")
@@ -1553,7 +1558,7 @@ def get_note(book_id: str, user: dict = Depends(get_current_user)):
 
 @app.put("/api/books/{book_id}/notes")
 def set_note(book_id: str, req: NoteRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_note(user["user_id"], bid, req.text)
     return {"ok": True}
 
@@ -1581,7 +1586,7 @@ def get_all_tags(user: dict = Depends(get_current_user)):
 
 @app.put("/api/books/{book_id}/tags")
 def set_tags_for_book(book_id: str, req: TagsRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_tags(user["user_id"], bid, req.tags)
     return {"ok": True}
 
@@ -1596,7 +1601,7 @@ def get_all_progress(user: dict = Depends(get_current_user)):
 
 @app.put("/api/books/{book_id}/progress")
 def set_progress(book_id: str, req: ProgressRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_progress(user["user_id"], bid, req.pct)
     return {"ok": True}
 
@@ -1757,7 +1762,7 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
         raise HTTPException(400, f"Invalid status. Must be one of: {BOOK_STATUSES}")
 
     uid = user["user_id"]
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_book_status(uid, bid, req.status)
 
     # Log to user's history
@@ -1797,7 +1802,7 @@ def remove_book_status(book_id: str, user: dict = Depends(get_current_user)):
 
 @app.put("/api/user/rating/{book_id}")
 def set_rating(book_id: str, rating: int = Body(..., ge=0, le=5, embed=True), user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     db.set_user_rating(user["user_id"], bid, rating)
     return {"ok": True, "rating": rating}
 
@@ -1833,7 +1838,7 @@ def get_bookmarks(book_id: str, user: dict = Depends(get_current_user)):
 
 @app.post("/api/user/bookmarks/{book_id}")
 def add_bookmark(book_id: str, req: BookmarkRequest, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
+    bid = _known_book_id(book_id, user)
     entry = db.add_user_bookmark(user["user_id"], bid, req.track, req.time, req.note)
     return entry
 

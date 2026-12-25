@@ -88,7 +88,7 @@ def get_current_user(request: Request) -> dict:
     if not user_id:
         raise HTTPException(401, "Invalid token")
     if expected and expected != user_id:
-        raise HTTPException(403, "Account changed")
+        raise HTTPException(409, "Account changed")
     user = get_user_by_id(user_id)
     if not user:
         raise HTTPException(401, "User not found")

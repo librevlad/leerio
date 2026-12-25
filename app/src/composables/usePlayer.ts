@@ -3,7 +3,8 @@ import { api, audioUrl, coverUrl, userBookCoverUrl } from '../api'
 import { useDownloads } from './useDownloads'
 import { useAuth } from './useAuth'
 import { validatedEdition } from '../utils/audioEdition'
-import { replacedElsewhere } from '../utils/sessionAccount'
+import { timeOf } from '../utils/serverTime'
+import { ownDataInPlace } from '../utils/sessionAccount'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving } from './useAccountData'
 import { isServerBook, useLocalData } from './useLocalData'
@@ -172,11 +173,7 @@ function adoptNativeState(state: NativePlaybackState) {
     tracks.value = book.tracks.map((track) => ({ ...track }))
     isPlayerVisible.value = true
     playingOffline.value = true
-    try {
-      localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id: book.id, title: book.title, author: book.author }))
-    } catch {
-      /* Full storage must not interrupt playback. */
-    }
+    rememberLastPlayed(book)
   }
   nativePlaylistCount = state.trackCount
   nativeRequested = state.requestedPlay
@@ -505,8 +502,17 @@ function settlePosition() {
   savePosition()
 }
 
+function rememberLastPlayed({ id, title, author }: Pick<Book, 'id' | 'title' | 'author'>) {
+  if (!ownDataInPlace()) return
+  try {
+    localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id, title, author }))
+  } catch {
+    /* Full storage must not interrupt playback. */
+  }
+}
+
 function savePosition() {
-  if (!currentBook.value || !currentTrack.value || replacedElsewhere()) return
+  if (!currentBook.value || !currentTrack.value || !ownDataInPlace()) return
   const pending = pendingPosition?.bookId === currentBook.value.id ? pendingPosition : null
   // Don't save position 0 during loading — seek hasn't happened yet
   if (!pending && isLoading.value && currentTime.value === 0) return
@@ -813,15 +819,9 @@ export function resumePosition(bookId: string): ResumePlace | null {
 function newestPosition(a?: PlaybackPosition, b?: PlaybackPosition): PlaybackPosition | undefined {
   const valid = (p?: PlaybackPosition) =>
     p && Number.isInteger(p.track_index) && p.track_index >= 0 && Number.isFinite(p.position) && p.position >= 0
-  const time = (p: PlaybackPosition) => {
-    const raw = p.updated || ''
-    // SQLite legacy timestamps are UTC, even without a timezone suffix.
-    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw
-    return Date.parse(iso) || 0
-  }
   if (!valid(a)) return valid(b) ? b : undefined
   if (!valid(b)) return a
-  return time(b!) > time(a!) ? b : a
+  return timeOf(b!.updated) > timeOf(a!.updated) ? b : a
 }
 
 function restorePosition(bookId: string, startTrackIndex?: number, startSeconds = 0): ResumePlace {
@@ -928,11 +928,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   const resume = restorePosition(book.id, startTrackIndex, startSeconds)
   pendingPosition = { bookId: book.id, trackIndex: resume.trackIndex, position: resume.seekPos }
   isPlayerVisible.value = true
-  try {
-    localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id: book.id, title: book.title, author: book.author }))
-  } catch {
-    /* full */
-  }
+  rememberLastPlayed(book)
   isFullscreen.value = true
 
   try {
@@ -1518,11 +1514,7 @@ function renameBook(id: string, title: string, author: string) {
   if (book?.id !== id) return
   currentBook.value = { ...book, title, author }
   updateMediaSession()
-  try {
-    localStorage.setItem(STORAGE.LAST_PLAYED, JSON.stringify({ id, title, author }))
-  } catch {
-    /* Full storage must not interrupt playback. */
-  }
+  rememberLastPlayed({ id, title, author })
 }
 
 /** The chapters of a device book were put in another order (`order[new] = old`): what plays goes on under its new number */

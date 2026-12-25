@@ -11,6 +11,7 @@
  */
 import { STORAGE } from '../constants/storage'
 import { assertOwnData } from '../utils/sessionAccount'
+import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
 import type { Bookmark, BookRecords, ServerBookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
 
@@ -123,12 +124,13 @@ export function isServerBook(bookId: string): boolean {
 
 const belongsToAccount = (store: string, key: string) => !byBook.has(store) || isServerBook(key)
 
-/** The last book played is one's own, whatever book it is */
+/** The last book played and the usual speed are one's own, whatever book it is */
 function accountLocalKeys(): string[] {
   const byBook = [STORAGE.POSITION_PREFIX, STORAGE.BOOK_RATE_PREFIX]
   return Object.keys(localStorage).filter(
     (key) =>
       key === STORAGE.LAST_PLAYED ||
+      key === STORAGE.PLAYBACK_RATE ||
       byBook.some((prefix) => key.startsWith(prefix) && isServerBook(key.slice(prefix.length))),
   )
 }
@@ -155,19 +157,20 @@ export async function readAccountData(): Promise<AccountData> {
 
 export async function clearAccountData(): Promise<void> {
   for (const [name, store] of Object.entries(backupStores)) {
-    for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await del(key, store)
+    for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await idb.del(key, store)
   }
   // Answers of the server kept for offline are the leaving person's too
-  for (const key of await keys(booksStore)) await del(key, booksStore)
+  for (const key of await keys(booksStore)) await idb.del(key, booksStore)
   const cached = Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.CACHE_PREFIX))
   for (const key of [...accountLocalKeys(), ...cached]) localStorage.removeItem(key)
-  if ('caches' in globalThis) await Promise.all(WORKER_CACHES.map((name) => caches.delete(name)))
+  // Where the browser refuses this storage, nothing is kept in it either
+  if ('caches' in globalThis) await Promise.all(WORKER_CACHES.map((name) => caches.delete(name).catch(() => false)))
 }
 
 /** Covers and sound of personal books among the rest; the names are those of vite.config.ts */
 const WORKER_CACHES = ['cover-cache', 'audio-cache']
 
-const updatedAt = (value: unknown) => Date.parse((value as { updated?: string } | null)?.updated ?? '') || 0
+const updatedAt = (value: unknown) => timeOf((value as { updated?: string } | null)?.updated)
 
 function mergeValue(store: string, mine: unknown, saved: unknown): unknown {
   if (store === 'progress') return Math.max(Number(mine) || 0, Number(saved) || 0)
@@ -189,7 +192,7 @@ export async function addAccountData(data: AccountData): Promise<void> {
   for (const [name, store] of Object.entries(backupStores)) {
     for (const [key, saved] of data[name] ?? []) {
       const mine = await get(key, store)
-      await set(key, mine === undefined ? saved : mergeValue(name, mine, saved), store)
+      await idb.set(key, mine === undefined ? saved : mergeValue(name, mine, saved), store)
     }
   }
   for (const [name, saved] of data[LOCAL] ?? []) {
@@ -202,8 +205,8 @@ export async function addAccountData(data: AccountData): Promise<void> {
 }
 
 export const readAccountStash = (account: string) => get<AccountData>(account, stashStore)
-export const writeAccountStash = (account: string, data: AccountData) => set(account, data, stashStore)
-export const deleteAccountStash = (account: string) => del(account, stashStore)
+export const writeAccountStash = (account: string, data: AccountData) => idb.set(account, data, stashStore)
+export const deleteAccountStash = (account: string) => idb.del(account, stashStore)
 
 export interface LocalBookStatus {
   status: string

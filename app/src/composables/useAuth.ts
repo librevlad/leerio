@@ -3,10 +3,12 @@ import { Capacitor } from '@capacitor/core'
 import type { User } from '../types'
 import { apiUrl } from '../api'
 import { STORAGE } from '../constants/storage'
+import { exclusive } from '../utils/exclusive'
 import { toApiError } from '../utils/apiError'
 import { sessionAccount } from '../utils/sessionAccount'
-import { claimAccountData, finishInterruptedSwitch, settleOwner } from './useAccountData'
+import { claimAccountData, confirmAccountData, finishInterruptedSwitch, settleOwner } from './useAccountData'
 import { onReconnectPermanent } from './useNetwork'
+import { useOfflineCache } from './useOfflineCache'
 
 const user = ref<User | null>(null)
 const loading = ref(true)
@@ -28,35 +30,43 @@ function rememberUser() {
   }
 }
 
-let signingOut: Promise<boolean> | null = null
+/** A sign-out the full storage could not take */
+let leaving = false
+const signedOut = () => leaving || localStorage.getItem(STORAGE.SIGNED_OUT) !== null
+
+function forgetSignOut() {
+  leaving = false
+  localStorage.removeItem(STORAGE.SIGNED_OUT)
+}
+
+/** Whatever changes the cookie, one at a time: a sign-out still on its way would take the next person's away */
+const withCookie = <T>(work: () => Promise<T>, signal?: AbortSignal) => exclusive('leerio-cookie', work, signal)
 
 /**
  * Tell the server about a sign-out it has not heard of. Until it has, its cookie would let the person who
  * left back in, so nothing asks who is signed in. Resolves to whether the server knows.
  */
-function finishSignOut(): Promise<boolean> {
-  if (localStorage.getItem(STORAGE.SIGNED_OUT) === null) return Promise.resolve(true)
-  signingOut ??= (async () => {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS)
-    try {
+async function finishSignOut(): Promise<boolean> {
+  if (!signedOut()) return true
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS)
+  try {
+    return await withCookie(async () => {
+      if (!signedOut()) return true // someone has signed in meanwhile
       const res = await fetch(apiUrl('/auth/logout'), {
         method: 'POST',
         credentials: 'include',
         keepalive: true,
         signal: controller.signal,
       })
-      if (!res.ok) return false
-      localStorage.removeItem(STORAGE.SIGNED_OUT)
-      return true
-    } catch {
-      return false
-    } finally {
-      clearTimeout(timeout)
-      signingOut = null
-    }
-  })()
-  return signingOut
+      if (res.ok) forgetSignOut()
+      return res.ok
+    }, controller.signal)
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 onReconnectPermanent(() => void finishSignOut())
 
@@ -64,7 +74,6 @@ onReconnectPermanent(() => void finishSignOut())
 let replacedAnother = false
 
 async function signIn(data: User): Promise<User> {
-  localStorage.removeItem(STORAGE.SIGNED_OUT) // the cookie is this person's now
   // Before `user` changes: everything that syncs or saves waits for it
   if (await claimAccountData(data.user_id)) replacedAnother = true
   user.value = data
@@ -93,6 +102,8 @@ export function useAuth() {
       loading.value = true
       try {
         await finishInterruptedSwitch()
+        // Killed before the data of the one who signed out was put aside
+        if (signedOut() && sessionAccount() !== '') await claimAccountData('')
         if (!(await finishSignOut())) throw new Error('The sign-out has not reached the server')
         const res = await fetch(apiUrl('/auth/me'), {
           credentials: 'include',
@@ -103,7 +114,7 @@ export function useAuth() {
         if (res.ok) {
           const data = await res.json()
           if (checkAbort !== controller) return !!user.value
-          await claimAccountData(data.user_id)
+          await confirmAccountData(data.user_id)
           if (checkAbort !== controller) return !!user.value
           user.value = data
           rememberUser()
@@ -123,7 +134,7 @@ export function useAuth() {
         try {
           await settleOwner()
           const cached = JSON.parse(localStorage.getItem(STORAGE.USER) || 'null') as User | null
-          if (cached && cached.user_id === sessionAccount()) user.value = cached
+          if (cached && !signedOut() && cached.user_id === sessionAccount()) user.value = cached
         } catch {
           /* parse error */
         }
@@ -156,40 +167,51 @@ export function useAuth() {
     checkPromise = null
   }
 
-  /** A sign-out still on its way would take the new cookie away */
-  async function beforeSignIn() {
+  const post = (path: string, body: unknown) =>
+    fetch(apiUrl(path), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    }).then(async (res) => {
+      if (!res.ok) throw await toApiError(res)
+      return res
+    })
+
+  /** Every way in: the server's answer is the person and their cookie */
+  async function signInBy(path: string, body: unknown): Promise<User> {
     cancelPendingCheck()
-    await signingOut
+    const person = await withCookie(async () => {
+      const res = await post(path, body)
+      forgetSignOut() // the cookie is this person's now
+      return (await res.json()) as User
+    })
+    return signIn(person)
   }
 
-  async function loginWithGoogle(idToken: string): Promise<User> {
-    await beforeSignIn()
-    const res = await fetch(apiUrl('/auth/google'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ id_token: idToken }),
-    })
-    if (!res.ok) throw await toApiError(res)
-    return signIn(await res.json())
+  const loginWithGoogle = (idToken: string) => signInBy('/auth/google', { id_token: idToken })
+  const loginWithPassword = (email: string, password: string) => signInBy('/auth/login', { email, password })
+  const verifyEmail = (email: string, code: string) => signInBy('/auth/verify-email', { email, code })
+  const resetPassword = (email: string, code: string, password: string) =>
+    signInBy('/auth/reset-password', { email, code, password })
+
+  async function register(name: string, email: string, password: string): Promise<void> {
+    await post('/auth/register', { name, email, password })
   }
 
-  async function loginWithPassword(email: string, password: string): Promise<User> {
-    await beforeSignIn()
-    const res = await fetch(apiUrl('/auth/login'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ email, password }),
-    })
-    if (!res.ok) throw await toApiError(res)
-    return signIn(await res.json())
+  async function forgotPassword(email: string): Promise<void> {
+    await post('/auth/forgot-password', { email })
   }
 
   /** Leaves a guest on this device. The caller reopens the app: screens still hold the person's books. */
   async function logout() {
     cancelPendingCheck()
-    localStorage.setItem(STORAGE.SIGNED_OUT, '1')
+    useOfflineCache().clear() // makes room in a full storage; these answers are the leaving person's anyway
+    try {
+      localStorage.setItem(STORAGE.SIGNED_OUT, '1')
+    } catch {
+      leaving = true
+    }
     // Storage refused: the data stays marked as this person's, and the next sign-in puts it aside first
     await claimAccountData('').catch((e) => console.warn('[account] data not put aside:', e))
     user.value = null
@@ -197,51 +219,6 @@ export function useAuth() {
     checked.value = false
     loading.value = false
     await finishSignOut()
-  }
-
-  async function register(name: string, email: string, password: string): Promise<void> {
-    const res = await fetch(apiUrl('/auth/register'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ name, email, password }),
-    })
-    if (!res.ok) throw await toApiError(res)
-  }
-
-  async function verifyEmail(email: string, code: string): Promise<User> {
-    await beforeSignIn()
-    const res = await fetch(apiUrl('/auth/verify-email'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ email, code }),
-    })
-    if (!res.ok) throw await toApiError(res)
-    return signIn(await res.json())
-  }
-
-  async function forgotPassword(email: string): Promise<void> {
-    const res = await fetch(apiUrl('/auth/forgot-password'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ email }),
-    })
-    if (!res.ok) throw await toApiError(res)
-  }
-
-  /** The server signs the person in at once */
-  async function resetPassword(email: string, code: string, password: string): Promise<User> {
-    await beforeSignIn()
-    const res = await fetch(apiUrl('/auth/reset-password'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ email, code, password }),
-    })
-    if (!res.ok) throw await toApiError(res)
-    return signIn(await res.json())
   }
 
   async function deletionRequest(action: 'status' | 'code' | 'confirm', code?: string): Promise<boolean> {

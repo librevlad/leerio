@@ -13,6 +13,9 @@ import { onReconnectPermanent } from './useNetwork'
 import { useOfflineQueue } from './useOfflineQueue'
 import { syncRecords } from './useRecords'
 import { api } from '../api'
+import { STORAGE } from '../constants/storage'
+import { saveBookRate } from '../utils/listeningPreferences'
+import { timeOf } from '../utils/serverTime'
 import { tracked } from '../utils/sessionAccount'
 
 let synced = false
@@ -52,12 +55,11 @@ async function syncAll(local: ReturnType<typeof useLocalData>) {
   // What was changed offline goes first: the server's older values would otherwise come back over it
   const queue = useOfflineQueue()
   await queue.replay()
-  if (queue.waiting()) return
 
   const results = await Promise.allSettled([
-    syncStatuses(local),
-    syncProgress(local),
-    syncSettings(local),
+    queue.waiting('/user/book-status/') || syncStatuses(local),
+    queue.waiting('/progress') || syncProgress(local),
+    queue.waiting('/user/settings') || syncSettings(local),
     syncBookmarks(local),
     syncRecords(),
   ])
@@ -79,11 +81,7 @@ async function syncStatuses(local: ReturnType<typeof useLocalData>) {
     if (!isCatalogBook(bookId)) continue
     const serverEntry = serverData[bookId]
     // Push if: server has no status, OR local is newer
-    if (
-      !serverEntry ||
-      !serverEntry.status ||
-      (localEntry.updated && serverEntry.updated && localEntry.updated > serverEntry.updated)
-    ) {
+    if (!serverEntry || !serverEntry.status || timeOf(localEntry.updated) > timeOf(serverEntry.updated)) {
       try {
         await api.setBookStatus(bookId, localEntry.status)
       } catch {
@@ -133,6 +131,7 @@ async function syncProgress(local: ReturnType<typeof useLocalData>) {
 async function syncSettings(local: ReturnType<typeof useLocalData>) {
   const s = await api.getUserSettings()
   await local.setSettings(s)
+  if (!localStorage.getItem(STORAGE.PLAYBACK_RATE)) saveBookRate(undefined, s.playback_speed)
 }
 
 async function syncBookmarks(local: ReturnType<typeof useLocalData>) {

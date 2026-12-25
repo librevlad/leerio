@@ -101,6 +101,8 @@ async function init(): Promise<void> {
 async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
   if (!isNative.value || jobs.has(book.id)) return true
   const job = { cancelled: false }
+  // Whoever started it, not whoever is here when it ends
+  const owner = sessionAccount() ?? ''
   jobs.set(book.id, job)
 
   const known = new Set(trackList.map((track) => track.index))
@@ -153,7 +155,7 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
         totalTracks: trackList.length,
         totalSize: done.reduce((sum, saved) => sum + saved.size, 0),
         downloadedAt: new Date().toISOString(),
-        ...(book.is_owned && { owner: sessionAccount() ?? '' }),
+        ...(book.is_owned && { owner }),
       }
       await saveMeta()
       showProgress()

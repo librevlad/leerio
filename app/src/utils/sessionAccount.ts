@@ -21,7 +21,8 @@ export class SessionEnded extends Error {
 /** User id, '' — a guest, null — an install from before owners were recorded */
 const account = ref(localStorage.getItem(STORAGE.DATA_OWNER))
 let session = new AbortController()
-let switching = false
+/** Everything of the leaving person has been written down: nothing may be added until the next one is in place */
+let closed = false
 
 export const sessionAccount = () => account.value
 
@@ -31,14 +32,22 @@ export function accountHeader(): Record<string, string> {
 
 /** Another window is putting another person's data in place, or has already done it */
 export function replacedElsewhere(): boolean {
-  if (switching || account.value === null) return false
+  if (account.value === null) return false
   return (
     localStorage.getItem(STORAGE.DATA_SWITCH) !== null || localStorage.getItem(STORAGE.DATA_OWNER) !== account.value
   )
 }
 
+/** What is in place is the data of the person of this window */
+export const ownDataInPlace = () => !closed && !replacedElsewhere()
+
 export function assertOwnData() {
-  if (replacedElsewhere()) throw new SessionEnded()
+  if (!ownDataInPlace()) throw new SessionEnded()
+}
+
+/** From here on go by who is in place, whoever it was when this window was opened */
+export function catchUp() {
+  account.value = localStorage.getItem(STORAGE.DATA_OWNER)
 }
 
 /** `work` of this session: its result is refused once the session has ended */
@@ -67,29 +76,27 @@ export function tracked<T>(work: Promise<T>): Promise<T> {
 export async function endSession(): Promise<void> {
   session.abort()
   await Promise.allSettled(running)
+  closed = true
 }
 
 /** From here on the data in place is `owner`'s */
 export function startSession(owner: string) {
   localStorage.setItem(STORAGE.DATA_OWNER, owner)
   account.value = owner
+  closed = false
   if (session.signal.aborted) session = new AbortController()
-}
-
-/** The data is being replaced by this very window */
-export async function whileSwitching<T>(work: () => Promise<T>): Promise<T> {
-  switching = true
-  try {
-    return await work()
-  } finally {
-    switching = false
-  }
 }
 
 /** Calls back once another window has finished putting another person's data in place */
 export function onReplacedElsewhere(callback: () => void) {
-  window.addEventListener('storage', (e) => {
-    if (e.key !== STORAGE.DATA_OWNER && e.key !== STORAGE.DATA_SWITCH) return
+  const check = () => {
     if (localStorage.getItem(STORAGE.DATA_SWITCH) === null && replacedElsewhere()) callback()
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE.DATA_OWNER || e.key === STORAGE.DATA_SWITCH) check()
+  })
+  // "Back" can bring a page left before the change out of the browser's memory
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) check()
   })
 }

@@ -99,8 +99,8 @@ const collectionApi: ListApi<Collection, ServerCollection> = {
   create: (col) => api.createCollection(col.name, onServer(col.books), col.description),
   update: (id, col) => api.updateCollection(id, col.name, onServer(col.books), col.description),
   remove: (id) => api.deleteCollection(id),
-  // Earlier versions kept the server's id as their own
-  same: (col, row) => col.id === row.id,
+  // Earlier versions kept the server's id as their own; the answer to a creation may have been lost
+  same: (col, row) => col.id === row.id || (col.name === row.name && String(onServer(col.books)) === String(row.books)),
   fromServer: (row, col) => {
     const books = row.books.map(String)
     const kept = (col?.books ?? []).filter((id) => !isCatalogBook(id) || books.includes(id))
@@ -195,8 +195,7 @@ async function saveBookRecord<K extends keyof BookRecords>(kind: K, bookId: stri
   changed(kind)
 }
 
-/** `to` empty: the tag is taken off every book */
-async function renameTag(from: string, to: string) {
+async function renameTagEverywhere(from: string, to: string) {
   for (const [bookId, tags] of Object.entries(await local.getRecords('tags'))) {
     if (!tags.includes(from)) continue
     const next = tags.map((tag) => (tag === from ? to : tag)).filter(Boolean)
@@ -204,6 +203,9 @@ async function renameTag(from: string, to: string) {
   }
   changed('tags')
 }
+
+/** `to` empty: the tag is taken off every book */
+const renameTag = (from: string, to: string) => tracked(renameTagEverywhere(from, to))
 
 async function removeEntry<T extends SyncedEntry, Row extends { id: number }>(list: ListApi<T, Row>, entry: T) {
   const now = (await list.stored()).find((e) => e.id === entry.id)
