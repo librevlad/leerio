@@ -92,7 +92,7 @@ describe('the phone engine', () => {
     await flushPromises()
     expect(p.bookFinished.value).toBe(true)
     expect(savedPosition(id)).toEqual({ trackIndex: 1, seekPos: 90, finished: true })
-    expect(await useLocalData().getBookStatus(id)).toMatchObject({ status: 'done' })
+    expect(await useLocalData().getRecord('statuses', id)).toBe('done')
 
     p.togglePlay()
     await flushPromises()

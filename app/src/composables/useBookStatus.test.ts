@@ -8,10 +8,15 @@ const loggedIn = ref(false)
 const online = ref(true)
 vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn }) }))
 vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: online }) }))
-const api = vi.hoisted(() => ({ setBookStatus: vi.fn(async () => ({})), removeBookStatus: vi.fn(async () => ({})) }))
+const api = vi.hoisted(() => ({
+  getAllBookStatuses: vi.fn(async () => ({})),
+  setBookStatus: vi.fn(async () => ({})),
+  removeBookStatus: vi.fn(async () => ({})),
+}))
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
 const { useBookStatus } = await import('./useBookStatus')
+const { syncRecords } = await import('./useRecords')
 const { saveStatus, withStatus } = useBookStatus()
 const statusOf = async (id: string, book_status?: Book['book_status']) =>
   (await withStatus([{ id, book_status } as Book]))[0]!.book_status
@@ -44,6 +49,7 @@ describe('useBookStatus', () => {
   it('a catalog book of a signed-in listener follows the server', async () => {
     loggedIn.value = true
     await saveStatus('7', 'reading')
+    await syncRecords(['statuses'])
     expect(api.setBookStatus).toHaveBeenCalledWith('7', 'reading')
     expect(await statusOf('7', 'done')).toBe('done')
   })
@@ -55,12 +61,14 @@ describe('useBookStatus', () => {
     expect(await statusOf('7', 'done')).toBe('reading')
   })
 
-  it('nothing changes here when the server refuses', async () => {
+  it('what the server did not take is seen here and goes with the next sync', async () => {
     loggedIn.value = true
+    api.setBookStatus.mockRejectedValueOnce(new Error('500'))
     await saveStatus('7', 'reading')
-    api.removeBookStatus.mockRejectedValueOnce(new Error('500'))
-    await expect(saveStatus('7', undefined)).rejects.toThrow()
-    online.value = false
+    await syncRecords([])
     expect(await statusOf('7')).toBe('reading')
+    await syncRecords(['statuses'])
+    expect(api.setBookStatus).toHaveBeenCalledTimes(2)
+    expect(await statusOf('7')).toBeUndefined() // the lists have it from the server by now
   })
 })

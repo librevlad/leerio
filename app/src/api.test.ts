@@ -242,23 +242,11 @@ describe('post() — online', () => {
 })
 
 describe('post() — offline', () => {
-  beforeEach(() => {
-    mockIsOnline.value = false
-  })
-
   it('enqueues to offline queue instead of fetching', async () => {
+    mockIsOnline.value = false
     globalThis.fetch = vi.fn()
-
-    const result = await api.addQuote({ text: 'Hello', book: 'book1', author: 'Author', book_id: 7 })
-
-    expect(result).toEqual({ ok: true })
-    expect(mockQueue.enqueue).toHaveBeenCalledWith('POST', '/api/quotes', {
-      text: 'Hello',
-      book: 'book1',
-      author: 'Author',
-      book_id: 7,
-    })
-    // fetch should NOT be called
+    expect(await api.stopSession('book1')).toEqual({ ok: true })
+    expect(mockQueue.enqueue).toHaveBeenCalledWith('POST', '/api/sessions/stop', { book: 'book1' })
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 })
@@ -292,10 +280,10 @@ describe('put() — offline', () => {
   it('enqueues to offline queue instead of fetching', async () => {
     globalThis.fetch = vi.fn()
 
-    const result = await api.setProgress('book-1', 75)
+    const result = await api.updateUserSettings({ yearly_goal: 12 })
 
     expect(result).toEqual({ ok: true })
-    expect(mockQueue.enqueue).toHaveBeenCalledWith('PUT', '/api/books/book-1/progress', { pct: 75 })
+    expect(mockQueue.enqueue).toHaveBeenCalledWith('PUT', '/api/user/settings', { yearly_goal: 12 })
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 })
@@ -328,10 +316,10 @@ describe('del() — offline', () => {
   it('enqueues to offline queue instead of fetching', async () => {
     globalThis.fetch = vi.fn()
 
-    const result = await api.deleteQuote(42)
+    const result = await api.deleteHistoryEntry(42)
 
     expect(result).toEqual({ ok: true })
-    expect(mockQueue.enqueue).toHaveBeenCalledWith('DELETE', '/api/quotes/42')
+    expect(mockQueue.enqueue).toHaveBeenCalledWith('DELETE', '/api/history/42')
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 })
@@ -353,5 +341,42 @@ describe('playback writes on unstable links', () => {
     globalThis.fetch = mockFetch401()
     await expect(api.setPlaybackPosition('7', 2, 18)).rejects.toThrow('Not authenticated')
     expect(mockQueue.enqueue).not.toHaveBeenCalled()
+  })
+})
+
+describe('records kept on the device', () => {
+  it('without a connection nothing is put off as done: the sync sends it later', async () => {
+    mockIsOnline.value = false
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(api.setNote('7', 'Думка')).rejects.toThrow('Failed to fetch')
+    await expect(api.deleteQuote(42)).rejects.toThrow('Failed to fetch')
+    expect(mockQueue.enqueue).not.toHaveBeenCalled()
+  })
+})
+
+describe('a server that keeps silent', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    globalThis.fetch = vi.fn(
+      (_url, options) =>
+        new Promise<Response>((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(options.signal!.reason))
+        }),
+    )
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('after a few seconds the answer from last time is shown', async () => {
+    mockCache.get.mockReturnValue([{ id: '1' }])
+    const books = api.getBooks()
+    await vi.advanceTimersByTimeAsync(4_000)
+    await expect(books).resolves.toEqual([{ id: '1' }])
+    await vi.advanceTimersByTimeAsync(20_000)
+  })
+
+  it('with nothing to show, the reading ends with an error', async () => {
+    const books = api.getBooks().catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(await books).toMatchObject({ name: 'TimeoutError' })
   })
 })

@@ -11,11 +11,23 @@
  */
 import { STORAGE } from '../constants/storage'
 import { assertOwnData } from '../utils/sessionAccount'
+import { mergeList, mergeText, same } from '../utils/merge'
 import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
-import type { Bookmark, BookRecords, ServerBookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
+import type {
+  Bookmark,
+  BookRecords,
+  ServerBookmark,
+  SyncedEntry,
+  Quote,
+  Collection,
+  PlaybackPosition,
+  Track,
+  Book,
+} from '../types'
 
 const { createStore, get, keys, entries } = idb
+type Store = ReturnType<typeof createStore>
 
 /** A window whose data was replaced from another one may not write */
 const guarded =
@@ -38,8 +50,8 @@ const tagStore = createStore('leerio-tags', 'tags')
 const ratingStore = createStore('leerio-ratings', 'ratings')
 const quoteStore = createStore('leerio-quotes', 'quotes')
 const collectionStore = createStore('leerio-collections', 'collections')
-/** Notes, tags and ratings the server has not confirmed yet, as `notes:7` */
-const pendingStore = createStore('leerio-pending', 'pending')
+/** What the server is known to have: a `SyncRow` for `notes:7` */
+const syncStore = createStore('leerio-synced', 'synced')
 const settingsStore = createStore('leerio-settings', 'settings')
 const trackMetaStore = createStore('leerio-track-meta', 'track-meta')
 const booksStore = createStore('leerio-books-meta', 'books-meta')
@@ -55,15 +67,25 @@ const backupStores = {
   ratings: ratingStore,
   quotes: quoteStore,
   collections: collectionStore,
-  pending: pendingStore,
   settings: settingsStore,
 }
 
+/** Everything of one person, what the server is known to have included */
+const personalStores = { ...backupStores, synced: syncStore }
+
 /** One value for each book */
-const recordStores: Record<keyof BookRecords, ReturnType<typeof createStore>> = {
+const recordStores: Record<keyof BookRecords, Store> = {
+  statuses: statusStore,
   notes: noteStore,
   tags: tagStore,
   ratings: ratingStore,
+}
+
+export interface SyncRow<T = unknown> {
+  /** The value as both sides last had it */
+  base?: T
+  /** When it was changed here, ms */
+  at?: number
 }
 
 export type BackupData = Record<string, [string, unknown][]>
@@ -79,31 +101,75 @@ export async function readMemoryData() {
   return { notes, bookmarks: kept, quotes }
 }
 
+/** How an entry of a list stands with the server of one account means nothing in a file */
+const unsynced = <T extends SyncedEntry>({ serverId: _, base: __, at: ___, ...entry }: T) => entry
+const LISTS = ['quotes', 'collections']
+
+function portable(store: string, value: unknown): unknown {
+  if (LISTS.includes(store)) return unsynced(value as SyncedEntry)
+  if (store === 'bookmarks') {
+    return (value as StoredBookmark[])
+      .map(readBookmark)
+      .filter((b) => !b.deleted)
+      .map(unsynced)
+  }
+  return value
+}
+
 export async function exportLocalData(): Promise<BackupData> {
-  return Object.fromEntries(
-    await Promise.all(
-      Object.entries(backupStores).map(async ([name, store]) => [
-        name,
-        (await entries(store)).map(([key, value]) => [String(key), value]),
-      ]),
-    ),
-  )
+  const data: BackupData = {}
+  for (const [name, store] of Object.entries(backupStores)) {
+    const rows = (await entries(store)).filter(([, value]) => !(value as SyncedEntry | undefined)?.deleted)
+    data[name] = rows.map(([key, value]) => [String(key), portable(name, value)])
+  }
+  return data
 }
 
 /** Restore only missing entries, never overwrite live data with an old backup. */
 export async function importLocalData(data: BackupData): Promise<void> {
   for (const [name, store] of Object.entries(backupStores)) {
-    const values = data[name] ?? []
-    const existing = new Set((await keys(store)).map(String))
-    const missing = values.filter(([key]) => !existing.has(key))
-    await setMany(missing, store)
-    // Back from the file, they go to the server as well: a sync would take what it lacks for deleted
-    if (name in recordStores) {
-      await setMany(
-        missing.map(([key]) => [`${name}:${key}`, Date.now()]),
-        pendingStore,
-      )
+    const rows = (data[name] ?? []).map(([key, value]): [string, unknown] => [key, portable(name, value)])
+    if (LISTS.includes(name)) {
+      await addToList(store, rows, (here, added) => ({ ...added, ...here }) as ListEntry)
+      continue
     }
+    const existing = new Set((await keys(store)).map(String))
+    await setMany(
+      rows.filter(([key]) => !existing.has(key)),
+      store,
+    )
+  }
+}
+
+type ListEntry = Quote | Collection
+type Rows = [IDBValidKey, unknown][]
+
+/** One and the same: a quote by its text, a collection by its name */
+function isTwin(a: ListEntry, b: ListEntry): boolean {
+  if (!a.deleted !== !b.deleted || (a.serverId && b.serverId && a.serverId !== b.serverId)) return false
+  if ('name' in a) return 'name' in b && a.name.trim() === b.name.trim()
+  return 'text' in b && a.text === b.text && a.book === b.book
+}
+
+/** Entries added to a list: `join` puts together two that are one and the same */
+async function addToList(store: Store, rows: Rows, join: (here: ListEntry, added: ListEntry) => ListEntry) {
+  const here = ((await entries(store)) as [IDBValidKey, ListEntry][]).map(([, entry]) => entry)
+  for (const [, row] of rows) {
+    const added = row as ListEntry
+    const twin = here.find((entry) => isTwin(entry, added))
+    const next = twin ? join(twin, added) : added
+    if (twin) {
+      if ('name' in twin && 'name' in added && 'name' in next) {
+        next.books = [...new Set([...twin.books, ...added.books].map(String))]
+      }
+      next.id = twin.id
+      here.splice(here.indexOf(twin), 1)
+    } else if (here.some((entry) => entry.id === next.id)) {
+      // The same number was given to another entry on another device
+      next.id = Math.max(Date.now(), ...here.map((entry) => entry.id + 1))
+    }
+    here.push(next)
+    await idb.set(String(next.id), next, store)
   }
 }
 
@@ -148,7 +214,7 @@ export type AccountData = Record<string, [IDBValidKey, unknown][]>
 
 export async function readAccountData(): Promise<AccountData> {
   const data: AccountData = {}
-  for (const [name, store] of Object.entries(backupStores)) {
+  for (const [name, store] of Object.entries(personalStores)) {
     data[name] = (await entries(store)).filter(([key]) => belongsToAccount(name, String(key)))
   }
   data[LOCAL] = accountLocalKeys().map((key) => [key, localStorage.getItem(key)])
@@ -156,7 +222,7 @@ export async function readAccountData(): Promise<AccountData> {
 }
 
 export async function clearAccountData(): Promise<void> {
-  for (const [name, store] of Object.entries(backupStores)) {
+  for (const [name, store] of Object.entries(personalStores)) {
     for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await idb.del(key, store)
   }
   // Answers of the server kept for offline are the leaving person's too
@@ -172,27 +238,52 @@ const WORKER_CACHES = ['cover-cache', 'audio-cache']
 
 const updatedAt = (value: unknown) => timeOf((value as { updated?: string } | null)?.updated)
 
-function mergeValue(store: string, mine: unknown, saved: unknown): unknown {
-  if (store === 'progress') return Math.max(Number(mine) || 0, Number(saved) || 0)
-  if (store === 'bookmarks') {
-    const list = (mine as StoredBookmark[]).map(readBookmark)
-    const known = new Set(list.map((b) => `${b.track}:${b.time}`))
-    const ids = new Set(list.map((b) => b.id))
-    for (const b of (saved as StoredBookmark[]).map(readBookmark)) {
-      if (known.has(`${b.track}:${b.time}`)) continue
-      list.push(ids.has(b.id) ? { ...b, id: Math.max(...list.map((x) => x.id)) + 1 } : b)
-    }
-    return list
+/** What a guest left here (`mine`) next to what the account had: nothing written is lost */
+function joinRow(store: string, mine: unknown, saved: unknown): unknown {
+  switch (store) {
+    case 'progress':
+      return Math.max(Number(mine) || 0, Number(saved) || 0)
+    case 'positions':
+      return updatedAt(saved) > updatedAt(mine) ? saved : mine
+    case 'notes':
+      return mergeText({ mine: mine as string, theirs: saved as string })
+    case 'tags':
+      return mergeList({ mine: mine as string[], theirs: saved as string[] })
+    case 'bookmarks':
+      return joinBookmarks((mine as StoredBookmark[]).map(readBookmark), (saved as StoredBookmark[]).map(readBookmark))
+    default:
+      return saved
   }
-  return updatedAt(saved) > updatedAt(mine) ? saved : mine
+}
+
+function joinBookmarks(mine: Bookmark[], saved: Bookmark[]): Bookmark[] {
+  const list = [...mine]
+  for (const b of saved) {
+    const at = list.findIndex(
+      (m) => m.track === b.track && m.time === b.time && (!m.serverId || m.serverId === b.serverId),
+    )
+    const twin = list[at]
+    if (twin) {
+      const note = mergeText({ mine: twin.note, theirs: b.note }) ?? ''
+      list[at] = { ...b, id: twin.id, note, deleted: twin.deleted && b.deleted }
+    } else {
+      list.push(list.some((m) => m.id === b.id) ? { ...b, id: Math.max(...list.map((m) => m.id)) + 1 } : b)
+    }
+  }
+  return list
 }
 
 /** Put saved data next to what is here. Repeating it changes nothing. */
 export async function addAccountData(data: AccountData): Promise<void> {
-  for (const [name, store] of Object.entries(backupStores)) {
-    for (const [key, saved] of data[name] ?? []) {
+  for (const [name, store] of Object.entries(personalStores)) {
+    const rows = data[name] ?? []
+    if (LISTS.includes(name)) {
+      await addToList(store, rows, (here, saved) => ({ ...here, ...saved }) as ListEntry)
+      continue
+    }
+    for (const [key, saved] of rows) {
       const mine = await get(key, store)
-      await idb.set(key, mine === undefined ? saved : mergeValue(name, mine, saved), store)
+      await idb.set(key, mine === undefined ? saved : joinRow(name, mine, saved), store)
     }
   }
   for (const [name, saved] of data[LOCAL] ?? []) {
@@ -208,40 +299,16 @@ export const readAccountStash = (account: string) => get<AccountData>(account, s
 export const writeAccountStash = (account: string, data: AccountData) => idb.set(account, data, stashStore)
 export const deleteAccountStash = (account: string) => idb.del(account, stashStore)
 
-export interface LocalBookStatus {
-  status: string
-  updated: string
-}
-
 /** Earlier versions kept the server's rows as they came: `track_index`/`position` instead of ours */
 type StoredBookmark = Bookmark | ServerBookmark
 
 function readBookmark(b: StoredBookmark): Bookmark {
   if (!('track_index' in b)) return b
-  return { id: b.id, serverId: b.id, track: b.track_index, time: b.position, note: b.note, ts: b.created_at }
+  const { id, track_index: track, position: time, note, created_at: ts } = b
+  return { id, serverId: id, track, time, note, base: note, ts }
 }
 
 export function useLocalData() {
-  // ── Book Status ──────────────────────────────────────────────
-  async function getBookStatus(bookId: string): Promise<LocalBookStatus | undefined> {
-    return get<LocalBookStatus>(bookId, statusStore)
-  }
-
-  async function setBookStatus(bookId: string, status: string): Promise<void> {
-    await set(bookId, { status, updated: new Date().toISOString() }, statusStore)
-  }
-
-  async function removeBookStatus(bookId: string): Promise<void> {
-    await del(bookId, statusStore)
-  }
-
-  async function getAllBookStatuses(): Promise<Record<string, LocalBookStatus>> {
-    const all = (await entries(statusStore)) as unknown as [IDBValidKey, LocalBookStatus][]
-    const map: Record<string, LocalBookStatus> = {}
-    for (const [k, v] of all) map[String(k)] = v
-    return map
-  }
-
   // ── Progress ─────────────────────────────────────────────────
   async function getProgress(bookId: string): Promise<number | undefined> {
     return get<number>(bookId, progressStore)
@@ -309,15 +376,18 @@ export function useLocalData() {
 
   /** Store the synced list; what the listener changed while it was being built wins. */
   async function mergeBookmarks(bookId: string, before: Bookmark[], synced: Bookmark[]): Promise<void> {
-    const was = new Map(before.map((b) => [b.id, JSON.stringify(b)]))
+    const was = new Map(before.map((b) => [b.id, b]))
     const now = await storedBookmarks(bookId)
     const nowIds = new Set(now.map((b) => b.id))
-    const touched = new Map(now.filter((b) => was.get(b.id) !== JSON.stringify(b)).map((b) => [b.id, b]))
+    const touched = new Map(now.filter((b) => !same(was.get(b.id), b)).map((b) => [b.id, b]))
     const result = synced
       .filter((b) => nowIds.has(b.id) || !was.has(b.id))
       .map((b) => {
         const mine = touched.get(b.id)
-        return mine ? { ...mine, serverId: mine.serverId ?? b.serverId } : b
+        if (!mine) return b
+        // The change was made to the note as it was here, not to what the two sides have agreed on
+        const base = was.get(b.id)?.note === b.base ? b.base : mine.base
+        return { ...mine, serverId: mine.serverId ?? b.serverId, base }
       })
     const resultIds = new Set(result.map((b) => b.id))
     await set(bookId, [...result, ...[...touched.values()].filter((b) => !resultIds.has(b.id))], bookmarkStore)
@@ -361,38 +431,46 @@ export function useLocalData() {
     }
   }
 
-  // ── A note, tags and a rating of a book ──────────────────────
+  // ── A status, a note, tags and a rating of a book ──────────────────────
   type Kind = keyof BookRecords
 
+  /** A status is kept with its time, as earlier versions and backup files have it */
+  const read = <K extends Kind>(kind: K, value: unknown) =>
+    (kind === 'statuses' ? (value as { status: string } | undefined)?.status : value) as BookRecords[K] | undefined
+
   async function getRecord<K extends Kind>(kind: K, bookId: string): Promise<BookRecords[K] | undefined> {
-    return get(bookId, recordStores[kind])
+    return read(kind, await get(bookId, recordStores[kind]))
   }
 
   async function getRecords<K extends Kind>(kind: K): Promise<Record<string, BookRecords[K]>> {
-    return Object.fromEntries((await entries(recordStores[kind])).map(([key, value]) => [String(key), value]))
+    const rows = await entries(recordStores[kind])
+    return Object.fromEntries(rows.map(([key, value]) => [String(key), read(kind, value)!]))
   }
 
   /** An empty value is no record */
   async function setRecord<K extends Kind>(kind: K, bookId: string, value: BookRecords[K] | undefined): Promise<void> {
-    const empty = !value || (Array.isArray(value) && !value.length)
-    await (empty ? del(bookId, recordStores[kind]) : set(bookId, value, recordStores[kind]))
+    if (!value || (Array.isArray(value) && !value.length)) return del(bookId, recordStores[kind])
+    const row = kind === 'statuses' ? { status: value, updated: new Date().toISOString() } : value
+    await set(bookId, row, recordStores[kind])
   }
 
-  /** Book → the moment of its last change */
-  async function getPending(kind: Kind): Promise<Map<string, number>> {
-    const rows = (await entries(pendingStore)) as [IDBValidKey, number][]
+  /** Book → how its record stands with the server */
+  async function getSyncRows<K extends Kind>(kind: K): Promise<Map<string, SyncRow<BookRecords[K]>>> {
+    const rows = (await entries(syncStore)) as [IDBValidKey, SyncRow<BookRecords[K]>][]
     const own = rows.filter(([key]) => String(key).startsWith(kind + ':'))
-    return new Map(own.map(([key, at]) => [String(key).slice(kind.length + 1), at]))
+    return new Map(own.map(([key, row]) => [String(key).slice(kind.length + 1), row]))
   }
 
-  async function markPending(kind: Kind, bookId: string): Promise<void> {
-    const before = (await get<number>(`${kind}:${bookId}`, pendingStore)) ?? 0
-    await set(`${kind}:${bookId}`, Math.max(Date.now(), before + 1), pendingStore)
+  /** The time of a change made here: it decides between two changes of a single value */
+  async function markChanged(kind: Kind, bookId: string): Promise<void> {
+    const key = `${kind}:${bookId}`
+    await set(key, { ...(await get<SyncRow>(key, syncStore)), at: Date.now() }, syncStore)
   }
 
-  /** Confirmed as it was at `at`: a change made since then still waits */
-  async function clearPending(kind: Kind, bookId: string, at: number): Promise<void> {
-    if ((await get<number>(`${kind}:${bookId}`, pendingStore)) === at) await del(`${kind}:${bookId}`, pendingStore)
+  /** From now on both sides have `value` */
+  async function setBase<K extends Kind>(kind: K, bookId: string, value: BookRecords[K] | undefined): Promise<void> {
+    const key = `${kind}:${bookId}`
+    await (value === undefined ? del(key, syncStore) : set(key, { base: value }, syncStore))
   }
 
   // ── Quotes and collections ───────────────────────────────────
@@ -483,12 +561,11 @@ export function useLocalData() {
   }
 
   // ── Bulk import (for initial sync from server) ────────────────
-  async function bulkImport<T>(data: Record<string, T>, store: ReturnType<typeof createStore>): Promise<void> {
+  async function bulkImport<T>(data: Record<string, T>, store: Store): Promise<void> {
     const entries = Object.entries(data) as [IDBValidKey, T][]
     if (entries.length) await setMany(entries, store)
   }
 
-  const importStatuses = (data: Record<string, LocalBookStatus>) => bulkImport(data, statusStore)
   const importProgress = (data: Record<string, number>) => bulkImport(data, progressStore)
 
   // ── Key counts (for UI) ──────────────────────────────────────
@@ -497,12 +574,6 @@ export function useLocalData() {
   }
 
   return {
-    // Status
-    getBookStatus,
-    setBookStatus,
-    removeBookStatus,
-    getAllBookStatuses,
-    importStatuses,
     // Progress
     getProgress,
     setProgress,
@@ -524,9 +595,9 @@ export function useLocalData() {
     getRecord,
     getRecords,
     setRecord,
-    getPending,
-    markPending,
-    clearPending,
+    getSyncRows,
+    markChanged,
+    setBase,
     // Quotes
     storedQuotes,
     getQuotes,

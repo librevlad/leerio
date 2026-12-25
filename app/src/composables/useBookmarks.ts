@@ -8,6 +8,7 @@
 import { ref, watch, type Ref } from 'vue'
 import { api } from '../api'
 import type { Bookmark, ServerBookmark } from '../types'
+import { mergeText } from '../utils/merge'
 import { useAuth } from './useAuth'
 import { useLocalData } from './useLocalData'
 import { useNetwork } from './useNetwork'
@@ -27,6 +28,7 @@ function fromServer(row: ServerBookmark): Bookmark {
     track: row.track_index,
     time: row.position,
     note: row.note,
+    base: row.note,
     ts: row.created_at,
   }
 }
@@ -54,7 +56,7 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
     if (!canPush(id)) return
     try {
       const row = await api.addBookmark(id, track, time, note)
-      await local.patchBookmark(id, entry.id, { serverId: row.id })
+      await local.patchBookmark(id, entry.id, { serverId: row.id, base: note })
       await load()
     } catch {
       /* sync pushes it later */
@@ -64,13 +66,13 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
   async function setNote(bm: Bookmark, note: string) {
     const id = bookId.value
     if (!id) return
-    await local.patchBookmark(id, bm.id, { note, dirty: true })
+    await local.patchBookmark(id, bm.id, { note })
     await load()
     const { serverId } = bookmarks.value.find((b) => b.id === bm.id) ?? bm
     if (!serverId || !canPush(id)) return
     try {
       await api.updateBookmark(serverId, note)
-      await local.patchBookmark(id, bm.id, { dirty: undefined })
+      await local.patchBookmark(id, bm.id, { base: note })
     } catch {
       /* sync pushes it later */
     }
@@ -121,18 +123,20 @@ export async function reconcileBookmarks(local: ReturnType<typeof useLocalData>)
         ? take((r) => r.id === bm.serverId)
         : take((r) => r.track_index === bm.track && Math.abs(r.position - bm.time) < SAME_SPOT_SECONDS)
       try {
-        if (bm.serverId && !row) continue // deleted on another device
-        if (bm.deleted) {
-          if (row) await api.removeBookmark(row.id)
-          continue
-        }
         if (!row) {
+          // Deleted here, or on another device while its note was not touched here
+          if (bm.deleted || (bm.serverId && bm.note === bm.base)) continue
           const added = await api.addBookmark(bookId, bm.track, bm.time, bm.note)
-          after.push({ ...bm, serverId: added.id, dirty: undefined })
+          after.push({ ...bm, serverId: added.id, base: bm.note })
           continue
         }
-        if (bm.dirty) await api.updateBookmark(row.id, bm.note)
-        after.push({ ...bm, serverId: row.id, note: bm.dirty ? bm.note : row.note, dirty: undefined })
+        if (bm.deleted && row.note === bm.base) {
+          await api.removeBookmark(row.id)
+          continue
+        }
+        const note = bm.deleted ? row.note : (mergeText({ base: bm.base, mine: bm.note, theirs: row.note }) ?? '')
+        if (note !== row.note) await api.updateBookmark(row.id, note)
+        after.push({ ...bm, serverId: row.id, note, base: note, deleted: undefined })
       } catch {
         after.push(bm) // the next sync tries again
       }

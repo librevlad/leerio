@@ -1,10 +1,4 @@
-/**
- * Sync engine: pulls server data into IndexedDB on login,
- * pushes local-only data to server.
- *
- * Strategy: server wins on first sync for shared data,
- * local-only entries get pushed to server.
- */
+/** Brings this device and the server together: at the sign-in and every time the connection returns */
 import { watch } from 'vue'
 import { useAuth } from './useAuth'
 import { isCatalogBook, reconcileBookmarks } from './useBookmarks'
@@ -15,7 +9,6 @@ import { syncRecords } from './useRecords'
 import { api } from '../api'
 import { STORAGE } from '../constants/storage'
 import { saveBookRate } from '../utils/listeningPreferences'
-import { timeOf } from '../utils/serverTime'
 import { tracked } from '../utils/sessionAccount'
 
 let synced = false
@@ -57,8 +50,7 @@ async function syncAll(local: ReturnType<typeof useLocalData>) {
   await queue.replay()
 
   const results = await Promise.allSettled([
-    queue.waiting('/user/book-status/') || syncStatuses(local),
-    queue.waiting('/progress') || syncProgress(local),
+    syncProgress(local),
     queue.waiting('/user/settings') || syncSettings(local),
     syncBookmarks(local),
     syncRecords(),
@@ -70,62 +62,19 @@ async function syncAll(local: ReturnType<typeof useLocalData>) {
   }
 }
 
-async function syncStatuses(local: ReturnType<typeof useLocalData>) {
-  // Push local changes to server first
-  const localStatuses = await local.getAllBookStatuses()
-  const serverData = await api.getAllBookStatuses()
-  /** Not taken by the server: what it answers about them is older than what is here */
-  const unsent = new Set<string>()
-
-  for (const [bookId, localEntry] of Object.entries(localStatuses)) {
-    if (!isCatalogBook(bookId)) continue
-    const serverEntry = serverData[bookId]
-    // Push if: server has no status, OR local is newer
-    if (!serverEntry || !serverEntry.status || timeOf(localEntry.updated) > timeOf(serverEntry.updated)) {
-      try {
-        await api.setBookStatus(bookId, localEntry.status)
-      } catch {
-        unsent.add(bookId)
-      }
-    }
-  }
-
-  // Then pull fresh server data
-  const freshData = await api.getAllBookStatuses()
-  const mapped: Record<string, { status: string; updated: string }> = {}
-  for (const [k, v] of Object.entries(freshData)) {
-    if (v && v.status && !unsent.has(k))
-      mapped[k] = { status: v.status, updated: v.updated ?? new Date().toISOString() }
-  }
-  await local.importStatuses(mapped)
-}
-
 async function syncProgress(local: ReturnType<typeof useLocalData>) {
-  // Push local progress to server first
-  const localProgress = await local.getAllProgress()
-  const serverData = await api.getAllProgress()
-  const unsent = new Set<string>()
-
-  for (const [bookId, localPct] of Object.entries(localProgress)) {
-    if (!isCatalogBook(bookId)) continue
-    const serverEntry = serverData[bookId]
-    // Push if local progress is higher (progress only goes up)
-    if (!serverEntry || localPct > serverEntry.pct) {
-      try {
-        await api.setProgress(bookId, localPct)
-      } catch {
-        unsent.add(bookId)
-      }
-    }
+  // The further one counts
+  const here = await local.getAllProgress()
+  const server = await api.getAllProgress()
+  const further: Record<string, number> = {}
+  for (const [bookId, entry] of Object.entries(server)) {
+    if (entry && isFinite(entry.pct) && entry.pct > (here[bookId] ?? -1)) further[bookId] = entry.pct
   }
-
-  // Then pull fresh server data
-  const freshData = await api.getAllProgress()
-  const mapped: Record<string, number> = {}
-  for (const [k, v] of Object.entries(freshData)) {
-    if (v && typeof v.pct === 'number' && isFinite(v.pct) && !unsent.has(k)) mapped[k] = v.pct
+  await local.importProgress(further)
+  for (const [bookId, pct] of Object.entries(here)) {
+    // What the server does not take goes with the next sync
+    if (isCatalogBook(bookId) && pct > (server[bookId]?.pct ?? -1)) await api.setProgress(bookId, pct).catch(() => {})
   }
-  await local.importProgress(mapped)
 }
 
 async function syncSettings(local: ReturnType<typeof useLocalData>) {

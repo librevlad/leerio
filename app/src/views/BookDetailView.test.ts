@@ -38,6 +38,7 @@ const api = vi.hoisted(() => ({
   getBook: vi.fn(),
   updateUserBook: vi.fn(),
   updateOwnedBook: vi.fn(),
+  getAllBookStatuses: vi.fn(async () => ({})),
   setBookStatus: vi.fn(),
   removeBookStatus: vi.fn(),
   deleteOwnedBook: vi.fn(),
@@ -172,14 +173,14 @@ describe('actions of the book on a phone', () => {
     expect(lit(w)).toEqual([])
   })
 
-  it('a refused status is explained in human words and is not lit', async () => {
+  it('a status the server did not take stays lit: the next sync sends it', async () => {
     api.getBook.mockResolvedValueOnce(catalog)
-    api.setBookStatus.mockRejectedValueOnce(new ApiError(400, '{"detail":"Invalid book ID"}'))
+    api.setBookStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const w = await openPage('7')
     await phoneButton(w, 'Слушаю')!.trigger('click')
     await flushPromises()
-    expect(toast.error).toHaveBeenCalledWith('Что-то пошло не так. Попробуйте ещё раз')
-    expect(lit(w)).toEqual([])
+    expect(lit(w)).toEqual(['Слушаю'])
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('starting a book marks it as being listened to, also without an account', async () => {

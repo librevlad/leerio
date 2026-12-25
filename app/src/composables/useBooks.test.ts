@@ -40,7 +40,7 @@ describe('useBooks', () => {
   })
 
   it('shows a guest the statuses kept on the device', async () => {
-    await useLocalData().setBookStatus('2', 'reading')
+    await useLocalData().setRecord('statuses', '2', 'reading')
     api.getBooks.mockResolvedValue([make('1'), make('2')])
     const b = useBooks()
     await b.load()

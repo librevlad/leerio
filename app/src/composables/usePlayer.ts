@@ -8,7 +8,7 @@ import { ownDataInPlace } from '../utils/sessionAccount'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving } from './useAccountData'
 import { isServerBook, useLocalData } from './useLocalData'
-import { isCatalogBook } from './useBookmarks'
+import { useBookStatus } from './useBookStatus'
 import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
 import { useFileScanner } from './useFileScanner'
@@ -591,8 +591,9 @@ function finishBook() {
   currentTime.value = duration.value || currentTime.value
   if (sleepTimer.value !== null) setSleepTimer(null)
   savePosition()
-  localData.setBookStatus(book.id, 'done').catch(() => {})
-  if (isCatalogBook(book.id) && useAuth().isLoggedIn.value) api.setBookStatus(book.id, 'done').catch(() => {})
+  useBookStatus()
+    .saveStatus(book.id, 'done')
+    .catch(() => {})
 }
 
 // The next person must not receive this one's place
@@ -808,8 +809,8 @@ const placesTaken = ref(0)
 
 /** Listened to further on another device: the place kept here follows, so that the labels tell the truth */
 export async function takeRemotePosition(bookId: string): Promise<void> {
-  const remote = await api.getPlaybackPosition(bookId)
-  if (currentBook.value?.id === bookId || !ownDataInPlace()) return
+  const remote = await remotePosition(bookId)
+  if (!remote || currentBook.value?.id === bookId || !ownDataInPlace()) return
   if (newestPosition(storedPosition(bookId), remote) !== remote) return
   localStorage.setItem(`${STORAGE.POSITION_PREFIX}${bookId}`, JSON.stringify(remote))
   placesTaken.value++
@@ -826,6 +827,12 @@ export function resumePosition(bookId: string): ResumePlace | null {
   }
   void placesTaken.value // localStorage does not say when it changes
   return savedPosition(bookId)
+}
+
+/** The server answers with a zero place for a book that was never started */
+async function remotePosition(bookId: string, signal?: AbortSignal): Promise<PlaybackPosition | undefined> {
+  const place = await api.getPlaybackPosition(bookId, signal)
+  return place.updated || place.track_index || place.position ? place : undefined
 }
 
 function newestPosition(a?: PlaybackPosition, b?: PlaybackPosition): PlaybackPosition | undefined {
@@ -973,7 +980,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
           const timeout = setTimeout(() => controller.abort(), 1500)
           try {
             const [remote, cached] = await Promise.all([
-              api.getPlaybackPosition(verified, controller.signal).catch(() => undefined),
+              remotePosition(verified, controller.signal).catch(() => undefined),
               localData.getPosition(book.id).catch(() => undefined),
             ])
             const selected = newestPosition(newestPosition(storedPosition(book.id), cached), remote)
@@ -1128,7 +1135,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
     if (startTrackIndex === undefined) {
       const [local, remote] = await Promise.all([
         localData.getPosition(book.id).catch(() => undefined),
-        api.getPlaybackPosition(book.id).catch(() => undefined),
+        remotePosition(book.id).catch(() => undefined),
       ])
       if (loadOpId !== opId) return
       pos = newestPosition(newestPosition(storedPosition(book.id), local), remote) ?? pos

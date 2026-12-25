@@ -12,7 +12,6 @@ vi.mock('../api', () => ({
     startSession: vi.fn().mockResolvedValue(undefined),
     stopSession: vi.fn().mockResolvedValue(undefined),
     getUserBookTracks: vi.fn(),
-    setBookStatus: vi.fn().mockResolvedValue(undefined),
   },
   audioUrl: vi.fn((_id: string, _idx: number) => 'http://test/audio.mp3'),
   coverUrl: vi.fn((id: string) => `http://test/books/${id}/cover`),
@@ -52,7 +51,6 @@ const store = vi.hoisted(() => ({ statuses: {} as Record<string, string>, progre
 vi.mock('./useLocalData', () => ({
   isServerBook: (id: string) => /^(\d+$|ub:)/.test(id),
   useLocalData: () => ({
-    setBookStatus: async (id: string, status: string) => void (store.statuses[id] = status),
     setPosition: vi.fn().mockResolvedValue(undefined),
     getPosition: vi.fn().mockResolvedValue(undefined),
     setProgress: async (id: string, pct: number) => void (store.progress[id] = pct),
@@ -60,6 +58,10 @@ vi.mock('./useLocalData', () => ({
     getTrackMeta: vi.fn().mockResolvedValue(undefined),
     setTrackMeta: vi.fn().mockResolvedValue(undefined),
   }),
+}))
+
+vi.mock('./useBookStatus', () => ({
+  useBookStatus: () => ({ saveStatus: async (id: string, status: string) => void (store.statuses[id] = status) }),
 }))
 
 vi.mock('./useNetwork', () => ({
@@ -1497,7 +1499,6 @@ describe('the end of a chapter and of the book', () => {
     mockAudio.currentTime = 0
     mockAudio._setDuration(0)
     mockAudio.play.mockClear()
-    vi.mocked(api.setBookStatus).mockClear()
   })
   afterEach(() => vi.useRealTimers())
 
@@ -1554,20 +1555,19 @@ describe('the end of a chapter and of the book', () => {
     expect(p.sleepTimer.value).toBe(null)
   })
 
-  it('a book listened to the end is done here and on the server, and stays so', async () => {
+  it('a book listened to the end is done, and stays so', async () => {
     authState.loggedIn = true
     const p = await playing('1', 2, 80)
     await chapterEnds()
     expect(p.isPlaying.value).toBe(false)
     expect(store.statuses).toEqual({ '1': 'done' })
     expect(store.progress['1']).toBe(100)
-    expect(vi.mocked(api.setBookStatus).mock.calls).toEqual([['1', 'done']])
     expect(resumePosition('1')?.finished).toBe(true)
     p.closePlayer()
     expect(resumePosition('1')).toEqual({ trackIndex: 2, seekPos: 90, finished: true })
   })
 
-  it('a guest and a device book: done on the device, nothing is sent', async () => {
+  it('a guest and a device book: done as well', async () => {
     await playing('1', 2, 80)
     await chapterEnds()
     authState.loggedIn = true
@@ -1575,7 +1575,6 @@ describe('the end of a chapter and of the book', () => {
     await playing('lb:x', 1, 80)
     await chapterEnds()
     expect(store.statuses).toEqual({ '1': 'done', 'lb:x': 'done' })
-    expect(api.setBookStatus).not.toHaveBeenCalled()
   })
 
   it('Play on a finished book starts it over: in the player and after a restart', async () => {

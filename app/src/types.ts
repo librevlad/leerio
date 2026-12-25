@@ -193,8 +193,8 @@ export interface Bookmark {
   ts: string
   /** Row id on the server; absent until the bookmark has been pushed */
   serverId?: number
-  /** Edited here, not yet confirmed by the server */
-  dirty?: boolean
+  /** The note as both sides last had it */
+  base?: string
   /** Deleted here, waiting for the server to confirm */
   deleted?: boolean
 }
@@ -212,20 +212,24 @@ export interface ServerBookmark {
 
 /** What a listener keeps about a book: one of each for a book */
 export interface BookRecords {
+  statuses: string
   notes: string
   tags: string[]
   ratings: number
 }
 
-/** An entry of a list kept both here and on the server; the marks are as in `Bookmark` */
-export interface SyncedEntry {
+/** An entry of a list kept both here and on the server; `serverId` and `deleted` are as in `Bookmark` */
+export interface SyncedEntry<Content = unknown> {
   id: number
   serverId?: number
-  dirty?: boolean
+  /** The content as both sides last had it */
+  base?: Content
+  /** When it was changed here, ms */
+  at?: number
   deleted?: boolean
 }
 
-export interface Quote extends SyncedEntry {
+export interface Quote extends SyncedEntry<string> {
   text: string
   book: string
   author: string
@@ -243,7 +247,14 @@ export interface ServerQuote {
   book_id: number | null
 }
 
-export interface Collection extends SyncedEntry {
+/** Books of the catalog only: the server does not know those kept on the device */
+export interface CollectionContent {
+  name: string
+  description: string
+  books: string[]
+}
+
+export interface Collection extends SyncedEntry<CollectionContent> {
   name: string
   books: string[]
   description: string
@@ -256,6 +267,7 @@ export interface ServerCollection {
   books: number[]
   description: string
   created_at: string
+  updated: string | null
 }
 
 export interface SessionStats {

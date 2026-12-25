@@ -38,41 +38,6 @@ beforeEach(() => {
 })
 
 describe('useLocalData', () => {
-  // ── Book Status ────────────────────────────────────────────
-
-  describe('book status', () => {
-    it('returns undefined for unknown bookId', async () => {
-      const local = useLocalData()
-      expect(await local.getBookStatus('unknown')).toBeUndefined()
-    })
-
-    it('set and get a status', async () => {
-      const local = useLocalData()
-      await local.setBookStatus('b1', 'reading')
-      const result = await local.getBookStatus('b1')
-      expect(result).toBeDefined()
-      expect(result!.status).toBe('reading')
-      expect(result!.updated).toBeTruthy()
-    })
-
-    it('remove a status', async () => {
-      const local = useLocalData()
-      await local.setBookStatus('b1', 'done')
-      await local.removeBookStatus('b1')
-      expect(await local.getBookStatus('b1')).toBeUndefined()
-    })
-
-    it('getAllBookStatuses returns all entries', async () => {
-      const local = useLocalData()
-      await local.setBookStatus('b1', 'reading')
-      await local.setBookStatus('b2', 'done')
-      const all = await local.getAllBookStatuses()
-      expect(Object.keys(all)).toHaveLength(2)
-      expect(all['b1']!.status).toBe('reading')
-      expect(all['b2']!.status).toBe('done')
-    })
-  })
-
   // ── Progress ───────────────────────────────────────────────
 
   describe('progress', () => {
@@ -158,7 +123,7 @@ describe('useLocalData', () => {
     })
   })
 
-  // ── A note, tags and a rating of a book ─────────────────────
+  // ── A status, a note, tags and a rating of a book ─────────────────────
 
   describe('book records', () => {
     it('keeps a value for each book, and nothing for an empty one', async () => {
@@ -166,23 +131,17 @@ describe('useLocalData', () => {
       await local.setRecord('notes', '7', 'Great chapter')
       await local.setRecord('tags', '7', ['fiction'])
       await local.setRecord('ratings', '8', 5)
+      await local.setRecord('statuses', '8', 'done')
       expect(await local.getRecord('notes', '7')).toBe('Great chapter')
       expect(await local.getRecords('ratings')).toEqual({ '8': 5 })
+      expect(await local.getRecords('statuses')).toEqual({ '8': 'done' })
 
       await local.setRecord('notes', '7', '')
       await local.setRecord('tags', '7', [])
       await local.setRecord('ratings', '8', 0)
-      for (const kind of ['notes', 'tags', 'ratings'] as const) expect(await local.getRecords(kind)).toEqual({})
-    })
-
-    it('a change made after the one that was sent still waits for the server', async () => {
-      const local = useLocalData()
-      await local.markPending('notes', '7')
-      const sent = (await local.getPending('notes')).get('7')!
-      await local.markPending('notes', '7')
-      await local.clearPending('notes', '7', sent)
-      expect([...(await local.getPending('notes')).keys()]).toEqual(['7'])
-      expect((await local.getPending('tags')).size).toBe(0)
+      await local.setRecord('statuses', '8', '')
+      for (const kind of ['notes', 'tags', 'ratings', 'statuses'] as const)
+        expect(await local.getRecords(kind)).toEqual({})
     })
   })
 
@@ -299,18 +258,6 @@ describe('useLocalData', () => {
   // ── Bulk Imports ───────────────────────────────────────────
 
   describe('bulk imports', () => {
-    it('importStatuses populates store', async () => {
-      const local = useLocalData()
-      await local.importStatuses({
-        b1: { status: 'reading', updated: '2026-01-01' },
-        b2: { status: 'done', updated: '2026-01-02' },
-      })
-      const all = await local.getAllBookStatuses()
-      expect(Object.keys(all)).toHaveLength(2)
-      expect(all['b1']!.status).toBe('reading')
-      expect(all['b2']!.status).toBe('done')
-    })
-
     it('importProgress populates store', async () => {
       const local = useLocalData()
       await local.importProgress({ b1: 25, b2: 75 })
@@ -318,11 +265,11 @@ describe('useLocalData', () => {
       expect(all).toEqual({ b1: 25, b2: 75 })
     })
 
-    it('importStatuses with empty object is a no-op', async () => {
+    it('importProgress with empty object is a no-op', async () => {
       const { setMany } = await import('idb-keyval')
       const callsBefore = (setMany as ReturnType<typeof vi.fn>).mock.calls.length
       const local = useLocalData()
-      await local.importStatuses({})
+      await local.importProgress({})
       const callsAfter = (setMany as ReturnType<typeof vi.fn>).mock.calls.length
       expect(callsAfter).toBe(callsBefore)
     })

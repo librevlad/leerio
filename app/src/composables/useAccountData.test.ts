@@ -111,7 +111,7 @@ async function annaListens() {
   const app = await openApp()
   await app.signIn('anna')
   await app.local.setProgress('7', 40)
-  await app.local.setBookStatus('7', 'reading')
+  await app.local.setRecord('statuses', '7', 'reading')
   await app.local.addBookmark('7', bookmark(2, 55, 'Аннина'))
   localStorage.setItem(
     'leerio_pos_7',
@@ -136,7 +136,7 @@ describe('two people on one device', () => {
     expect(accounts.boris).toEqual(empty())
     expect(await next.local.getAllProgress()).toEqual({ 'fs:Kobzar': 80 })
     expect(await next.local.getBookmarks('7')).toEqual([])
-    expect(await next.local.getAllBookStatuses()).toEqual({})
+    expect(await next.local.getRecords('statuses')).toEqual({})
     expect(await next.local.getKnownBooks()).toEqual([])
     expect(localStorage.getItem('leerio_pos_7')).toBeNull()
     expect(localStorage.getItem('leerio_cache_/dashboard')).toBeNull()
@@ -284,7 +284,7 @@ describe('the ways one person could still reach the data of another', () => {
     answers.forEach((release) => release())
     await leaving
     expect(await app.local.getAllProgress()).toEqual({})
-    expect(await app.local.getAllBookStatuses()).toEqual({})
+    expect(await app.local.getRecords('statuses')).toEqual({})
     const next = await openApp()
     await next.signIn('boris')
     expect(accounts.boris).toEqual(empty())
@@ -505,6 +505,6 @@ describe('one person, two devices', () => {
     const back = await openApp()
     await back.signIn('anna')
     expect(accounts.anna!.status['7']!.status).toBe('done')
-    expect((await back.local.getBookStatus('7'))?.status).toBe('done')
+    expect(await back.local.getRecord('statuses', '7')).toBe('done')
   })
 })

@@ -12,21 +12,34 @@ export function apiUrl(path: string): string {
   return `${API_BASE}${path}`
 }
 
+/** A server that took the question and keeps silent is no better than none */
+const READ_TIMEOUT_MS = 20_000
+/** By then the answer from last time is shown */
+const PATIENCE_MS = 4_000
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  return withinSession(async (signal) => {
-    const res = await fetch(apiUrl(path), {
-      headers: { 'Content-Type': 'application/json', ...accountHeader() },
-      credentials: 'include',
-      // What was read is of no use to the next person; what is being saved may still arrive
-      signal: options?.method ? undefined : signal,
-      ...options,
-    })
-    // 401 never redirects: guests use the app without an account
-    if (!res.ok) throw await toApiError(res)
+  return withinSession(async (sessionEnd) => {
+    // What was read is of no use to the next person; what is being saved may still arrive
+    const reading = options?.method ? undefined : new AbortController()
+    sessionEnd.addEventListener('abort', () => reading?.abort(), { once: true })
+    const timeout = setTimeout(() => reading?.abort(new DOMException('No answer', 'TimeoutError')), READ_TIMEOUT_MS)
     try {
-      return await res.json()
-    } catch {
-      throw new ApiError(res.status, 'Invalid JSON response')
+      const res = await fetch(apiUrl(path), {
+        headers: { 'Content-Type': 'application/json', ...accountHeader() },
+        credentials: 'include',
+        signal: reading?.signal,
+        ...options,
+      })
+      // 401 never redirects: guests use the app without an account
+      if (!res.ok) throw await toApiError(res)
+      try {
+        return await res.json()
+      } catch (e) {
+        if (reading?.signal.aborted) throw e
+        throw new ApiError(res.status, 'Invalid JSON response')
+      }
+    } finally {
+      clearTimeout(timeout)
     }
   })
 }
@@ -45,7 +58,7 @@ async function requestFormData<T>(path: string, formData: FormData): Promise<T> 
 }
 
 // Cacheable GET paths (prefix match)
-const CACHEABLE = ['/books', '/dashboard', '/config/constants', '/progress', '/user/book-status', '/books/shelves']
+const CACHEABLE = ['/books', '/dashboard', '/config/constants']
 
 function cacheKey(path: string): string {
   return path.replace(/[^a-zA-Z0-9_/-]/g, '_')
@@ -62,10 +75,13 @@ function get<T>(path: string): Promise<T> {
     if (cached !== null) return Promise.resolve(cached)
   }
 
-  return request<T>(path).then((data) => {
+  const answer = request<T>(path).then((data) => {
     if (isCacheable) cache.set(key, data)
     return data
   })
+  const cached = isCacheable ? cache.get<T>(key) : null
+  if (cached === null) return answer
+  return Promise.race([answer, new Promise<T>((resolve) => setTimeout(resolve, PATIENCE_MS, cached))])
 }
 
 function post<T>(path: string, body?: unknown): Promise<T> {
@@ -77,6 +93,12 @@ function post<T>(path: string, body?: unknown): Promise<T> {
     return Promise.resolve({ ok: true } as T)
   }
   return request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined })
+}
+
+/** For what is kept on the device and synced from there: only an answer of the server counts */
+function save<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  useOfflineQueue().forget(apiUrl(path)) // left by an earlier version
+  return request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
 }
 
 function put<T>(path: string, body: unknown): Promise<T> {
@@ -138,7 +160,6 @@ import type {
   TrackList,
   PlaybackPosition,
   BookStatusMap,
-  BookStatusEntry,
   User,
   UserBook,
   TTSVoice,
@@ -182,37 +203,37 @@ export const api = {
 
   // Notes
   getNote: (bookId: string) => get<{ title: string; text: string }>(`/books/${bookId}/notes`),
-  setNote: (bookId: string, text: string) => put<{ ok: boolean }>(`/books/${bookId}/notes`, { text }),
-  deleteNote: (bookId: string) => del<{ ok: boolean }>(`/books/${bookId}/notes`),
+  setNote: (bookId: string, text: string) => save<{ ok: boolean }>('PUT', `/books/${bookId}/notes`, { text }),
+  deleteNote: (bookId: string) => save<{ ok: boolean }>('DELETE', `/books/${bookId}/notes`),
 
   // Tags
   getTags: (bookId: string) => get<string[]>(`/books/${bookId}/tags`),
   getAllTags: () => get<string[]>('/tags/all'),
-  setTags: (bookId: string, tags: string[]) => put<{ ok: boolean }>(`/books/${bookId}/tags`, { tags }),
+  setTags: (bookId: string, tags: string[]) => save<{ ok: boolean }>('PUT', `/books/${bookId}/tags`, { tags }),
 
   // Progress
   getAllProgress: () => get<Record<string, { pct: number }>>('/progress'),
-  setProgress: (bookId: string, pct: number) => put<{ ok: boolean }>(`/books/${bookId}/progress`, { pct }),
+  setProgress: (bookId: string, pct: number) => save<{ ok: boolean }>('PUT', `/books/${bookId}/progress`, { pct }),
 
   // Quotes
   getQuotes: () => get<ServerQuote[]>('/quotes'),
-  addQuote: (quote: Omit<ServerQuote, 'id' | 'ts'>) => post<ServerQuote>('/quotes', quote),
-  updateQuote: (quoteId: number, text: string) => put<{ ok: boolean }>(`/quotes/${quoteId}`, { text }),
-  deleteQuote: (quoteId: number) => del<{ ok: boolean }>(`/quotes/${quoteId}`),
+  addQuote: (quote: Omit<ServerQuote, 'id' | 'ts'>) => save<ServerQuote>('POST', '/quotes', quote),
+  updateQuote: (quoteId: number, text: string) => save<{ ok: boolean }>('PUT', `/quotes/${quoteId}`, { text }),
+  deleteQuote: (quoteId: number) => save<{ ok: boolean }>('DELETE', `/quotes/${quoteId}`),
 
   // Bulk sync endpoints
   getAllBookmarksMap: () => get<Record<string, ServerBookmark[]>>('/user/bookmarks/all'),
   getAllNotesMap: () => get<Record<string, string>>('/user/notes/all'),
   getAllTagsMap: () => get<Record<string, string[]>>('/user/tags/all'),
-  getAllRatingsMap: () => get<Record<string, number>>('/user/ratings/all'),
+  getAllRatingsMap: () => get<Record<string, { rating: number; updated: string }>>('/user/ratings/all'),
 
   // Collections
   getCollections: () => get<ServerCollection[]>('/collections'),
   createCollection: (name: string, books: number[] = [], description = '') =>
-    post<{ ok: boolean; id: number }>('/collections', { name, books, description }),
+    save<{ ok: boolean; id: number }>('POST', '/collections', { name, books, description }),
   updateCollection: (id: number, name: string, books: number[], description: string) =>
-    put<{ ok: boolean }>(`/collections/${id}`, { name, books, description }),
-  deleteCollection: (id: number) => del<{ ok: boolean }>(`/collections/${id}`),
+    save<{ ok: boolean }>('PUT', `/collections/${id}`, { name, books, description }),
+  deleteCollection: (id: number) => save<{ ok: boolean }>('DELETE', `/collections/${id}`),
 
   // Sessions
   getSessionStats: (days = 7) => get<SessionStats>(`/sessions/stats?days=${days}`),
@@ -231,18 +252,19 @@ export const api = {
 
   // Bookmarks
   addBookmark: (bookId: string, track: number, time: number, note = '') =>
-    post<ServerBookmark>(`/user/bookmarks/${bookId}`, { track, time, note }),
-  updateBookmark: (bookmarkId: number, note: string) => put<{ ok: boolean }>(`/user/bookmarks/${bookmarkId}`, { note }),
-  removeBookmark: (bookmarkId: number) => del<{ ok: boolean }>(`/user/bookmarks/${bookmarkId}`),
+    save<ServerBookmark>('POST', `/user/bookmarks/${bookId}`, { track, time, note }),
+  updateBookmark: (bookmarkId: number, note: string) =>
+    save<{ ok: boolean }>('PUT', `/user/bookmarks/${bookmarkId}`, { note }),
+  removeBookmark: (bookmarkId: number) => save<{ ok: boolean }>('DELETE', `/user/bookmarks/${bookmarkId}`),
 
   // Book Status (per-user)
   getAllBookStatuses: () => get<BookStatusMap>('/user/book-status'),
-  getBookStatus: (bookId: string) => get<BookStatusEntry>(`/user/book-status/${bookId}`),
-  setBookStatus: (bookId: string, status: string) => put<{ ok: boolean }>(`/user/book-status/${bookId}`, { status }),
-  removeBookStatus: (bookId: string) => del<{ ok: boolean }>(`/user/book-status/${bookId}`),
+  setBookStatus: (bookId: string, status: string) =>
+    save<{ ok: boolean }>('PUT', `/user/book-status/${bookId}`, { status }),
+  removeBookStatus: (bookId: string) => save<{ ok: boolean }>('DELETE', `/user/book-status/${bookId}`),
 
   // Rating
-  setRating: (bookId: string, rating: number) => put<{ ok: boolean }>(`/user/rating/${bookId}`, { rating }),
+  setRating: (bookId: string, rating: number) => save<{ ok: boolean }>('PUT', `/user/rating/${bookId}`, { rating }),
 
   // Auth
   logout: () => post<{ ok: boolean }>('/auth/logout'),
