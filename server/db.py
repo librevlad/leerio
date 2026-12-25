@@ -14,6 +14,7 @@ import secrets
 import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -37,17 +38,30 @@ _local = threading.local()
 def _get_conn() -> sqlite3.Connection:
     conn = getattr(_local, "conn", None)
     if conn is None:
-        conn = sqlite3.connect(str(DB_PATH))
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
+        conn = _fresh_conn()
         _local.conn = conn
     return conn
 
 
+@contextmanager
+def writing():
+    """The lock is taken before the first read, so nothing changes between what is read here and what is written."""
+    with _get_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+
+
+@contextmanager
+def reading():
+    """Everything read inside is of one moment."""
+    with _get_conn() as conn:
+        conn.execute("BEGIN")
+        yield conn
+
+
 def _fresh_conn() -> sqlite3.Connection:
-    """Create a new connection (for init_db and one-off setup tasks)."""
-    conn = sqlite3.connect(str(DB_PATH))
+    """Create a new connection."""
+    conn = sqlite3.connect(str(DB_PATH), timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -351,9 +365,15 @@ def init_db():
         )
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS last_ids (
-                name TEXT PRIMARY KEY,
-                id INTEGER NOT NULL
+            CREATE TABLE IF NOT EXISTS server (
+                id TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS deleted_accounts (
+                user_id TEXT PRIMARY KEY
             )
             """
         )
@@ -410,8 +430,8 @@ def _migrate_categories(conn: sqlite3.Connection):
 def _migrate_settings(conn: sqlite3.Connection):
     """Settings chosen before changes were noted: a device tells them from the ones no one has chosen."""
     conn.execute(
-        """INSERT OR IGNORE INTO user_changes (user_id, kind, key, updated)
-           SELECT user_id, 'settings', '', '2000-01-01 00:00:00.000' FROM user_settings
+        """INSERT OR IGNORE INTO user_changes (user_id, kind, key, rev, updated)
+           SELECT user_id, 'settings', '', '2000-01-01 00:00:00.000', '2000-01-01 00:00:00.000' FROM user_settings
            WHERE yearly_goal != 24 OR playback_speed != 1"""
     )
     conn.commit()
@@ -452,6 +472,7 @@ def _migrate_columns(conn: sqlite3.Connection):
         ("user_quotes", "uid", "TEXT"),
         ("user_collections", "uid", "TEXT"),
         ("user_bookmarks", "uid", "TEXT"),
+        ("user_changes", "rev", "TEXT"),
     ):
         if column not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -459,6 +480,8 @@ def _migrate_columns(conn: sqlite3.Connection):
     for table, made in (("user_quotes", "ts"), ("user_collections", "created_at"), ("user_bookmarks", "created_at")):
         conn.execute(f"UPDATE {table} SET uid = id || ' ' || COALESCE({made}, '') WHERE uid IS NULL")
         conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{table}_uid ON {table}(user_id, uid)")
+    conn.execute("UPDATE user_changes SET rev = updated WHERE rev IS NULL")
+    conn.execute("INSERT INTO server (id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM server)", (uuid.uuid4().hex,))
     conn.commit()
 
 
@@ -672,6 +695,11 @@ def request_account_deletion(user_id: str) -> None:
     conn = _get_conn()
     with conn:
         conn.execute("INSERT OR IGNORE INTO account_deletion_requests (user_id) VALUES (?)", (user_id,))
+
+
+def account_deleted(user_id: str) -> bool:
+    """Deleted at its owner's request: unlike an account of another server, nothing kept of it may come back."""
+    return bool(_get_conn().execute("SELECT 1 FROM deleted_accounts WHERE user_id = ?", (user_id,)).fetchone())
 
 
 def account_deletion_pending(user_id: str) -> bool:
@@ -981,72 +1009,51 @@ def measure_tracks():
         conn.commit()
 
 
-# ===========================================================================
-# User Settings
-# ===========================================================================
-
-
-# ===========================================================================
-# Changes
-# ===========================================================================
-
-
-# Earlier times kept of one record: enough for a phone that was away while another one kept saving a note
-_HISTORY_LENGTH = 20
+# Earlier versions kept of one record: enough for a phone that was away while another one kept saving a note
+HISTORY_LENGTH = 20
 # A newer value of these simply replaces the older one
-_WITHOUT_HISTORY = {"progress", "settings"}
+WITHOUT_HISTORY = {"progress", "settings"}
 
 
-def _changed(conn: sqlite3.Connection, user_id: str, kind: str, key: int | str, deleted: bool = False) -> str:
-    """Note when a record was last written or deleted, and when before that.
+def now(conn: sqlite3.Connection) -> str:
+    return conn.execute("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')").fetchone()[0]
 
-    A device tells by it a deletion from a record this server never had or has lost, and a value written over the one
-    the device knows from a value written over an older one, which came back with a copy of the database."""
+
+def server_id(conn: sqlite3.Connection) -> str:
+    """The name of this database. A copy that is brought back has the same one, a new database has another."""
+    return conn.execute("SELECT id FROM server").fetchone()["id"]
+
+
+def version_of(conn: sqlite3.Connection, user_id: str, kind: str, key: int | str) -> str | None:
+    row = conn.execute(
+        "SELECT rev FROM user_changes WHERE user_id = ? AND kind = ? AND key = ?", (user_id, kind, str(key))
+    ).fetchone()
+    return row and row["rev"]
+
+
+def note_change(
+    conn: sqlite3.Connection, user_id: str, kind: str, key: int | str, deleted: bool = False, mark: str | None = None
+) -> str:
+    """Give the record its next version and return it: the time, and a mark no other write has.
+
+    Two writes may bear the same time: the clock was set back, or a copy of the database was brought back.
+    A device tells by the versions a deletion from a record this server never had or has lost, and a value written
+    over the one the device knows from a value written over an older one."""
     before = conn.execute(
-        "SELECT updated, history FROM user_changes WHERE user_id = ? AND kind = ? AND key = ?",
-        (user_id, kind, str(key)),
+        "SELECT * FROM user_changes WHERE user_id = ? AND kind = ? AND key = ?", (user_id, kind, str(key))
     ).fetchone()
     history = []
-    if before and kind not in _WITHOUT_HISTORY:
-        history = [*filter(None, before["history"].split(",")), before["updated"]][-_HISTORY_LENGTH:]
-    now = conn.execute("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')").fetchone()[0]
-    updated = max(now, before["updated"]) if before else now
+    if before and kind not in WITHOUT_HISTORY:
+        history = [*filter(None, before["history"].split(",")), before["rev"]][-HISTORY_LENGTH:]
+    updated = max(now(conn), before["updated"]) if before else now(conn)
+    rev = f"{updated}~{mark or uuid.uuid4().hex}"
     conn.execute(
-        """INSERT INTO user_changes (user_id, kind, key, updated, deleted, history) VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(user_id, kind, key) DO UPDATE
-           SET updated = excluded.updated, deleted = excluded.deleted, history = excluded.history""",
-        (user_id, kind, str(key), updated, deleted, ",".join(history)),
+        """INSERT INTO user_changes (user_id, kind, key, rev, updated, deleted, history) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, kind, key) DO UPDATE SET rev = excluded.rev, updated = excluded.updated,
+           deleted = excluded.deleted, history = excluded.history""",
+        (user_id, kind, str(key), rev, updated, deleted, ",".join(history)),
     )
-    return updated
-
-
-def get_user_changes(user_id: str) -> dict:
-    """Return {now, changes: {kind: {key: {updated, deleted, history, trimmed}}}}; `history` holds the times of
-    the writes before the last one, oldest first, `trimmed` says that the oldest ones may be missing; `places` are the saved places of books, `now` is the
-    time by the same clock: that of a device may be wrong."""
-    conn = _get_conn()
-    changes: dict[str, dict[str, dict]] = {}
-    now = conn.execute("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')").fetchone()[0]
-    for r in conn.execute("SELECT * FROM user_changes WHERE user_id = ?", (user_id,)):
-        change = {"updated": r["updated"], "deleted": bool(r["deleted"])}
-        if r["kind"] not in _WITHOUT_HISTORY:
-            change["history"] = r["history"].split(",") if r["history"] else []
-            change["trimmed"] = len(change["history"]) == _HISTORY_LENGTH
-        changes.setdefault(r["kind"], {})[r["key"]] = change
-    changes["places"] = {
-        str(r["book_id"]): {"updated": r["updated"], "deleted": False}
-        for r in conn.execute("SELECT book_id, updated FROM user_playback WHERE user_id = ?", (user_id,))
-    }
-    return {"now": now, "changes": changes}
-
-
-def _new_id(conn: sqlite3.Connection, table: str) -> int:
-    """Never the number of a deleted row: devices of earlier versions know entries by their number."""
-    conn.execute("INSERT OR IGNORE INTO last_ids (name, id) VALUES (?, 0)", (table,))
-    conn.execute(
-        f"UPDATE last_ids SET id = MAX(id, (SELECT COALESCE(MAX(t.id), 0) FROM {table} t)) + 1 WHERE name = ?", (table,)
-    )
-    return conn.execute("SELECT id FROM last_ids WHERE name = ?", (table,)).fetchone()["id"]
+    return rev
 
 
 def get_user_settings(user_id: str) -> dict:
@@ -1071,7 +1078,7 @@ def update_user_settings(user_id: str, **kwargs) -> dict:
     with _get_conn() as conn:
         conn.execute("INSERT OR IGNORE INTO user_settings (user_id) VALUES (?)", (user_id,))
         conn.execute(f"UPDATE user_settings SET {sets} WHERE user_id = ?", [*fields.values(), user_id])
-        _changed(conn, user_id, "settings", "")
+        note_change(conn, user_id, "settings", "")
     return get_user_settings(user_id)
 
 
@@ -1137,14 +1144,18 @@ def update_owned_book(book_id: int, owner_user_id: str, title: str, author: str)
 
 def delete_owned_book(book_id: int, owner_user_id: str) -> bool:
     """Delete a book owned by the user (and all related data). Returns True if deleted."""
-    conn = _get_conn()
+    with writing() as conn:
+        return _delete_owned_book(conn, book_id, owner_user_id)
+
+
+def _delete_owned_book(conn: sqlite3.Connection, book_id: int, owner_user_id: str) -> bool:
     b = conn.execute("SELECT id FROM books WHERE id = ? AND owner_user_id = ?", (book_id, owner_user_id)).fetchone()
     if not b:
         return False
     for kind in ("statuses", "notes", "tags", "progress"):
-        _changed(conn, owner_user_id, kind, book_id, deleted=True)
+        note_change(conn, owner_user_id, kind, book_id, deleted=True)
     for r in conn.execute("SELECT user_id, uid FROM user_bookmarks WHERE book_id = ?", (book_id,)).fetchall():
-        _changed(conn, r["user_id"], "bookmarks", r["uid"], deleted=True)
+        note_change(conn, r["user_id"], "bookmarks", r["uid"], deleted=True)
     conn.execute("DELETE FROM user_progress WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM user_playback WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM user_bookmarks WHERE book_id = ?", (book_id,))
@@ -1156,7 +1167,6 @@ def delete_owned_book(book_id: int, owner_user_id: str) -> bool:
     conn.execute("UPDATE user_quotes SET book_id = NULL WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM tracks WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
-    conn.commit()
     return True
 
 
@@ -1219,32 +1229,6 @@ def get_book_tracks(book_id: int) -> list[dict]:
 # ===========================================================================
 
 
-def get_user_book_status(user_id: str, book_id: int) -> dict | None:
-    conn = _get_conn()
-    row = conn.execute(
-        "SELECT status, updated FROM user_book_status WHERE user_id = ? AND book_id = ?",
-        (user_id, book_id),
-    ).fetchone()
-    return dict(row) if row else None
-
-
-def set_user_book_status(user_id: str, book_id: int, status: str) -> str:
-    with _get_conn() as conn:
-        conn.execute(
-            """INSERT INTO user_book_status (user_id, book_id, status, updated)
-               VALUES (?, ?, ?, datetime('now'))
-               ON CONFLICT(user_id, book_id) DO UPDATE SET status=excluded.status, updated=excluded.updated""",
-            (user_id, book_id, status),
-        )
-        return _changed(conn, user_id, "statuses", book_id)
-
-
-def remove_user_book_status(user_id: str, book_id: int) -> str:
-    with _get_conn() as conn:
-        conn.execute("DELETE FROM user_book_status WHERE user_id = ? AND book_id = ?", (user_id, book_id))
-        return _changed(conn, user_id, "statuses", book_id, deleted=True)
-
-
 def get_all_user_book_statuses(user_id: str) -> dict:
     """Return {book_id: {status, updated}} for the user."""
     conn = _get_conn()
@@ -1258,40 +1242,6 @@ def get_all_user_book_statuses(user_id: str) -> dict:
 # ===========================================================================
 # User Progress
 # ===========================================================================
-
-
-def get_user_progress(user_id: str, book_id: int) -> int:
-    """Return progress percent (0 if not set)."""
-    conn = _get_conn()
-    row = conn.execute(
-        "SELECT percent FROM user_progress WHERE user_id = ? AND book_id = ?",
-        (user_id, book_id),
-    ).fetchone()
-    return row["percent"] if row else 0
-
-
-def set_user_progress(user_id: str, book_id: int, percent: int) -> str:
-    with _get_conn() as conn:
-        conn.execute(
-            """INSERT INTO user_progress (user_id, book_id, percent, updated)
-               VALUES (?, ?, ?, datetime('now'))
-               ON CONFLICT(user_id, book_id) DO UPDATE SET percent=excluded.percent, updated=excluded.updated""",
-            (user_id, book_id, percent),
-        )
-        return _changed(conn, user_id, "progress", book_id)
-
-
-def progress_from_place(user_id: str, book_id: int):
-    """A book no longer marked as finished shows how far it was listened to."""
-    tracks = (
-        _get_conn().execute("SELECT idx, duration FROM tracks WHERE book_id = ? ORDER BY idx", (book_id,)).fetchall()
-    )
-    total = sum(t["duration"] or 0 for t in tracks)
-    place = get_user_playback(user_id, book_id)
-    heard = 0.0
-    if place:
-        heard = sum(t["duration"] or 0 for t in tracks[: place["track_index"]]) + place["position"]
-    set_user_progress(user_id, book_id, min(100, round(heard / total * 100)) if total else 0)
 
 
 def get_all_user_progress(user_id: str) -> dict:
@@ -1333,70 +1283,6 @@ def set_user_playback(
         (user_id, book_id, track_index, position, filename, updated or datetime.now(timezone.utc).isoformat()),
     )
     conn.commit()
-
-
-# ===========================================================================
-# User Notes
-# ===========================================================================
-
-
-def get_user_note(user_id: str, book_id: int) -> str:
-    conn = _get_conn()
-    row = conn.execute(
-        "SELECT note FROM user_notes WHERE user_id = ? AND book_id = ?",
-        (user_id, book_id),
-    ).fetchone()
-    return row["note"] if row else ""
-
-
-def set_user_note(user_id: str, book_id: int, note: str) -> str:
-    with _get_conn() as conn:
-        if note:
-            conn.execute(
-                """INSERT INTO user_notes (user_id, book_id, note)
-                   VALUES (?, ?, ?)
-                   ON CONFLICT(user_id, book_id) DO UPDATE SET note=excluded.note""",
-                (user_id, book_id, note),
-            )
-        else:
-            conn.execute("DELETE FROM user_notes WHERE user_id = ? AND book_id = ?", (user_id, book_id))
-        return _changed(conn, user_id, "notes", book_id, deleted=not note)
-
-
-# ===========================================================================
-# User Tags
-# ===========================================================================
-
-
-def get_user_tags(user_id: str, book_id: int) -> list[str]:
-    conn = _get_conn()
-    rows = conn.execute(
-        "SELECT tag FROM user_tags WHERE user_id = ? AND book_id = ?",
-        (user_id, book_id),
-    ).fetchall()
-    return [r["tag"] for r in rows]
-
-
-def set_user_tags(user_id: str, book_id: int, tags: list[str]) -> str:
-    """Replace all tags for a user/book with the given list."""
-    tags = [tag.strip() for tag in tags if tag.strip()]
-    with _get_conn() as conn:
-        conn.execute("DELETE FROM user_tags WHERE user_id = ? AND book_id = ?", (user_id, book_id))
-        conn.executemany(
-            "INSERT OR IGNORE INTO user_tags (user_id, book_id, tag) VALUES (?, ?, ?)",
-            [(user_id, book_id, tag) for tag in tags],
-        )
-        return _changed(conn, user_id, "tags", book_id, deleted=not tags)
-
-
-def get_all_user_tags(user_id: str) -> list[str]:
-    """Return all unique tags for a user across all books."""
-    conn = _get_conn()
-    rows = conn.execute(
-        "SELECT DISTINCT tag FROM user_tags WHERE user_id = ? ORDER BY tag",
-        (user_id,),
-    ).fetchall()
-    return [r["tag"] for r in rows]
 
 
 # ===========================================================================
@@ -1452,71 +1338,6 @@ def add_user_history(
         (user_id, action, book_id, book_title, detail, rating),
     )
     conn.commit()
-
-
-# ===========================================================================
-# User Quotes
-# ===========================================================================
-
-
-def get_user_quotes(user_id: str) -> list[dict]:
-    conn = _get_conn()
-    rows = conn.execute(
-        "SELECT * FROM user_quotes WHERE user_id = ? ORDER BY ts DESC",
-        (user_id,),
-    ).fetchall()
-    return [dict(r) for r in rows]
-
-
-def _by_uid(conn: sqlite3.Connection, table: str, user_id: str, uid: str | None) -> dict | None:
-    """The entry this device has already sent: the answer to the first attempt was lost on the way."""
-    row = conn.execute(f"SELECT * FROM {table} WHERE user_id = ? AND uid = ?", (user_id, uid)).fetchone()
-    return dict(row) if row else None
-
-
-def add_user_quote(
-    user_id: str, text: str, book: str = "", author: str = "", book_id: int | None = None, uid: str | None = None
-) -> dict:
-    with _get_conn() as conn:
-        known = _by_uid(conn, "user_quotes", user_id, uid)
-        if known:
-            return known
-        entry_id, uid = _new_id(conn, "user_quotes"), uid or uuid.uuid4().hex
-        conn.execute(
-            "INSERT INTO user_quotes (id, uid, user_id, text, book, author, book_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (entry_id, uid, user_id, text, book, author, book_id),
-        )
-        updated = _changed(conn, user_id, "quotes", uid)
-        return {**conn.execute("SELECT * FROM user_quotes WHERE id = ?", (entry_id,)).fetchone(), "updated": updated}
-
-
-def update_user_quote(user_id: str, quote_id: int, text: str) -> str | None:
-    """Return the time of the change, None where there is no such quote."""
-    with _get_conn() as conn:
-        uid = _uid_of(conn, "user_quotes", user_id, quote_id)
-        if uid is None:
-            return None
-        conn.execute("UPDATE user_quotes SET text = ? WHERE id = ?", (text, quote_id))
-        return _changed(conn, user_id, "quotes", uid)
-
-
-def _uid_of(conn: sqlite3.Connection, table: str, user_id: str, entry_id: int) -> str | None:
-    row = conn.execute(f"SELECT uid FROM {table} WHERE id = ? AND user_id = ?", (entry_id, user_id)).fetchone()
-    return row["uid"] if row else None
-
-
-def _delete_entry(table: str, kind: str, user_id: str, entry_id: int) -> bool:
-    with _get_conn() as conn:
-        uid = _uid_of(conn, table, user_id, entry_id)
-        if uid is None:
-            return False
-        conn.execute(f"DELETE FROM {table} WHERE id = ?", (entry_id,))
-        _changed(conn, user_id, kind, uid, deleted=True)
-        return True
-
-
-def delete_user_quote(user_id: str, quote_id: int) -> bool:
-    return _delete_entry("user_quotes", "quotes", user_id, quote_id)
 
 
 # ===========================================================================
@@ -1699,155 +1520,6 @@ def get_session_stats(user_id: str, days: int = 7) -> dict:
 
 
 # ===========================================================================
-# User Bookmarks
-# ===========================================================================
-
-
-def get_all_user_bookmarks_map(user_id: str) -> dict[int, list[dict]]:
-    """Return {book_id: [bookmark, ...]} for all books with bookmarks."""
-    conn = _get_conn()
-    rows = conn.execute(
-        "SELECT * FROM user_bookmarks WHERE user_id = ? ORDER BY book_id, created_at",
-        (user_id,),
-    ).fetchall()
-    result: dict[int, list[dict]] = {}
-    for r in rows:
-        result.setdefault(r["book_id"], []).append(dict(r))
-    return result
-
-
-def get_user_bookmarks(user_id: str, book_id: int) -> list[dict]:
-    conn = _get_conn()
-    rows = conn.execute(
-        "SELECT * FROM user_bookmarks WHERE user_id = ? AND book_id = ? ORDER BY created_at",
-        (user_id, book_id),
-    ).fetchall()
-    return [dict(r) for r in rows]
-
-
-def add_user_bookmark(
-    user_id: str, book_id: int, track_index: int, position: float, note: str = "", uid: str | None = None
-) -> dict:
-    with _get_conn() as conn:
-        known = _by_uid(conn, "user_bookmarks", user_id, uid)
-        if known:
-            return known
-        entry_id, uid = _new_id(conn, "user_bookmarks"), uid or uuid.uuid4().hex
-        conn.execute(
-            "INSERT INTO user_bookmarks (id, uid, user_id, book_id, track_index, position, note)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (entry_id, uid, user_id, book_id, track_index, position, note),
-        )
-        updated = _changed(conn, user_id, "bookmarks", uid)
-        row = conn.execute("SELECT * FROM user_bookmarks WHERE id = ?", (entry_id,)).fetchone()
-        return {**row, "updated": updated}
-
-
-def update_user_bookmark(user_id: str, bookmark_id: int, note: str) -> str | None:
-    """Return the time of the change, None where there is no such bookmark."""
-    with _get_conn() as conn:
-        uid = _uid_of(conn, "user_bookmarks", user_id, bookmark_id)
-        if uid is None:
-            return None
-        conn.execute("UPDATE user_bookmarks SET note = ? WHERE id = ?", (note, bookmark_id))
-        return _changed(conn, user_id, "bookmarks", uid)
-
-
-def remove_user_bookmark(user_id: str, bookmark_id: int) -> bool:
-    return _delete_entry("user_bookmarks", "bookmarks", user_id, bookmark_id)
-
-
-# ===========================================================================
-# User Collections
-# ===========================================================================
-
-
-def get_user_collections(user_id: str) -> list[dict]:
-    """Return collections with their book lists."""
-    conn = _get_conn()
-    rows = conn.execute(
-        """SELECT c.*, ch.updated AS changed FROM user_collections c
-           LEFT JOIN user_changes ch ON ch.user_id = c.user_id AND ch.kind = 'collections' AND ch.key = c.uid
-           WHERE c.user_id = ? ORDER BY c.created_at""",
-        (user_id,),
-    ).fetchall()
-    result = []
-    for r in rows:
-        c = dict(r)
-        c["updated"] = c.pop("changed") or c["updated"]
-        book_rows = conn.execute(
-            "SELECT book_id FROM collection_books WHERE collection_id = ? ORDER BY rowid",
-            (c["id"],),
-        ).fetchall()
-        c["books"] = [br["book_id"] for br in book_rows]
-        result.append(c)
-    return result
-
-
-def create_user_collection(
-    user_id: str, name: str, book_ids: list[int] | None = None, description: str = "", uid: str | None = None
-) -> dict:
-    """Create a collection and return it."""
-    with _get_conn() as conn:
-        known = _by_uid(conn, "user_collections", user_id, uid)
-        if not known:
-            coll_id, uid = _new_id(conn, "user_collections"), uid or uuid.uuid4().hex
-            conn.execute(
-                "INSERT INTO user_collections (id, uid, user_id, name, description, updated)"
-                " VALUES (?, ?, ?, ?, ?, datetime('now'))",
-                (coll_id, uid, user_id, name, description),
-            )
-            _put_collection_books(conn, coll_id, user_id, book_ids or [])
-            _changed(conn, user_id, "collections", uid)
-    return next(c for c in get_user_collections(user_id) if c["uid"] == uid)
-
-
-def _put_collection_books(conn: sqlite3.Connection, collection_id: int, user_id: str, book_ids: list[int]):
-    # A book may be deleted while a phone was offline: OR IGNORE does not cover foreign keys
-    visible, params = _visibility_filter(user_id)
-    for bid in book_ids:
-        conn.execute(
-            "INSERT OR IGNORE INTO collection_books (collection_id, book_id)"
-            f" SELECT ?, id FROM books WHERE id = ? AND {visible}",
-            (collection_id, bid, *params),
-        )
-
-
-def _collection_as_kept(conn: sqlite3.Connection, collection_id: int) -> tuple:
-    about = conn.execute("SELECT name, description FROM user_collections WHERE id = ?", (collection_id,)).fetchone()
-    books = conn.execute(
-        "SELECT book_id FROM collection_books WHERE collection_id = ? ORDER BY rowid", (collection_id,)
-    ).fetchall()
-    return (*about, *(b["book_id"] for b in books))
-
-
-def update_user_collection(
-    user_id: str, collection_id: int, name: str, book_ids: list[int], description: str
-) -> dict | None:
-    """Return the collection as it is kept now, None where there is no such one."""
-    with _get_conn() as conn:
-        uid = _uid_of(conn, "user_collections", user_id, collection_id)
-        if uid is None:
-            return None
-        before = _collection_as_kept(conn, collection_id)
-        conn.execute(
-            "UPDATE user_collections SET name = ?, description = ?, updated = datetime('now') WHERE id = ?",
-            (name, description, collection_id),
-        )
-        conn.execute("DELETE FROM collection_books WHERE collection_id = ?", (collection_id,))
-        _put_collection_books(conn, collection_id, user_id, book_ids)
-        after = _collection_as_kept(conn, collection_id)
-        # A device asks for its books again until this server has them: that alone is not a change
-        if after != before:
-            _changed(conn, user_id, "collections", uid)
-    return next(c for c in get_user_collections(user_id) if c["id"] == collection_id)
-
-
-def delete_user_collection(user_id: str, collection_id: int) -> bool:
-    return _delete_entry("user_collections", "collections", user_id, collection_id)
-
-
-# ===========================================================================
 # Batch queries (for list views — avoid N+1)
 # ===========================================================================
 
@@ -1877,56 +1549,6 @@ def get_user_history_for_book(user_id: str, book_id: int) -> list[dict]:
         (user_id, book_id),
     ).fetchall()
     return [dict(r) for r in rows]
-
-
-def get_user_rating(user_id: str, book_id: int) -> int:
-    """Return the rating from the most recent 'rated' or 'done' history entry for a book."""
-    conn = _get_conn()
-    row = conn.execute(
-        "SELECT rating FROM user_history WHERE user_id = ? AND book_id = ? AND action IN ('rated', 'done') AND rating > 0 ORDER BY ts DESC LIMIT 1",
-        (user_id, book_id),
-    ).fetchone()
-    return row["rating"] if row else 0
-
-
-def get_all_user_ratings_map(user_id: str) -> dict[int, dict]:
-    """Return {book_id: {rating, updated}}: as in get_user_rating, the latest one counts."""
-    rows = _get_conn().execute(
-        "SELECT book_id, rating, ts FROM user_history WHERE user_id = ? AND book_id IS NOT NULL"
-        " AND action IN ('rated', 'done') AND rating > 0 ORDER BY ts",
-        (user_id,),
-    )
-    return {r["book_id"]: {"rating": r["rating"], "updated": r["ts"]} for r in rows}
-
-
-def set_user_rating(user_id: str, book_id: int, rating: int) -> str:
-    """Set or update a standalone rating for a book (1-5, or 0 to remove)."""
-    with _get_conn() as conn:
-        if rating == 0:
-            conn.execute(
-                "DELETE FROM user_history WHERE user_id = ? AND book_id = ? AND action = 'rated'",
-                (user_id, book_id),
-            )
-            conn.execute(
-                "UPDATE user_history SET rating = 0 WHERE user_id = ? AND book_id = ? AND action = 'done'",
-                (user_id, book_id),
-            )
-        else:
-            existing = conn.execute(
-                "SELECT id FROM user_history WHERE user_id = ? AND book_id = ? AND action = 'rated' LIMIT 1",
-                (user_id, book_id),
-            ).fetchone()
-            if existing:
-                conn.execute(
-                    "UPDATE user_history SET rating = ?, ts = datetime('now'), hidden = 0 WHERE id = ?",
-                    (rating, existing["id"]),
-                )
-            else:
-                conn.execute(
-                    "INSERT INTO user_history (user_id, book_id, action, rating, ts) VALUES (?, ?, 'rated', ?, datetime('now'))",
-                    (user_id, book_id, rating),
-                )
-        return _changed(conn, user_id, "ratings", book_id, deleted=rating == 0)
 
 
 def get_categories() -> list[str]:

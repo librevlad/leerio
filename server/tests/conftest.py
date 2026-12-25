@@ -75,7 +75,7 @@ def api_client(tmp_data_dir, monkeypatch):
     api_mod.app.dependency_overrides[get_current_user] = _mock_user
     api_mod.app.dependency_overrides[get_optional_user] = _mock_user
 
-    client = TestClient(api_mod.app)
+    client = TestClient(api_mod.app, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
     yield client
 
     # Clean up overrides (also handled by _reset_overrides autouse fixture)
@@ -96,7 +96,7 @@ def anon_client(tmp_data_dir, monkeypatch):
     # get_optional_user returns None (anonymous)
     api_mod.app.dependency_overrides[get_optional_user] = lambda: None
 
-    client = TestClient(api_mod.app)
+    client = TestClient(api_mod.app, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
     yield client
 
     api_mod.app.dependency_overrides.clear()

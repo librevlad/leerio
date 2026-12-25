@@ -1,4 +1,4 @@
-from server import core, db
+from server import core, db, records
 from server.account_deletion import purge_requested_account
 
 
@@ -8,8 +8,9 @@ def test_confirmed_request_purge_preserves_other_accounts(tmp_data_dir):
     other = db.create_or_update_user("keep-test@example.org", "Keep", "")
     user_id = user["user_id"]
     db.request_account_deletion(user_id)
-    db.add_user_quote(user_id, "private")
-    db.add_user_quote(other["user_id"], "keep")
+    quote = {"kind": "quotes", "key": "q", "mark": "0" * 8, "value": {"text": "Рядок", "book": ""}}
+    for owner in (user_id, other["user_id"]):
+        records.write(owner, records.read(owner)["server"], [records.Write(**quote)])
     directory = core.USERS_DIR / user_id
     directory.mkdir()
     (directory / "notes.txt").write_text("private")
@@ -18,6 +19,9 @@ def test_confirmed_request_purge_preserves_other_accounts(tmp_data_dir):
     assert db.get_user_by_id(user_id) is None
     assert not db.account_deletion_pending(user_id)
     assert db.get_user_by_id(other["user_id"]) is not None
+    assert not records.read(user_id)["records"]["quotes"] and records.read(other["user_id"])["records"]["quotes"]
+    # A device that still has the records is told to forget them
+    assert db.account_deleted(user_id) and not db.account_deleted(other["user_id"])
     assert db.create_or_update_user(user["email"], "New", "")["user_id"] != user_id
 
 

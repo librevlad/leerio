@@ -30,7 +30,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 from starlette.requests import Request
 
-from . import db
+from . import db, records
 from .auth import (
     check_jwt_secret,
     clear_auth_cookie,
@@ -304,38 +304,6 @@ def _stream_from_filesystem(book_path: Path, track_index: int, request: Request,
 # ── Pydantic models ────────────────────────────────────────────────────────
 
 
-class NoteRequest(BaseModel):
-    text: str
-
-
-class TagsRequest(BaseModel):
-    tags: list[str]
-
-
-class ProgressRequest(BaseModel):
-    pct: int
-    note: str = ""
-
-
-class QuoteRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=10000)
-    book: str
-    author: str = ""
-    book_id: int | None = None
-    uid: str | None = Field(None, min_length=1, max_length=64)
-
-
-class QuoteTextRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=10000)
-
-
-class CollectionRequest(BaseModel):
-    name: str
-    books: list[int] = []
-    description: str = ""
-    uid: str | None = Field(None, min_length=1, max_length=64)
-
-
 class PlaybackPositionRequest(BaseModel):
     track_index: int = Field(ge=0)
     position: float = Field(ge=0, allow_inf_nan=False)
@@ -391,21 +359,6 @@ class ResetPasswordRequest(BaseModel):
     password: str
 
 
-class BookStatusRequest(BaseModel):
-    status: str
-
-
-class BookmarkRequest(BaseModel):
-    track: int
-    time: float
-    note: str = ""
-    uid: str | None = Field(None, min_length=1, max_length=64)
-
-
-class BookmarkNoteRequest(BaseModel):
-    note: str = ""
-
-
 class AllowedEmailRequest(BaseModel):
     email: str
 
@@ -458,12 +411,31 @@ _cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://loc
 # Always allow Capacitor APK origins (https://localhost, capacitor://localhost)
 _apk_origins = ["https://localhost", "capacitor://localhost", "http://localhost"]
 _all_origins = list({o.strip() for o in _cors_origins} | set(_apk_origins))
+
+# ── Earlier versions of the app ───────────────────────────────────
+# They write a record whole, whatever it replaces, and take a record this server does not have for a deleted one
+APP_PROTOCOL = "2"
+_NEEDS_PROTOCOL = re.compile(
+    r"/api/(auth/(?!logout$)|user/(?!books)|(progress|quotes|collections|tags|history)(/|$)"
+    r"|books/[^/]+/(notes|tags|progress|playback)$)"
+)
+
+
+@app.middleware("http")
+async def refuse_earlier_apps(request: Request, call_next):
+    """ "Not now": they keep everything on the device and send it after they are updated. A browser takes the new
+    version by itself at the next opening."""
+    if _NEEDS_PROTOCOL.match(request.url.path) and request.headers.get("x-leerio-app") != APP_PROTOCOL:
+        return JSONResponse(status_code=503, content={"detail": "This version of the app is too old"})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_all_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
-    allow_headers=["Content-Type", "Accept", "X-Leerio-Account"],
+    allow_headers=["Content-Type", "Accept", "X-Leerio-Account", "X-Leerio-App"],
 )
 
 # ── Rate limiting ─────────────────────────────────────────────────────────
@@ -571,7 +543,7 @@ def change_password(request: Request, req: PasswordRequest, user: dict = Depends
 @app.get("/api/auth/accounts/{user_id}")
 def account_exists(user_id: str, _: dict = Depends(get_current_user)):
     """Whether this server knows the account a device keeps data of: after a move to an empty server it does not."""
-    return {"exists": db.get_user_by_id(user_id) is not None}
+    return {"exists": db.get_user_by_id(user_id) is not None, "deleted": db.account_deleted(user_id)}
 
 
 def _email_change(user: dict) -> str:
@@ -1238,11 +1210,7 @@ def get_book(book_id: str, user: dict | None = Depends(get_optional_user)):
         raise HTTPException(404, "Book not found")
 
     # User-specific data (only if authenticated)
-    tags = db.get_user_tags(uid, bid) if uid else []
-    note = db.get_user_note(uid, bid) if uid else ""
-    pct = db.get_user_progress(uid, bid) if uid else 0
-    rating = db.get_user_rating(uid, bid) if uid else None
-    status = db.get_user_book_status(uid, bid) if uid else None
+    mine = records.of_book(uid, bid) if uid else {}
 
     cat_name = _normalize_category(b["category"])
     cat_info = db.get_category_by_name(cat_name)
@@ -1256,9 +1224,9 @@ def get_book(book_id: str, user: dict | None = Depends(get_optional_user)):
         "author": b["author"],
         "title": b["title"],
         "reader": b.get("reader", ""),
-        "progress": pct,
-        "tags": tags,
-        "note": note,
+        "progress": mine.get("progress", 0),
+        "tags": mine.get("tags", []),
+        "note": mine.get("notes", ""),
         "has_cover": bool(b.get("has_cover")),
         "size_mb": b.get("size_mb", 0),
         "mp3_count": b.get("mp3_count", 0),
@@ -1267,10 +1235,10 @@ def get_book(book_id: str, user: dict | None = Depends(get_optional_user)):
         "description": b.get("description", ""),
     }
 
-    if rating:
-        enriched["rating"] = rating
-    if status:
-        enriched["book_status"] = status["status"]
+    if "ratings" in mine:
+        enriched["rating"] = mine["ratings"]
+    if "statuses" in mine:
+        enriched["book_status"] = mine["statuses"]
     if uid and b.get("owner_user_id") == uid:
         enriched["is_owned"] = True
 
@@ -1630,119 +1598,6 @@ def delete_history_entry(entry_id: int, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 
-# ── Notes ───────────────────────────────────────────────────────────────────
-
-
-@app.get("/api/books/{book_id}/notes")
-def get_note(book_id: str, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
-    note = db.get_user_note(user["user_id"], bid)
-    b = db.get_book_by_id(bid, viewer_user_id=user["user_id"])
-    title = b["title"] if b else ""
-    return {"title": title, "text": note}
-
-
-@app.put("/api/books/{book_id}/notes")
-def set_note(book_id: str, req: NoteRequest, user: dict = Depends(get_current_user)):
-    bid = _known_book_id(book_id, user)
-    return {"ok": True, "updated": db.set_user_note(user["user_id"], bid, req.text)}
-
-
-@app.delete("/api/books/{book_id}/notes")
-def delete_note(book_id: str, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
-    return {"ok": True, "updated": db.set_user_note(user["user_id"], bid, "")}
-
-
-# ── Tags ────────────────────────────────────────────────────────────────────
-
-
-@app.get("/api/books/{book_id}/tags")
-def get_tags_for_book(book_id: str, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
-    return db.get_user_tags(user["user_id"], bid)
-
-
-@app.get("/api/tags/all")
-def get_all_tags(user: dict = Depends(get_current_user)):
-    return db.get_all_user_tags(user["user_id"])
-
-
-@app.put("/api/books/{book_id}/tags")
-def set_tags_for_book(book_id: str, req: TagsRequest, user: dict = Depends(get_current_user)):
-    bid = _known_book_id(book_id, user)
-    return {"ok": True, "updated": db.set_user_tags(user["user_id"], bid, req.tags)}
-
-
-# ── Progress ────────────────────────────────────────────────────────────────
-
-
-@app.get("/api/progress")
-def get_all_progress(user: dict = Depends(get_current_user)):
-    return db.get_all_user_progress(user["user_id"])
-
-
-@app.put("/api/books/{book_id}/progress")
-def set_progress(book_id: str, req: ProgressRequest, user: dict = Depends(get_current_user)):
-    bid = _known_book_id(book_id, user)
-    return {"ok": True, "updated": db.set_user_progress(user["user_id"], bid, req.pct)}
-
-
-# ── Quotes ──────────────────────────────────────────────────────────────────
-
-
-@app.get("/api/quotes")
-def get_quotes(user: dict = Depends(get_current_user)):
-    return db.get_user_quotes(user["user_id"])
-
-
-@app.post("/api/quotes")
-def add_quote(req: QuoteRequest, user: dict = Depends(get_current_user)):
-    return db.add_user_quote(user["user_id"], req.text, req.book, req.author, req.book_id, req.uid)
-
-
-@app.put("/api/quotes/{quote_id}")
-def update_quote(quote_id: int, req: QuoteTextRequest, user: dict = Depends(get_current_user)):
-    updated = db.update_user_quote(user["user_id"], quote_id, req.text)
-    if not updated:
-        raise HTTPException(404, "Quote not found")
-    return {"ok": True, "updated": updated}
-
-
-@app.delete("/api/quotes/{quote_id}")
-def delete_quote(quote_id: int, user: dict = Depends(get_current_user)):
-    db.delete_user_quote(user["user_id"], quote_id)
-    return {"ok": True}
-
-
-# ── Collections ─────────────────────────────────────────────────────────────
-
-
-@app.get("/api/collections")
-def get_collections(user: dict = Depends(get_current_user)):
-    return db.get_user_collections(user["user_id"])
-
-
-@app.post("/api/collections")
-def create_collection(req: CollectionRequest, user: dict = Depends(get_current_user)):
-    return db.create_user_collection(user["user_id"], req.name, req.books, req.description, req.uid)
-
-
-@app.put("/api/collections/{collection_id}")
-def update_collection(collection_id: int, req: CollectionRequest, user: dict = Depends(get_current_user)):
-    collection = db.update_user_collection(user["user_id"], collection_id, req.name, req.books, req.description)
-    if not collection:
-        raise HTTPException(404, "Collection not found")
-    return collection
-
-
-@app.delete("/api/collections/{collection_id}")
-def delete_collection(collection_id: int, user: dict = Depends(get_current_user)):
-    if not db.delete_user_collection(user["user_id"], collection_id):
-        raise HTTPException(404, "Collection not found")
-    return {"ok": True}
-
-
 # ── Sessions ────────────────────────────────────────────────────────────────
 
 
@@ -1776,11 +1631,22 @@ def update_settings(req: SettingsUpdate, user: dict = Depends(get_current_user))
     return db.update_user_settings(user["user_id"], **req.model_dump(exclude_none=True))
 
 
-@app.get("/api/user/changes")
-def get_changes(user: dict = Depends(get_current_user)):
-    """When each record was last changed or deleted. Read after the records themselves: an absent one is then either
-    deleted here or not known to this server."""
-    return db.get_user_changes(user["user_id"])
+class RecordsRequest(BaseModel):
+    server: str
+    writes: list[records.Write] = Field(max_length=500)
+
+
+@app.get("/api/user/records")
+def get_records(user: dict = Depends(get_current_user)):
+    return records.read(user["user_id"])
+
+
+@app.post("/api/user/records")
+def write_records(req: RecordsRequest, user: dict = Depends(get_current_user)):
+    try:
+        return records.write(user["user_id"], req.server, req.writes)
+    except records.Moved:
+        raise HTTPException(409, "Read from another server")
 
 
 @app.get("/api/user/streak")
@@ -1827,134 +1693,6 @@ def get_streak(user: dict = Depends(get_current_user)):
         else:
             run = 1
     return {"current": current, "best": best}
-
-
-# ── Book Status ─────────────────────────────────────────────────────────────
-
-
-@app.get("/api/user/book-status")
-def get_all_book_statuses(user: dict = Depends(get_current_user)):
-    statuses = db.get_all_user_book_statuses(user["user_id"])
-    # Return with string keys for frontend compatibility
-    return {str(k): v for k, v in statuses.items()}
-
-
-@app.get("/api/user/book-status/{book_id}")
-def get_book_status(book_id: str, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
-    status = db.get_user_book_status(user["user_id"], bid)
-    return status or {"status": None}
-
-
-@app.put("/api/user/book-status/{book_id}")
-def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(get_current_user)):
-    if req.status not in BOOK_STATUSES:
-        raise HTTPException(400, f"Invalid status. Must be one of: {BOOK_STATUSES}")
-
-    uid = user["user_id"]
-    bid = _known_book_id(book_id, user)
-    known = db.get_user_book_status(uid, bid)
-    if known and known["status"] == req.status:
-        return {"ok": True, "updated": known["updated"]}
-    updated = db.set_user_book_status(uid, bid, req.status)
-    if known and known["status"] == "done":
-        db.progress_from_place(uid, bid)
-
-    # Log to user's history
-    status_labels = {
-        "want_to_read": "Хочу прочесть",
-        "reading": "Слушаю",
-        "paused": "На паузе",
-        "done": "Прослушано",
-        "rejected": "Забраковано",
-    }
-    action_map = {"reading": "listen", "paused": "pause", "done": "done", "rejected": "reject", "want_to_read": "inbox"}
-
-    b = db.get_book_by_id(bid, viewer_user_id=uid)
-    db.add_user_history(
-        uid,
-        action=action_map.get(req.status, "move"),
-        book_id=bid,
-        book_title=b["title"] if b else str(bid),
-        detail=status_labels.get(req.status, req.status),
-    )
-
-    if req.status == "done" and b:
-        db.set_user_progress(uid, bid, 100)
-
-    return {"ok": True, "updated": updated}
-
-
-@app.delete("/api/user/book-status/{book_id}")
-def remove_book_status(book_id: str, user: dict = Depends(get_current_user)):
-    uid = user["user_id"]
-    bid = _parse_book_id(book_id)
-    known = db.get_user_book_status(uid, bid)
-    updated = db.remove_user_book_status(uid, bid)
-    if known and known["status"] == "done":
-        db.progress_from_place(uid, bid)
-    return {"ok": True, "updated": updated}
-
-
-# ── Rating ─────────────────────────────────────────────────────────────────
-
-
-@app.put("/api/user/rating/{book_id}")
-def set_rating(book_id: str, rating: int = Body(..., ge=0, le=5, embed=True), user: dict = Depends(get_current_user)):
-    bid = _known_book_id(book_id, user)
-    updated = db.set_user_rating(user["user_id"], bid, rating)
-    return {"ok": True, "rating": rating, "updated": updated}
-
-
-@app.get("/api/user/ratings/all")
-def get_all_ratings(user: dict = Depends(get_current_user)):
-    return db.get_all_user_ratings_map(user["user_id"])
-
-
-# ── Bookmarks ──────────────────────────────────────────────────────────────
-
-
-@app.get("/api/user/bookmarks/all")
-def get_all_bookmarks(user: dict = Depends(get_current_user)):
-    return db.get_all_user_bookmarks_map(user["user_id"])
-
-
-@app.get("/api/user/notes/all")
-def get_all_notes(user: dict = Depends(get_current_user)):
-    return db.get_all_user_notes_map(user["user_id"])
-
-
-@app.get("/api/user/tags/all")
-def get_all_tags_map(user: dict = Depends(get_current_user)):
-    return db.get_all_user_tags_map(user["user_id"])
-
-
-@app.get("/api/user/bookmarks/{book_id}")
-def get_bookmarks(book_id: str, user: dict = Depends(get_current_user)):
-    bid = _parse_book_id(book_id)
-    return db.get_user_bookmarks(user["user_id"], bid)
-
-
-@app.post("/api/user/bookmarks/{book_id}")
-def add_bookmark(book_id: str, req: BookmarkRequest, user: dict = Depends(get_current_user)):
-    bid = _known_book_id(book_id, user)
-    entry = db.add_user_bookmark(user["user_id"], bid, req.track, req.time, req.note, req.uid)
-    return entry
-
-
-@app.put("/api/user/bookmarks/{bookmark_id}")
-def update_bookmark(bookmark_id: int, req: BookmarkNoteRequest, user: dict = Depends(get_current_user)):
-    updated = db.update_user_bookmark(user["user_id"], bookmark_id, req.note)
-    if not updated:
-        raise HTTPException(404, "Bookmark not found")
-    return {"ok": True, "updated": updated}
-
-
-@app.delete("/api/user/bookmarks/{bookmark_id}")
-def remove_bookmark(bookmark_id: int, user: dict = Depends(get_current_user)):
-    if not db.remove_user_bookmark(user["user_id"], bookmark_id):
-        raise HTTPException(404, "Bookmark not found")
-    return {"ok": True}
 
 
 # ── Analytics ───────────────────────────────────────────────────────────────

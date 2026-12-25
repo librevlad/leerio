@@ -2,6 +2,8 @@
 
 import pytest
 
+from .device import Device
+
 
 class TestAuth:
     def test_me_unauthenticated(self, tmp_data_dir, monkeypatch):
@@ -11,7 +13,7 @@ class TestAuth:
         import server.api as api_mod
 
         # No dependency override — real auth check
-        client = TestClient(api_mod.app, raise_server_exceptions=False)
+        client = TestClient(api_mod.app, raise_server_exceptions=False, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
         r = client.get("/api/auth/me")
         assert r.status_code == 401
 
@@ -47,7 +49,7 @@ class TestAccessControl:
 
         monkeypatch.setattr(api_mod, "verify_google_token", mock_verify)
 
-        client = TestClient(api_mod.app, raise_server_exceptions=False)
+        client = TestClient(api_mod.app, raise_server_exceptions=False, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
         r = client.post("/api/auth/google", json={"id_token": "fake"})
         assert r.status_code == 403
 
@@ -71,12 +73,12 @@ class TestConstants:
 
 class TestDashboard:
     def test_the_goal_of_the_year_counts_books_that_are_finished(self, api_client, sample_books):
-        kept, taken_back, twice = (f"/api/user/book-status/{book_id}" for book_id in sample_books)
-        for url in (kept, taken_back, twice):
-            assert api_client.put(url, json={"status": "done"}).status_code == 200
-        api_client.delete(taken_back)
-        api_client.put(twice, json={"status": "reading"})
-        api_client.put(twice, json={"status": "done"})
+        device = Device(api_client)
+        _, taken_back, twice = sample_books
+        for book_id in sample_books:
+            device.save("statuses", book_id, "done")
+        for book_id, status in ((taken_back, None), (twice, "reading"), (twice, "done")):
+            device.save("statuses", book_id, status)
         assert api_client.get("/api/dashboard").json()["this_year_done"] == 2
 
     def test_returns_200(self, api_client, sample_books):
@@ -137,86 +139,6 @@ class TestHistory:
         r = api_client.get("/api/history")
         assert r.status_code == 200
         assert r.json() == []
-
-
-class TestQuotes:
-    def test_empty_quotes(self, api_client):
-        r = api_client.get("/api/quotes")
-        assert r.status_code == 200
-        assert r.json() == []
-
-    def test_add_and_list(self, api_client):
-        r = api_client.post("/api/quotes", json={"text": "Цитата", "book": "Книга"})
-        assert r.status_code == 200
-        r = api_client.get("/api/quotes")
-        assert len(r.json()) == 1
-        assert r.json()[0]["text"] == "Цитата"
-
-
-class TestCollections:
-    def test_empty_collections(self, api_client):
-        r = api_client.get("/api/collections")
-        assert r.status_code == 200
-        assert r.json() == []
-
-    def test_create_collection(self, api_client):
-        r = api_client.post("/api/collections", json={"name": "Лучшие"})
-        assert r.status_code == 200
-        r = api_client.get("/api/collections")
-        assert len(r.json()) == 1
-
-
-class TestProgress:
-    def test_empty_progress(self, api_client):
-        r = api_client.get("/api/progress")
-        assert r.status_code == 200
-        assert r.json() == {}
-
-    def test_set_progress(self, api_client, sample_books):
-        book_id = sample_books[0]
-        r = api_client.put(f"/api/books/{book_id}/progress", json={"pct": 50})
-        assert r.status_code == 200
-        r = api_client.get("/api/progress")
-        data = r.json()
-        assert len(data) == 1
-
-
-class TestBookStatus:
-    def test_set_and_get_status(self, api_client, sample_books):
-        book_id = sample_books[0]
-        r = api_client.put(f"/api/user/book-status/{book_id}", json={"status": "reading"})
-        assert r.status_code == 200
-        r = api_client.get(f"/api/user/book-status/{book_id}")
-        assert r.json()["status"] == "reading"
-
-    def test_invalid_status(self, api_client, sample_books):
-        book_id = sample_books[0]
-        r = api_client.put(f"/api/user/book-status/{book_id}", json={"status": "invalid"})
-        assert r.status_code == 400
-
-
-class TestNotes:
-    def test_set_and_get_note(self, api_client, sample_books):
-        book_id = sample_books[0]
-        r = api_client.put(f"/api/books/{book_id}/notes", json={"text": "Отличная книга"})
-        assert r.status_code == 200
-        r = api_client.get(f"/api/books/{book_id}/notes")
-        assert r.json()["text"] == "Отличная книга"
-
-
-class TestTags:
-    def test_set_and_get_tags(self, api_client, sample_books):
-        book_id = sample_books[0]
-        r = api_client.put(f"/api/books/{book_id}/tags", json={"tags": ["tag1", "tag2"]})
-        assert r.status_code == 200
-        r = api_client.get(f"/api/books/{book_id}/tags")
-        assert set(r.json()) == {"tag1", "tag2"}
-
-    def test_all_tags(self, api_client, sample_books):
-        book_id = sample_books[0]
-        api_client.put(f"/api/books/{book_id}/tags", json={"tags": ["alpha", "beta"]})
-        r = api_client.get("/api/tags/all")
-        assert set(r.json()) == {"alpha", "beta"}
 
 
 class TestPlaybackConflict:
