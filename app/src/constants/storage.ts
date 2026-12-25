@@ -5,6 +5,8 @@ export const STORAGE = {
   DATA_OWNER: 'leerio_data_owner',
   /** Set while data of one person is being replaced with another's: whose is being put in */
   DATA_SWITCH: 'leerio_data_switch',
+  /** Signed out on this device; the server has not heard it yet, so its cookie means nothing */
+  SIGNED_OUT: 'leerio_signed_out',
   ONBOARDED: 'leerio_onboarded',
   PLAYBACK_RATE: 'leerio_playback_rate',
   BOOK_RATE_PREFIX: 'leerio_book_rate_',

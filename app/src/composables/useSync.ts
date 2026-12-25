@@ -10,8 +10,10 @@ import { useAuth } from './useAuth'
 import { isCatalogBook, reconcileBookmarks } from './useBookmarks'
 import { useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
+import { useOfflineQueue } from './useOfflineQueue'
 import { syncRecords } from './useRecords'
 import { api } from '../api'
+import { tracked } from '../utils/sessionAccount'
 
 let synced = false
 let reconnectRegistered = false
@@ -30,7 +32,7 @@ export function useSync() {
       }
       if (synced) return
       synced = true
-      await syncAll(local)
+      await tracked(syncAll(local))
     },
     { immediate: true },
   )
@@ -40,13 +42,18 @@ export function useSync() {
     reconnectRegistered = true
     onReconnectPermanent(async () => {
       if (isLoggedIn.value) {
-        await syncAll(local)
+        await tracked(syncAll(local))
       }
     })
   }
 }
 
 async function syncAll(local: ReturnType<typeof useLocalData>) {
+  // What was changed offline goes first: the server's older values would otherwise come back over it
+  const queue = useOfflineQueue()
+  await queue.replay()
+  if (queue.waiting()) return
+
   const results = await Promise.allSettled([
     syncStatuses(local),
     syncProgress(local),

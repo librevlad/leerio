@@ -12,7 +12,9 @@ import { useUserBooks } from '../composables/useUserBooks'
 import { useLocalData } from '../composables/useLocalData'
 import { useToast } from '../composables/useToast'
 import type { SessionStats } from '../types'
-import { IconTrash, IconDownload } from '../components/shared/icons'
+import { IconEdit, IconTrash, IconDownload } from '../components/shared/icons'
+import EntryEditor from '../components/shared/EntryEditor.vue'
+import PasswordForm from '../components/settings/PasswordForm.vue'
 import { useLocale } from '../composables/useLocale'
 import { errorText } from '../utils/errorText'
 import { formatSize } from '../utils/format'
@@ -35,7 +37,16 @@ const deviceBooks = computed(() => localBooks.value.length + Object.keys(fsBooks
 const local = useLocalData()
 const toast = useToast()
 const cache = useOfflineCache()
-const { user, isAdmin, logout, deletionRequest } = useAuth()
+const { user, isAdmin, setName, logout, deletionRequest } = useAuth()
+const editingName = ref(false)
+async function saveName(name: string) {
+  try {
+    setName((await api.updateProfile(name)).name)
+    editingName.value = false
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
 const deletionStep = ref<'idle' | 'code' | 'pending'>('idle')
 const deletionCode = ref('')
 const deletionBusy = ref(false)
@@ -276,15 +287,33 @@ async function handleLogout() {
         >
           {{ user.name?.charAt(0) || '?' }}
         </div>
-        <div class="min-w-0 flex-1">
+        <EntryEditor
+          v-if="editingName"
+          class="min-w-0 flex-1"
+          line
+          :removable="false"
+          :text="user.name"
+          :label="t('login.name')"
+          @save="saveName"
+          @cancel="editingName = false"
+        />
+        <div v-else class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
-            <p class="text-[16px] font-bold text-(--t1)">{{ user.name }}</p>
+            <p class="min-w-0 truncate text-[16px] font-bold text-(--t1)">{{ user.name }}</p>
             <span v-if="isAdmin" class="rounded bg-(--accent) px-1.5 py-0.5 text-[9px] font-bold text-(--bg)">
               ADMIN
             </span>
           </div>
           <p class="truncate text-[12px] text-(--t2)">{{ user.email }}</p>
         </div>
+        <button
+          v-if="!editingName"
+          class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--t3) hover:bg-white/10 hover:text-(--t1)"
+          :aria-label="t('book.edit')"
+          @click="editingName = true"
+        >
+          <IconEdit :size="18" />
+        </button>
       </div>
 
       <!-- Stats bar -->
@@ -407,6 +436,7 @@ async function handleLogout() {
             </button>
           </div>
           <div v-if="user" class="settings-group mt-4">
+            <PasswordForm v-if="user.has_password" />
             <button
               v-if="deletionStep === 'idle'"
               class="settings-row w-full text-red-400"

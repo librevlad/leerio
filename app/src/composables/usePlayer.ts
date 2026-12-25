@@ -3,6 +3,7 @@ import { api, audioUrl, coverUrl, userBookCoverUrl } from '../api'
 import { useDownloads } from './useDownloads'
 import { useAuth } from './useAuth'
 import { validatedEdition } from '../utils/audioEdition'
+import { replacedElsewhere } from '../utils/sessionAccount'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving } from './useAccountData'
 import { isServerBook, useLocalData } from './useLocalData'
@@ -505,7 +506,7 @@ function settlePosition() {
 }
 
 function savePosition() {
-  if (!currentBook.value || !currentTrack.value) return
+  if (!currentBook.value || !currentTrack.value || replacedElsewhere()) return
   const pending = pendingPosition?.bookId === currentBook.value.id ? pendingPosition : null
   // Don't save position 0 during loading — seek hasn't happened yet
   if (!pending && isLoading.value && currentTime.value === 0) return

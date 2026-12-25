@@ -120,3 +120,26 @@ def test_database_of_an_earlier_version(client):
     db.init_db()
     assert client.post("/api/quotes", json={"text": "Рядок", "book": "Книга"}).status_code == 200
     assert client.get("/api/history").status_code == 200
+
+
+def test_reset_password_signs_in(anon_client):
+    db.register_user("listener@example.com", "Імʼя", "old-password")
+    db.activate_user("listener@example.com")
+    code = db.create_verification_code("listener@example.com", "password_reset")
+    body = {"email": "listener@example.com", "code": code, "password": "new-password"}
+    answer = anon_client.post("/api/auth/reset-password", json=body).json()
+    assert answer["email"] == "listener@example.com" and answer["user_id"]
+
+
+def test_a_window_without_an_account_is_a_guest_whatever_the_cookie(anon_client):
+    from server.auth import COOKIE_NAME, create_jwt
+
+    db.register_user("listener@example.com", "Імʼя", "old-password")
+    db.activate_user("listener@example.com")
+    user_id = db.get_user_by_email("listener@example.com")["user_id"]
+    anon_client.cookies.set(COOKIE_NAME, create_jwt(user_id))
+    asked = {who: anon_client.get("/api/auth/me", headers=h).status_code for who, h in {
+        "unnamed": {}, "own": {"X-Leerio-Account": user_id},
+        "guest": {"X-Leerio-Account": "guest"}, "other": {"X-Leerio-Account": "someone"},
+    }.items()}  # fmt: skip
+    assert asked == {"unnamed": 200, "own": 200, "guest": 401, "other": 403}

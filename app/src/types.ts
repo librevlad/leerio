@@ -7,6 +7,7 @@ export interface User {
   picture: string
   role: 'admin' | 'user'
   plan?: 'free' | 'premium'
+  has_password?: boolean
 }
 
 export type BookStatusValue = 'want_to_read' | 'reading' | 'paused' | 'done' | 'rejected'

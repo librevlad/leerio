@@ -8,11 +8,13 @@ vi.mock('./useNetwork', () => ({
   onReconnectPermanent: vi.fn(),
 }))
 
+import { startSession } from '../utils/sessionAccount'
 import { useOfflineQueue } from './useOfflineQueue'
 
 describe('useOfflineQueue', () => {
   beforeEach(() => {
     localStorage.clear()
+    startSession('')
     vi.restoreAllMocks()
   })
 
@@ -89,17 +91,38 @@ describe('useOfflineQueue', () => {
   it('does not replay a previous account’s changes into a new account', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response())
     const q = useOfflineQueue()
-    localStorage.setItem('leerio_user', JSON.stringify({ user_id: 'old' }))
+    startSession('old')
     q.enqueue('PUT', '/api/books/1/playback', { position: 20 })
-    localStorage.setItem('leerio_user', JSON.stringify({ user_id: 'new' }))
+    startSession('new')
     await q.replay()
     expect(fetchSpy).not.toHaveBeenCalled()
-    localStorage.setItem('leerio_user', JSON.stringify({ user_id: 'old' }))
+    startSession('old')
     await q.replay()
     expect(fetchSpy).toHaveBeenCalledWith(
       '/api/books/1/playback',
       expect.objectContaining({ headers: expect.objectContaining({ 'X-Leerio-Account': 'old' }) }),
     )
+  })
+
+  it('keeps the last word on a value, and gives it up for a newer one sent directly', async () => {
+    const q = useOfflineQueue()
+    q.enqueue('PUT', '/api/user/book-status/7', { status: 'done' })
+    q.enqueue('DELETE', '/api/user/book-status/7')
+    q.enqueue('POST', '/api/user/bookmarks/7', { track: 1 })
+    const kept = () =>
+      JSON.parse(localStorage.getItem('leerio_offline_queue')!).map((r: { method: string }) => r.method)
+    expect(kept()).toEqual(['DELETE', 'POST'])
+    q.forget('/api/user/book-status/7')
+    expect(kept()).toEqual(['POST'])
+    expect(q.waiting()).toBe(true)
+  })
+
+  it('what the server refuses for good does not hold the rest', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+    const q = useOfflineQueue()
+    q.enqueue('PUT', '/api/books/99/progress', { pct: 5 })
+    await q.replay()
+    expect(q.waiting()).toBe(false)
   })
 
   it('replay() is a no-op on empty queue', async () => {

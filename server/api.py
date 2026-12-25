@@ -480,6 +480,19 @@ app.include_router(youtube_router)
 # ── Auth endpoints ─────────────────────────────────────────────────────────
 
 
+def _account(user: dict) -> dict:
+    """What the app knows of the person signed in."""
+    return {
+        "user_id": user["user_id"],
+        "email": user["email"],
+        "name": user["name"],
+        "picture": user["picture"],
+        "role": user["role"],
+        "plan": user.get("plan", "free"),
+        "has_password": bool(user.get("password_hash")),
+    }
+
+
 @app.post("/api/auth/google")
 @limiter.limit("10/minute")
 def auth_google(request: Request, req: GoogleAuthRequest):
@@ -487,15 +500,7 @@ def auth_google(request: Request, req: GoogleAuthRequest):
     if not db.is_email_allowed(info["email"]):
         raise HTTPException(403, "Registration is not allowed for this email")
     user = db.create_or_update_user(info["email"], info["name"], info["picture"])
-    response = JSONResponse(
-        content={
-            "user_id": user["user_id"],
-            "email": user["email"],
-            "name": user["name"],
-            "picture": user["picture"],
-            "role": user["role"],
-        }
-    )
+    response = JSONResponse(content=_account(user))
     set_auth_cookie(response, user["user_id"], request)
     return response
 
@@ -506,30 +511,14 @@ def auth_login(request: Request, req: LoginRequest):
     user = db.verify_user_password(req.email, req.password)
     if not user:
         raise HTTPException(401, "Invalid email or password")
-    response = JSONResponse(
-        content={
-            "user_id": user["user_id"],
-            "email": user["email"],
-            "name": user["name"],
-            "picture": user["picture"],
-            "role": user["role"],
-        }
-    )
+    response = JSONResponse(content=_account(user))
     set_auth_cookie(response, user["user_id"], request)
     return response
 
 
 @app.get("/api/auth/me")
 def auth_me(user: dict = Depends(get_current_user)):
-    return {
-        "user_id": user["user_id"],
-        "email": user["email"],
-        "name": user["name"],
-        "picture": user["picture"],
-        "role": user["role"],
-        "plan": user.get("plan", "free"),
-        "has_password": bool(user.get("password_hash")),
-    }
+    return _account(user)
 
 
 @app.put("/api/auth/me")
@@ -663,7 +652,7 @@ async def auth_verify_email(request: Request, body: VerifyEmailRequest, response
         raise HTTPException(400, "User not found")
 
     set_auth_cookie(response, user["user_id"], request)
-    return {k: user[k] for k in ("user_id", "email", "name", "picture", "role", "plan") if k in user}
+    return _account(user)
 
 
 @app.post("/api/auth/forgot-password")
@@ -689,9 +678,10 @@ async def auth_reset_password(request: Request, body: ResetPasswordRequest, resp
 
     db.update_user_password(email, body.password)
     user = db.get_user_by_email(email)
-    if user:
-        set_auth_cookie(response, user["user_id"], request)
-    return {"ok": True}
+    if not user:
+        raise HTTPException(400, "Invalid or expired code")
+    set_auth_cookie(response, user["user_id"], request)
+    return _account(user)
 
 
 # ── Admin: Allowed Emails ──────────────────────────────────────────────────

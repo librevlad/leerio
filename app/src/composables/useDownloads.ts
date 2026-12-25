@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { audioUrl } from '../api'
 import type { Book, Track } from '../types'
+import { sessionAccount } from '../utils/sessionAccount'
 import { useLocalData } from './useLocalData'
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -23,6 +24,8 @@ interface BookMeta {
   totalTracks?: number
   totalSize: number
   downloadedAt: string
+  /** Whose personal book it is; absent for books of the catalog */
+  owner?: string
 }
 
 interface DownloadsMeta {
@@ -150,6 +153,7 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
         totalTracks: trackList.length,
         totalSize: done.reduce((sum, saved) => sum + saved.size, 0),
         downloadedAt: new Date().toISOString(),
+        ...(book.is_owned && { owner: sessionAccount() ?? '' }),
       }
       await saveMeta()
       showProgress()
@@ -258,7 +262,12 @@ function isTrackDownloaded(bookId: string, trackIndex: number): boolean {
 
 // ── Computed ───────────────────────────────────────────────────────────────
 
-const downloadedBooks = computed(() => Object.values(meta.value.books))
+/** `ub:<owner>:<name>` says it by itself */
+const ownerOf = (book: BookMeta) => (book.bookId.startsWith('ub:') ? book.bookId.split(':')[1] : book.owner)
+
+const downloadedBooks = computed(() =>
+  Object.values(meta.value.books).filter((book) => (ownerOf(book) ?? sessionAccount()) === sessionAccount()),
+)
 
 const totalDownloadedSize = computed(() => downloadedBooks.value.reduce((sum, b) => sum + b.totalSize, 0))
 

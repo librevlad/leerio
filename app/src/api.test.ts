@@ -24,6 +24,7 @@ vi.mock('./composables/useOfflineCache', () => ({
 }))
 
 const mockQueue = {
+  forget: vi.fn(),
   enqueue: vi.fn(),
 }
 

@@ -8,6 +8,7 @@
 import { ref } from 'vue'
 import { api } from '../api'
 import type { BookRecords, Collection, Quote, ServerCollection, ServerQuote, SyncedEntry } from '../types'
+import { tracked } from '../utils/sessionAccount'
 import { useAuth } from './useAuth'
 import { isCatalogBook } from './useBookmarks'
 import { useLocalData } from './useLocalData'
@@ -173,7 +174,7 @@ export function syncRecords(kinds: Kind[] = ALL_KINDS): Promise<void> {
     }
     version.value++
   })
-  return running
+  return tracked(running)
 }
 
 // ── Changes ──────────────────────────────────────────────────────

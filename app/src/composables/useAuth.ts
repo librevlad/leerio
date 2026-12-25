@@ -1,11 +1,12 @@
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import type { User } from '../types'
 import { apiUrl } from '../api'
 import { STORAGE } from '../constants/storage'
 import { toApiError } from '../utils/apiError'
-import { setSessionAccount } from '../utils/sessionAccount'
-import { claimAccountData } from './useAccountData'
+import { sessionAccount } from '../utils/sessionAccount'
+import { claimAccountData, finishInterruptedSwitch, settleOwner } from './useAccountData'
+import { onReconnectPermanent } from './useNetwork'
 
 const user = ref<User | null>(null)
 const loading = ref(true)
@@ -18,22 +19,58 @@ let checkPromise: Promise<boolean> | null = null
 let checkAbort: AbortController | null = null
 const AUTH_TIMEOUT_MS = 5_000
 
-watch(user, (value) => setSessionAccount(value?.user_id ?? null), { flush: 'sync' })
+function rememberUser() {
+  try {
+    if (user.value) localStorage.setItem(STORAGE.USER, JSON.stringify(user.value))
+    else localStorage.removeItem(STORAGE.USER)
+  } catch {
+    /* full */
+  }
+}
+
+let signingOut: Promise<boolean> | null = null
+
+/**
+ * Tell the server about a sign-out it has not heard of. Until it has, its cookie would let the person who
+ * left back in, so nothing asks who is signed in. Resolves to whether the server knows.
+ */
+function finishSignOut(): Promise<boolean> {
+  if (localStorage.getItem(STORAGE.SIGNED_OUT) === null) return Promise.resolve(true)
+  signingOut ??= (async () => {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS)
+    try {
+      const res = await fetch(apiUrl('/auth/logout'), {
+        method: 'POST',
+        credentials: 'include',
+        keepalive: true,
+        signal: controller.signal,
+      })
+      if (!res.ok) return false
+      localStorage.removeItem(STORAGE.SIGNED_OUT)
+      return true
+    } catch {
+      return false
+    } finally {
+      clearTimeout(timeout)
+      signingOut = null
+    }
+  })()
+  return signingOut
+}
+onReconnectPermanent(() => void finishSignOut())
 
 /** True once a sign-in replaced another person's data: screens in memory must be reopened */
 let replacedAnother = false
 
 async function signIn(data: User): Promise<User> {
+  localStorage.removeItem(STORAGE.SIGNED_OUT) // the cookie is this person's now
   // Before `user` changes: everything that syncs or saves waits for it
   if (await claimAccountData(data.user_id)) replacedAnother = true
   user.value = data
   checked.value = true
   loading.value = false
-  try {
-    localStorage.setItem(STORAGE.USER, JSON.stringify(data))
-  } catch {
-    /* full */
-  }
+  rememberUser()
   return data
 }
 
@@ -55,6 +92,8 @@ export function useAuth() {
     checkPromise = (async () => {
       loading.value = true
       try {
+        await finishInterruptedSwitch()
+        if (!(await finishSignOut())) throw new Error('The sign-out has not reached the server')
         const res = await fetch(apiUrl('/auth/me'), {
           credentials: 'include',
           signal: controller.signal,
@@ -67,36 +106,28 @@ export function useAuth() {
           await claimAccountData(data.user_id)
           if (checkAbort !== controller) return !!user.value
           user.value = data
-          try {
-            localStorage.setItem(STORAGE.USER, JSON.stringify(user.value))
-          } catch {
-            /* full */
-          }
+          rememberUser()
           return true
         }
         if (res.status === 401 || res.status === 403) {
+          await settleOwner()
           user.value = null
-          localStorage.removeItem(STORAGE.USER)
+          rememberUser()
           return false
         }
         throw new Error('Authentication unavailable')
       } catch {
         if (checkAbort !== controller) return !!user.value
         serverReachable.value = false
-        // Offline — try cached user
+        // Offline: whoever was signed in stays, as long as it is their data that is here
         try {
-          const cached = localStorage.getItem(STORAGE.USER)
-          if (cached) {
-            user.value = JSON.parse(cached)
-            return true
-          }
+          await settleOwner()
+          const cached = JSON.parse(localStorage.getItem(STORAGE.USER) || 'null') as User | null
+          if (cached && cached.user_id === sessionAccount()) user.value = cached
         } catch {
           /* parse error */
         }
-        if (!user.value) {
-          user.value = null
-        }
-        return false
+        return !!user.value
       } finally {
         clearTimeout(timeout)
         if (checkAbort === controller) {
@@ -110,6 +141,13 @@ export function useAuth() {
     return checkPromise
   }
 
+  /** The new name of the account, as the server has saved it */
+  function setName(name: string) {
+    if (!user.value) return
+    user.value = { ...user.value, name }
+    rememberUser()
+  }
+
   function cancelPendingCheck() {
     if (checkAbort) {
       checkAbort.abort()
@@ -118,8 +156,14 @@ export function useAuth() {
     checkPromise = null
   }
 
-  async function loginWithGoogle(idToken: string): Promise<User> {
+  /** A sign-out still on its way would take the new cookie away */
+  async function beforeSignIn() {
     cancelPendingCheck()
+    await signingOut
+  }
+
+  async function loginWithGoogle(idToken: string): Promise<User> {
+    await beforeSignIn()
     const res = await fetch(apiUrl('/auth/google'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -131,7 +175,7 @@ export function useAuth() {
   }
 
   async function loginWithPassword(email: string, password: string): Promise<User> {
-    cancelPendingCheck()
+    await beforeSignIn()
     const res = await fetch(apiUrl('/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -145,17 +189,14 @@ export function useAuth() {
   /** Leaves a guest on this device. The caller reopens the app: screens still hold the person's books. */
   async function logout() {
     cancelPendingCheck()
+    localStorage.setItem(STORAGE.SIGNED_OUT, '1')
     // Storage refused: the data stays marked as this person's, and the next sign-in puts it aside first
     await claimAccountData('').catch((e) => console.warn('[account] data not put aside:', e))
-    try {
-      await fetch(apiUrl('/auth/logout'), { method: 'POST', credentials: 'include' })
-    } catch {
-      /* network error — still clear local state */
-    }
     user.value = null
+    rememberUser()
     checked.value = false
     loading.value = false
-    localStorage.removeItem(STORAGE.USER)
+    await finishSignOut()
   }
 
   async function register(name: string, email: string, password: string): Promise<void> {
@@ -169,7 +210,7 @@ export function useAuth() {
   }
 
   async function verifyEmail(email: string, code: string): Promise<User> {
-    cancelPendingCheck()
+    await beforeSignIn()
     const res = await fetch(apiUrl('/auth/verify-email'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -190,7 +231,9 @@ export function useAuth() {
     if (!res.ok) throw await toApiError(res)
   }
 
-  async function resetPassword(email: string, code: string, password: string): Promise<void> {
+  /** The server signs the person in at once */
+  async function resetPassword(email: string, code: string, password: string): Promise<User> {
+    await beforeSignIn()
     const res = await fetch(apiUrl('/auth/reset-password'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -198,6 +241,7 @@ export function useAuth() {
       body: JSON.stringify({ email, code, password }),
     })
     if (!res.ok) throw await toApiError(res)
+    return signIn(await res.json())
   }
 
   async function deletionRequest(action: 'status' | 'code' | 'confirm', code?: string): Promise<boolean> {
@@ -223,6 +267,7 @@ export function useAuth() {
     continueTo,
     deletionRequest,
     user,
+    setName,
     loading,
     serverReachable,
     isLoggedIn,

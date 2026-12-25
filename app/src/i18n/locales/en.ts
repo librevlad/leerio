@@ -309,6 +309,9 @@ export default {
     monthlyEmpty: 'Mark books as listened',
   },
   settings: {
+    changePassword: 'Change password',
+    currentPassword: 'Current password',
+    passwordChanged: 'Password changed',
     nativeEngine: 'Native Android player (preview)',
     deleteRequest: 'Request account deletion',
     deleteHint:
@@ -578,6 +581,7 @@ export default {
     langEn: 'Eng',
   },
   errors: {
+    wrongPassword: 'Wrong password',
     noServer: 'No connection to the Leerio server. Check the internet',
     server: 'The Leerio server is not responding. Try again later',
     signIn: 'Sign in to your account',

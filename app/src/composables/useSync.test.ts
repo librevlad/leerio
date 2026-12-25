@@ -40,6 +40,9 @@ vi.mock('./useNetwork', () => ({
   onReconnectPermanent: (...args: unknown[]) => mockOnReconnectPermanent(...args),
 }))
 
+const mockQueue = { replay: vi.fn().mockResolvedValue(undefined), waiting: vi.fn().mockReturnValue(false) }
+vi.mock('./useOfflineQueue', () => ({ useOfflineQueue: () => mockQueue }))
+
 const mockSyncRecords = vi.fn().mockResolvedValue(undefined)
 vi.mock('./useRecords', () => ({ syncRecords: () => mockSyncRecords() }))
 
@@ -197,6 +200,15 @@ describe('useSync', () => {
     await flushPromises()
 
     expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(4) // 2 more calls for reconnect sync
+  })
+
+  it('what was changed offline goes first; while it has not reached the server, its values are not taken', async () => {
+    mockQueue.waiting.mockReturnValueOnce(true)
+    mockUser.value = { id: '1' }
+    await callUseSync()
+    await flushPromises()
+    expect(mockQueue.replay).toHaveBeenCalled()
+    expect(mockApi.getAllBookStatuses).not.toHaveBeenCalled()
   })
 
   it('reconnect callback does not sync when logged out', async () => {

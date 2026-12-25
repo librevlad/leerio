@@ -1,8 +1,10 @@
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('../api', () => ({
   apiUrl: vi.fn((p: string) => '/api' + p),
 }))
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { startSession } from '../utils/sessionAccount'
 import { useAuth } from './useAuth'
 
 const mockUser = {
@@ -102,8 +104,20 @@ describe('useAuth', () => {
       expect(user.value).toBeNull()
     })
 
+    it.each([
+      ['a sign-out the server has not heard of', () => localStorage.setItem('leerio_signed_out', '1')],
+      ["another person's data in place", () => startSession('someone')],
+    ])('offline: %s lets no one back in', async (_case, prepare) => {
+      localStorage.setItem('leerio_user', JSON.stringify(mockUser))
+      startSession('')
+      prepare()
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+      expect(await useAuth().checkAuth()).toBe(false)
+    })
+
     it('falls back to cached user from localStorage on network error', async () => {
       localStorage.setItem('leerio_user', JSON.stringify(mockUser))
+      startSession(mockUser.user_id)
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
 
       const { checkAuth, user } = useAuth()

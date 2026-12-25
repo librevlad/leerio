@@ -69,15 +69,24 @@ def decode_jwt(token: str) -> str | None:
         return None
 
 
+# The window is a guest's, whatever the cookie says: a sign-out made offline has not reached us
+GUEST = "guest"
+
+
+def _named_account(request: Request) -> str | None:
+    """Whose session the window works in, as it says itself."""
+    return request.headers.get("x-leerio-account")
+
+
 def get_current_user(request: Request) -> dict:
     """FastAPI dependency: extract user from JWT cookie. Raises 401 if not authenticated."""
-    token = request.cookies.get(COOKIE_NAME)
+    expected = _named_account(request)
+    token = None if expected == GUEST else request.cookies.get(COOKIE_NAME)
     if not token:
         raise HTTPException(401, "Not authenticated")
     user_id = decode_jwt(token)
     if not user_id:
         raise HTTPException(401, "Invalid token")
-    expected = request.headers.get("x-leerio-account")
     if expected and expected != user_id:
         raise HTTPException(403, "Account changed")
     user = get_user_by_id(user_id)
@@ -95,7 +104,7 @@ def get_optional_user(request: Request) -> dict | None:
     if not user_id:
         return None
     # The window belongs to someone else's session: it must not see this one's data
-    expected = request.headers.get("x-leerio-account")
+    expected = _named_account(request)
     if expected and expected != user_id:
         return None
     return get_user_by_id(user_id)

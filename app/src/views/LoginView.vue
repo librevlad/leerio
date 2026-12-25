@@ -145,7 +145,7 @@ async function handleResetPassword() {
   loading.value = true
   try {
     await auth.resetPassword(email.value, forgotCode.value, newPassword.value)
-    router.push('/library')
+    auth.continueTo('/library', router.push)
   } catch (e) {
     error.value = errorText(e, 'code')
   } finally {

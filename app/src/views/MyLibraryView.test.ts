@@ -76,6 +76,7 @@ describe('My Library, empty: every button leads somewhere that works', () => {
 
   it('APK without the server: no catalog or upload, the device folders instead', async () => {
     expect(await emptyLibrary()).toEqual([
+      { to: '/collections', text: 'Коллекции' },
       { to: '/memory', text: 'Память книг' },
       { to: '/scan-results', text: 'Найти книги на устройстве' },
     ])
@@ -83,15 +84,15 @@ describe('My Library, empty: every button leads somewhere that works', () => {
 
   it("APK with the owner's cloud key: the cloud first, then the device", async () => {
     env.cloud = true
-    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/memory', '/cloud', '/scan-results'])
+    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/collections', '/memory', '/cloud', '/scan-results'])
   })
 
   it('APK with the server up, and the web app: catalog and upload as before', async () => {
     env.server = true
-    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/memory', '/library', '/upload'])
+    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/collections', '/memory', '/library', '/upload'])
     env.native = false
     env.server = false
-    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/memory', '/library', '/upload'])
+    expect((await emptyLibrary()).map((l) => l.to)).toEqual(['/collections', '/memory', '/library', '/upload'])
   })
 })
 

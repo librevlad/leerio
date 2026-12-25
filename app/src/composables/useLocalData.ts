@@ -10,8 +10,22 @@
  *   const pct = await local.getProgress('book-123')  // 42
  */
 import { STORAGE } from '../constants/storage'
-import { createStore, get, set, setMany, del, keys, entries } from 'idb-keyval'
+import { assertOwnData } from '../utils/sessionAccount'
+import * as idb from 'idb-keyval'
 import type { Bookmark, BookRecords, ServerBookmark, Quote, Collection, PlaybackPosition, Track, Book } from '../types'
+
+const { createStore, get, keys, entries } = idb
+
+/** A window whose data was replaced from another one may not write */
+const guarded =
+  <A extends unknown[]>(write: (...args: A) => Promise<void>) =>
+  async (...args: A) => {
+    assertOwnData()
+    await write(...args)
+  }
+const set = guarded(idb.set)
+const setMany = guarded(idb.setMany)
+const del = guarded(idb.del)
 
 // Separate IndexedDB stores for different data domains
 const statusStore = createStore('leerio-status', 'book-status')
@@ -109,13 +123,13 @@ export function isServerBook(bookId: string): boolean {
 
 const belongsToAccount = (store: string, key: string) => !byBook.has(store) || isServerBook(key)
 
+/** The last book played is one's own, whatever book it is */
 function accountLocalKeys(): string[] {
-  const last = localStorage.getItem(STORAGE.LAST_PLAYED)
-  const lastId = String((readJson(last) as { id?: string } | null)?.id ?? '')
-  return Object.keys(localStorage).filter((key) =>
-    key === STORAGE.LAST_PLAYED
-      ? isServerBook(lastId)
-      : key.startsWith(STORAGE.POSITION_PREFIX) && isServerBook(key.slice(STORAGE.POSITION_PREFIX.length)),
+  const byBook = [STORAGE.POSITION_PREFIX, STORAGE.BOOK_RATE_PREFIX]
+  return Object.keys(localStorage).filter(
+    (key) =>
+      key === STORAGE.LAST_PLAYED ||
+      byBook.some((prefix) => key.startsWith(prefix) && isServerBook(key.slice(prefix.length))),
   )
 }
 
@@ -147,7 +161,11 @@ export async function clearAccountData(): Promise<void> {
   for (const key of await keys(booksStore)) await del(key, booksStore)
   const cached = Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.CACHE_PREFIX))
   for (const key of [...accountLocalKeys(), ...cached]) localStorage.removeItem(key)
+  if ('caches' in globalThis) await Promise.all(WORKER_CACHES.map((name) => caches.delete(name)))
 }
+
+/** Covers and sound of personal books among the rest; the names are those of vite.config.ts */
+const WORKER_CACHES = ['cover-cache', 'audio-cache']
 
 const updatedAt = (value: unknown) => Date.parse((value as { updated?: string } | null)?.updated ?? '') || 0
 

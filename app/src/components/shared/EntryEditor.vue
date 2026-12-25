@@ -3,7 +3,9 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 /** Text of an entry being changed. `line`: a name, saved by Enter as well */
-const props = defineProps<{ text: string; label: string; line?: boolean }>()
+const props = withDefaults(defineProps<{ text: string; label: string; line?: boolean; removable?: boolean }>(), {
+  removable: true,
+})
 const emit = defineEmits<{ save: [text: string]; cancel: []; remove: [] }>()
 const { t } = useI18n()
 
@@ -42,6 +44,7 @@ function save() {
       <button type="submit" class="btn btn-primary min-h-11" :disabled="!draft.trim()">{{ t('common.save') }}</button>
       <button type="button" class="btn btn-ghost min-h-11" @click="emit('cancel')">{{ t('common.cancel') }}</button>
       <button
+        v-if="removable"
         type="button"
         class="ml-auto min-h-11 cursor-pointer border-0 bg-transparent px-2 text-[13px] text-red-400"
         @click="emit('remove')"

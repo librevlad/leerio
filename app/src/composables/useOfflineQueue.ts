@@ -1,5 +1,6 @@
 import { onReconnectPermanent } from './useNetwork'
 import { STORAGE } from '../constants/storage'
+import { accountHeader, sessionAccount, withinSession } from '../utils/sessionAccount'
 
 interface QueuedRequest {
   method: string
@@ -8,6 +9,9 @@ interface QueuedRequest {
   account?: string | null
   id?: string
 }
+
+/** Sent again, it would get the same answer */
+const REFUSED_FOR_GOOD = [400, 404, 409, 422]
 
 const STORAGE_KEY = STORAGE.OFFLINE_QUEUE
 
@@ -23,29 +27,32 @@ function saveQueue(queue: QueuedRequest[]) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(queue))
 }
 
-function accountId(): string | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(STORAGE.USER) || 'null')
-    if (value && typeof value === 'object' && 'user_id' in value && typeof value.user_id === 'string') {
-      return value.user_id
-    }
-  } catch {
-    /* No authenticated account. */
-  }
-  return null
-}
+/** Null for a guest, as earlier versions kept it */
+const accountId = () => sessionAccount() || null
 
 let replayRegistered = false
 let replaying: Promise<void> | null = null
 
+const isAbout = (r: QueuedRequest, url: string) =>
+  r.method !== 'POST' && r.url === url && (r.account ?? null) === accountId()
+
 export function useOfflineQueue() {
+  /** A newer value is on its way to the server: the one kept from offline must not come after it */
+  function forget(url: string) {
+    const queue = loadQueue()
+    if (queue.some((r) => isAbout(r, url))) saveQueue(queue.filter((r) => !isAbout(r, url)))
+  }
+
+  /** Something this person changed offline has not reached the server */
+  const waiting = () => loadQueue().some((r) => (r.account ?? null) === accountId())
+
   function enqueue(method: string, url: string, body?: unknown) {
     const queue = loadQueue()
     const account = accountId()
     const item = { method, url, body: body ? JSON.stringify(body) : undefined, account, id: crypto.randomUUID() }
-    // Playback is an absolute, timestamped position, not an append-only event.
-    if (method === 'PUT' && url.endsWith('/playback') && !replaying) {
-      saveQueue([...queue.filter((r) => r.method !== method || r.url !== url || r.account !== account), item])
+    // Setting a value or removing it: only the last word on it counts
+    if (method !== 'POST' && !replaying) {
+      saveQueue([...queue.filter((r) => !isAbout(r, url)), item])
     } else {
       queue.push(item)
       saveQueue(queue)
@@ -67,16 +74,15 @@ export function useOfflineQueue() {
         }
         let acknowledged = false
         try {
-          const res = await fetch(req.url, {
-            method: req.method,
-            headers: {
-              ...(req.body ? { 'Content-Type': 'application/json' } : {}),
-              ...(req.account ? { 'X-Leerio-Account': req.account } : {}),
-            },
-            credentials: 'include',
-            body: req.body,
-          })
-          acknowledged = res.ok || res.status === 409
+          const res = await withinSession(() =>
+            fetch(req.url, {
+              method: req.method,
+              headers: { ...(req.body ? { 'Content-Type': 'application/json' } : {}), ...accountHeader() },
+              credentials: 'include',
+              body: req.body,
+            }),
+          )
+          acknowledged = res.ok || REFUSED_FOR_GOOD.includes(res.status)
         } catch {
           /* Keep the request for the next reconnect. */
         }
@@ -100,5 +106,5 @@ export function useOfflineQueue() {
     onReconnectPermanent(() => replay())
   }
 
-  return { enqueue, replay }
+  return { enqueue, forget, waiting, replay }
 }

@@ -309,6 +309,9 @@ export default {
     monthlyEmpty: 'Отмечайте прослушанные книги',
   },
   settings: {
+    changePassword: 'Сменить пароль',
+    currentPassword: 'Текущий пароль',
+    passwordChanged: 'Пароль изменён',
     nativeEngine: 'Нативный плеер Android (тестовый)',
     deleteRequest: 'Запросить удаление аккаунта',
     deleteHint:
@@ -578,6 +581,7 @@ export default {
     langEn: 'Eng',
   },
   errors: {
+    wrongPassword: 'Неверный пароль',
     noServer: 'Нет связи с сервером Leerio. Проверьте интернет',
     server: 'Сервер Leerio не отвечает. Попробуйте позже',
     signIn: 'Войдите в аккаунт',
