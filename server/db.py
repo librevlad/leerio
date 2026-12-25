@@ -1143,6 +1143,19 @@ def set_user_progress(user_id: str, book_id: int, percent: int):
     conn.commit()
 
 
+def progress_from_place(user_id: str, book_id: int):
+    """A book no longer marked as finished shows how far it was listened to."""
+    tracks = (
+        _get_conn().execute("SELECT idx, duration FROM tracks WHERE book_id = ? ORDER BY idx", (book_id,)).fetchall()
+    )
+    total = sum(t["duration"] or 0 for t in tracks)
+    place = get_user_playback(user_id, book_id)
+    heard = 0.0
+    if place:
+        heard = sum(t["duration"] or 0 for t in tracks[: place["track_index"]]) + place["position"]
+    set_user_progress(user_id, book_id, min(100, round(heard / total * 100)) if total else 0)
+
+
 def get_all_user_progress(user_id: str) -> dict:
     """Return {book_id: {pct, updated}}."""
     conn = _get_conn()

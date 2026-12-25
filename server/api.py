@@ -1836,6 +1836,8 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
     if known and known["status"] == req.status:
         return {"ok": True}
     db.set_user_book_status(uid, bid, req.status)
+    if known and known["status"] == "done":
+        db.progress_from_place(uid, bid)
 
     # Log to user's history
     status_labels = {
@@ -1864,8 +1866,12 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
 
 @app.delete("/api/user/book-status/{book_id}")
 def remove_book_status(book_id: str, user: dict = Depends(get_current_user)):
+    uid = user["user_id"]
     bid = _parse_book_id(book_id)
-    db.remove_user_book_status(user["user_id"], bid)
+    known = db.get_user_book_status(uid, bid)
+    db.remove_user_book_status(uid, bid)
+    if known and known["status"] == "done":
+        db.progress_from_place(uid, bid)
     return {"ok": True}
 
 

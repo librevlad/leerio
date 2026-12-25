@@ -79,6 +79,25 @@ def test_status_said_twice_is_one_entry_of_the_history(client):
     assert [e["action"] for e in client.get("/api/history").json()].count("done") == 1
 
 
+def test_a_book_no_longer_finished_shows_how_far_it_was_listened_to(client):
+    user_id = TEST_USER["user_id"]
+    conn = db._get_conn()
+    for idx in range(4):
+        conn.execute(
+            "INSERT INTO tracks (book_id, idx, filename, s3_key, duration) VALUES (1, ?, ?, '', 100)",
+            (idx, f"{idx}.mp3"),
+        )
+    conn.commit()
+    client.put("/api/books/1/playback", json={"track_index": 1, "position": 60})
+    client.put("/api/user/book-status/1", json={"status": "done"})
+    assert db.get_user_progress(user_id, 1) == 100
+    client.delete("/api/user/book-status/1")
+    assert db.get_user_progress(user_id, 1) == 40
+    client.put("/api/user/book-status/2", json={"status": "done"})
+    client.put("/api/user/book-status/2", json={"status": "want_to_read"})
+    assert db.get_user_progress(user_id, 2) == 0
+
+
 def test_history(client):
     user_id = TEST_USER["user_id"]
     for title in ("Перша", "Друга"):

@@ -5,6 +5,7 @@ import i18n from '../../i18n'
 import { useToast } from '../../composables/useToast'
 import AddBookFab from '../library/AddBookFab.vue'
 import AppToast from './AppToast.vue'
+import BottomSheet from './BottomSheet.vue'
 import BottomNav from './BottomNav.vue'
 
 const route = reactive({ path: '/library' })
@@ -19,7 +20,7 @@ vi.mock('../../composables/useAuth', () => ({
 vi.mock('../../utils/floating', async (original) => {
   const real = await original<typeof import('../../utils/floating')>()
   const px = (of: (player: boolean) => string) => (player: boolean) => /\d+px/.exec(of(player))![0]
-  return { buttonBottom: px(real.buttonBottom), aboveButton: px(real.aboveButton) }
+  return { ...real, buttonBottom: px(real.buttonBottom), aboveButton: px(real.aboveButton) }
 })
 
 const global = { plugins: [i18n], stubs: { teleport: true, RouterLink: RouterLinkStub } }
@@ -47,4 +48,16 @@ it('"Sign in" is lit only while it is open', async () => {
   route.path = '/login'
   await nextTick()
   expect(signIn.classes()).toContain('text-(--accent)')
+})
+
+it('messages go to the top while a sheet is open: its fields stay free', async () => {
+  const toast = mount(AppToast, { global })
+  const sheet = mount(BottomSheet, { props: { open: false, label: 'Теги' }, global })
+  const atTop = () => toast.classes().some((name) => name.startsWith('top-'))
+  expect(atTop()).toBe(false)
+  await sheet.setProps({ open: true })
+  expect(atTop()).toBe(true)
+  sheet.unmount()
+  await nextTick()
+  expect(atTop()).toBe(false)
 })

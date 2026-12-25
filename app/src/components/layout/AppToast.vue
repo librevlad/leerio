@@ -2,14 +2,14 @@
 import { computed } from 'vue'
 import { usePlayer } from '../../composables/usePlayer'
 import { useToast, type ToastAction } from '../../composables/useToast'
-import { aboveButton } from '../../utils/floating'
+import { aboveButton, openSheets } from '../../utils/floating'
 
 /** At the top, clear of the controls at the bottom */
 const props = defineProps<{ top?: boolean }>()
 
 const { toasts, remove } = useToast()
 const { isFullscreen, isPlayerVisible } = usePlayer()
-const atTop = computed(() => props.top || isFullscreen.value)
+const atTop = computed(() => props.top || isFullscreen.value || openSheets.value > 0)
 
 function runAction(id: number, action: ToastAction) {
   action.run()

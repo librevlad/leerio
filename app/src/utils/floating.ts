@@ -1,3 +1,8 @@
+import { ref } from 'vue'
+
+/** Sheets on screen: what floats stands clear of them */
+export const openSheets = ref(0)
+
 /** What floats at the bottom of the screen, from the bottom up: the tabs, the mini player, "+", messages */
 const BUTTON = 52
 const GAP = 12
