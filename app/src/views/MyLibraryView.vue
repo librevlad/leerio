@@ -20,6 +20,8 @@ import { useRecords } from '@/composables/useRecords'
 import { api } from '@/api'
 import { STORAGE } from '@/constants/storage'
 import { serverBookCover } from '@/utils/bookCover'
+import { ApiError } from '@/utils/apiError'
+import { coverFile } from '@/utils/cover'
 import { errorText } from '@/utils/errorText'
 import { titleInitial } from '@/utils/format'
 import { matchesQuery } from '@/utils/search'
@@ -29,6 +31,7 @@ import FilterChips from '@/components/shared/FilterChips.vue'
 import SearchInput from '@/components/shared/SearchInput.vue'
 import AddBookFab from '@/components/library/AddBookFab.vue'
 import StatusBadge from '@/components/shared/StatusBadge.vue'
+import PaywallModal from '@/components/shared/PaywallModal.vue'
 import EmptyState from '@/components/shared/EmptyState.vue'
 import type { TTSJob } from '@/types'
 
@@ -48,7 +51,7 @@ const { books: knownBooks, loadSeen, loadCatalog } = useKnownBooks()
 const local = useLocalData()
 const { onReconnect, saidByBar } = useNetwork()
 const { deleteBook, takeOutOfLibrary } = useDeleteBook()
-const { localBooks, linkToCloud, getLocalBook, getLocalAudioUrl } = useLocalBooks()
+const { localBooks, linkToCloud, getLocalBook, getLocalAudio } = useLocalBooks()
 const downloads = useDownloads()
 const { fsBooks, fetchMissingCovers } = useFileScanner()
 const scannedBooks = computed(() => Object.values(fsBooks.value))
@@ -287,6 +290,7 @@ const filters: { key: 'all' | Source; labelKey: string }[] = [
 ]
 
 const uploadingToCloud = ref<string | null>(null)
+const showPaywall = ref(false)
 
 async function uploadToCloud(item: UnifiedItem) {
   if (!item.id.startsWith('lb:') || uploadingToCloud.value) return
@@ -302,10 +306,8 @@ async function uploadToCloud(item: UnifiedItem) {
   try {
     const files: File[] = []
     for (const track of book.tracks) {
-      const url = await getLocalAudioUrl(item.id, track.index)
-      if (!url) continue
-      const res = await fetch(url)
-      const blob = await res.blob()
+      const blob = await getLocalAudio(item.id, track.index)
+      if (!blob) continue
       files.push(new File([blob], track.filename || `chapter-${track.index + 1}.mp3`, { type: 'audio/mpeg' }))
     }
 
@@ -325,6 +327,7 @@ async function uploadToCloud(item: UnifiedItem) {
     for (const file of files) {
       formData.append('files', file)
     }
+    if (book.coverDataUrl) formData.append('cover', coverFile(book.coverDataUrl))
 
     // The copy on the device stays: it is what plays offline, with its place and bookmarks
     linkToCloud(item.id, (await api.uploadBook(formData)).id)
@@ -332,7 +335,8 @@ async function uploadToCloud(item: UnifiedItem) {
     toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
   } catch (e) {
-    toast.error(errorText(e))
+    if (e instanceof ApiError && e.status === 403) showPaywall.value = true
+    else toast.error(errorText(e))
   } finally {
     uploadingToCloud.value = null
   }
@@ -518,5 +522,6 @@ async function uploadToCloud(item: UnifiedItem) {
     </div>
 
     <AddBookFab />
+    <PaywallModal :open="showPaywall" reason="books" @close="showPaywall = false" />
   </div>
 </template>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { smallCover } from './cover'
+import { coverFile, smallCover } from './cover'
 
 const picture = { width: 4000, height: 3000, broken: false }
 const drawn = vi.fn()
@@ -27,6 +27,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+it('a kept cover becomes a file to send', async () => {
+  const file = coverFile(`data:image/png;base64,${btoa('\x89PNG')}`)
+  expect(file.type).toBe('image/png')
+  expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([0x89, 0x50, 0x4e, 0x47])
 })
 
 describe('smallCover', () => {

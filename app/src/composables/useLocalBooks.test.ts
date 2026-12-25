@@ -136,6 +136,15 @@ describe('useLocalBooks', () => {
     return mod.useLocalBooks()
   }
 
+  it('gives the audio of a chapter as it is stored', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([makeBook('lb:1')]))
+    const blob = new Blob(['audio'])
+    mockStore.set('lb:1/1', blob)
+    const { getLocalAudio } = await getComposable()
+    expect(await getLocalAudio('lb:1', 1)).toBe(blob)
+    expect(await getLocalAudio('lb:1', 7)).toBeUndefined()
+  })
+
   // --- loadMeta / init ---
   it('loads books from localStorage on init', async () => {
     const books = [makeBook('lb:1'), makeBook('lb:2')]
