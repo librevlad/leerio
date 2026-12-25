@@ -37,7 +37,7 @@ async function twoAccounts(page: Page, notes: Record<string, string> = {}): Prom
     if (path === '/user/notes/all') return reply(notes[session] ? { '7': notes[session] } : {})
     if (path === '/books/7') return reply({ ...BOOK, progress: 0, tags: [], note: '', mp3_count: 0 })
     if (path === '/books/7/tracks') return reply({ book_id: '7', count: 0, tracks: [] })
-    const lists = ['/books/7/similar', '/books', '/user/books', '/collections', '/quotes', '/user/tts']
+    const lists = ['/categories', '/books/7/similar', '/books', '/user/books', '/collections', '/quotes', '/user/tts']
     return reply(lists.includes(path) ? [] : {})
   })
   return writes
