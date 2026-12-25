@@ -11,6 +11,7 @@
  */
 import { STORAGE } from '../constants/storage'
 import { isAbsentBook, movedBooks, type KnownBook } from '../utils/bookNumbers'
+import { deviceBook } from '../utils/deviceBook'
 import { exclusive } from '../utils/exclusive'
 import { assertOwnData, tracked } from '../utils/sessionAccount'
 import { mergeList, mergeText } from '../utils/merge'
@@ -158,9 +159,19 @@ export async function exportLocalData(): Promise<BackupData> {
   return data
 }
 
-/** The content of a file under the numbers books have here; `books` — what its own numbers mean */
-export async function inNumbersOfHere(data: BackupData, books: KnownBook[]): Promise<BackupData> {
-  return renumbered(data, movedBooks(books, await readCatalog())) as BackupData
+/**
+ * What was kept elsewhere under the numbers books have here; `books` — what its own numbers mean. A book that is not
+ * known here yet is remembered, and the next sync asks the server for its number.
+ */
+export async function inNumbersOfHere<T extends AccountData>(data: T, books: KnownBook[]): Promise<T> {
+  const here = await numberedBooks()
+  const moved = movedBooks(books, [...here.values()])
+  for (const book of books) {
+    const id = moved.get(book.id) ?? book.id
+    if ((await get(id, booksStore)) === undefined) await idb.set(id, namedBook({ ...book, id }), booksStore)
+  }
+  localStorage.removeItem(STORAGE.SERVER)
+  return renumbered(data, moved) as T
 }
 
 /** What is here stays; texts, tags and bookmarks of the file are put next to it */
@@ -288,6 +299,12 @@ async function takeFormerPending(rows?: AccountData[string]): Promise<void> {
 /** Books by which the numbers in the dump are understood on another server */
 const BOOKS = 'books'
 
+/** A book of which no more than that is known, in the shape of the others */
+const namedBook = (book: KnownBook): Book => ({
+  ...deviceBook({ ...book, tracks: [] }),
+  mp3_count: undefined,
+  folder: book.folder,
+})
 const knownBook = ({ id, folder, title, author }: KnownBook): KnownBook => ({ id, folder, title, author })
 
 async function readCatalog(): Promise<Book[]> {
@@ -315,7 +332,8 @@ function numbersIn(name: string, [key, value]: [IDBValidKey, unknown]): string[]
   if (name === 'quotes') return [(value as Quote).bookId ?? '']
   if (name === 'collections') return (value as Collection).books.map(String)
   if (name === 'synced') return [id.slice(id.indexOf(':') + 1)]
-  if (name === LOCAL) return PLACE_KEYS.filter((prefix) => id.startsWith(prefix)).map((prefix) => id.slice(prefix.length))
+  if (name === LOCAL)
+    return PLACE_KEYS.filter((prefix) => id.startsWith(prefix)).map((prefix) => id.slice(prefix.length))
   return [id]
 }
 
@@ -368,13 +386,15 @@ interface Renumbering {
   /** Numbers that mean other books now */
   former: string[]
   /** Books this server does not have */
-  absent: KnownBook[]
+  absent: Book[]
+  /** Chapters of the books, by the new numbers */
+  chapters: [string, Track[]][]
 }
 
 export async function finishRenumbering(): Promise<void> {
   const unfinished = await get<Renumbering>('data', renumberStore)
   if (!unfinished) return
-  const { data, former, absent } = unfinished
+  const { data, former, absent, chapters } = unfinished
   for (const [name, store] of Object.entries(personalStores)) {
     const next = new Map((data[name] ?? []).map(([key, value]) => [String(key), [key, value] as const]))
     for (const key of await keys(store)) {
@@ -388,20 +408,37 @@ export async function finishRenumbering(): Promise<void> {
   // What was seen under the former numbers: it is another book's now
   for (const id of former) await Promise.all([booksStore, trackMetaStore].map((store) => idb.del(id, store)))
   for (const book of absent) await idb.set(book.id, book, booksStore)
+  for (const [id, tracks] of chapters) await idb.set(id, tracks, trackMetaStore)
   await idb.del('data', renumberStore)
 }
+
+type CatalogListener = (known: Map<string, KnownBook>, catalog: KnownBook[]) => Promise<void>
+const catalogListeners: CatalogListener[] = []
+/** Runs when the catalog of a server comes, which may know the books `known` here by other numbers */
+export const onCatalog = (listener: CatalogListener) => void catalogListeners.push(listener)
 
 /** `books` as this server has them: what is kept about them goes by their numbers here. Returns the rest of the catalog. */
 async function takeNumbers(books: KnownBook[]): Promise<Book[]> {
   assertOwnData()
   await finishRenumbering()
   const known = await numberedBooks()
+  for (const follow of catalogListeners) await follow(known, books).catch(() => {}) // the next catalog tries again
   const moved = movedBooks([...known.values()], books)
   const stay = (await readCatalog()).filter(({ id }) => !moved.has(id))
   if (!moved.size) return stay
-  const absent = [...moved].filter(([, id]) => isAbsentBook(id)).map(([was, id]) => ({ ...known.get(was)!, id }))
-  const data = renumbered(await readAccountData(), moved)
-  await idb.set('data', { data, former: [...moved.keys()], absent } satisfies Renumbering, renumberStore)
+  const absent = [...moved]
+    .filter(([, id]) => isAbsentBook(id))
+    .map(([was, id]) => namedBook({ ...known.get(was)!, id }))
+  const chapters = await Promise.all(
+    [...moved].map(async ([was, id]) => [id, await get<Track[]>(was, trackMetaStore)] as const),
+  )
+  const next: Renumbering = {
+    data: renumbered(await readAccountData(), moved),
+    former: [...moved.keys()],
+    absent,
+    chapters: chapters.filter((row): row is [string, Track[]] => !!row[1]),
+  }
+  await idb.set('data', next, renumberStore)
   await finishRenumbering()
   return stay
 }
@@ -465,14 +502,10 @@ function joinBookmarks(mine: Bookmark[], saved: Bookmark[]): Bookmark[] {
 
 /** Put saved data next to what is here. Repeating it changes nothing. */
 export async function addAccountData(saved: AccountData): Promise<void> {
-  const met = (saved[BOOKS] ?? []).map(([, book]) => book as KnownBook)
-  const moved = movedBooks(met, await readCatalog())
-  const data = renumbered(saved, moved)
-  // The catalog is not known yet, or has no such book: the numbers are understood once it is
-  for (const book of met) {
-    const id = moved.get(book.id) ?? book.id
-    if ((await get(id, booksStore)) === undefined) await idb.set(id, { ...book, id }, booksStore)
-  }
+  const data = await inNumbersOfHere(
+    saved,
+    (saved[BOOKS] ?? []).map(([, book]) => book as KnownBook),
+  )
   if (data.pending) await takeFormerPending(data.pending)
   for (const [name, store] of Object.entries(personalStores)) {
     const rows = data[name] ?? []

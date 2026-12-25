@@ -83,8 +83,11 @@ async function syncSettings() {
         mergeValue({ base: base?.[key], mine: mine[key], theirs: theirs[key] }, false)!
       return { yearly_goal: one('yearly_goal'), playback_speed: one('playback_speed') }
     }) ?? USUAL_SETTINGS
-  const changed = !same(settings, there?.value ?? USUAL_SETTINGS)
-  if (changed) await api.updateUserSettings(settings)
+  // Only what differs: another device may be writing the other one right now
+  const known = there?.value ?? USUAL_SETTINGS
+  const news = Object.fromEntries(Object.entries(settings).filter(([key, v]) => v !== known[key as keyof Settings]))
+  const changed = !same(news, {})
+  if (changed) await api.updateUserSettings(news)
   await local.setSettings(settings)
   await local.setSyncRow('settings', '', { base: settings, seen: changed ? undefined : there?.rev })
   if (!localStorage.getItem(STORAGE.PLAYBACK_RATE)) saveBookRate(undefined, settings.playback_speed)

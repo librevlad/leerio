@@ -11,19 +11,21 @@ const loading = ref(false)
 const error = ref<unknown>(null)
 let inflight: Promise<void> | null = null
 
+const inOrder = (list: Book[]) => list.sort((a, b) => compareNames(a.title, b.title))
+
 export function useBooks() {
   const localData = useLocalData()
   const { withStatus } = useBookStatus()
 
   async function fetchCatalog() {
     try {
-      const fresh = (await api.getBooks()).sort((a, b) => compareNames(a.title, b.title))
+      const fresh = inOrder(await api.getBooks())
       localData.setBooks(fresh).catch(() => {})
       books.value = await withStatus(fresh)
       error.value = null
     } catch (e) {
       // A failed refresh keeps the list that is on the screen
-      if (!books.value.length) books.value = await withStatus(await localData.getBooks().catch(() => []))
+      if (!books.value.length) books.value = await withStatus(inOrder(await localData.getBooks().catch(() => [])))
       error.value = books.value.length ? null : e
     }
   }

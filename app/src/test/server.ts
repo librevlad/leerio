@@ -35,8 +35,8 @@ const ROW: { [L in List]: Row<L> } = {
   bookmarks: { book_id: 7, track: 0, time: 0, note: '', ts: '2026-12-24' },
 }
 
-const empty = () => ({
-  name: `server ${Math.random()}`,
+const empty = (name = `server ${Math.random()}`) => ({
+  name,
   records: {
     statuses: {},
     notes: {},
@@ -52,8 +52,9 @@ const empty = () => ({
 
 const known = (value: unknown) => (Array.isArray(value) && !value.length ? undefined : value || undefined)
 
-export function fakeServer() {
-  let state = empty()
+/** `name` — of the database: the accounts of one server share it */
+export function fakeServer(name?: string) {
+  let state = empty(name)
   const settings = {
     /** Books it does not have: null for any */
     books: null as number[] | null,
@@ -135,7 +136,8 @@ export function fakeServer() {
       }
     },
     /** Written on another device of the same person, over what is there; `minutes` from now */
-    put: (kind: Kind, id: string, value: unknown, minutes = 0) => void write(kind, id, known(value), undefined, minutes),
+    put: (kind: Kind, id: string, value: unknown, minutes = 0) =>
+      void write(kind, id, known(value), undefined, minutes),
     add<L extends List>(list: L, content: Partial<Row<L>>, uid = `added${made++}`) {
       write(list, uid, { ...ROW[list], ...content })
       return uid

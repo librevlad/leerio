@@ -19,6 +19,7 @@ import { useRecords } from '@/composables/useRecords'
 import { api } from '@/api'
 import { STORAGE } from '@/constants/storage'
 import { serverBookCover } from '@/utils/bookCover'
+import { isAbsentBook } from '@/utils/bookNumbers'
 import { ApiError } from '@/utils/apiError'
 import { coverFile } from '@/utils/cover'
 import { errorText } from '@/utils/errorText'
@@ -158,7 +159,7 @@ const allItems = computed<UnifiedItem[]>(() => {
     add({ id, title, author, reader, coverSrc, trackCount: mp3_count, addedAt: created_at }, 'uploaded')
   }
   for (const { id, title, author, reader, has_cover, mp3_count } of knownBooks.value.values()) {
-    if (!isCatalogBook(id) || !isMine(id)) continue
+    if (!(isCatalogBook(id) || isAbsentBook(id)) || !isMine(id)) continue
     add({ id, title, author, reader, coverSrc: has_cover ? serverBookCover(id) : undefined, trackCount: mp3_count })
   }
   return [...result.values()]

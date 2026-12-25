@@ -14,7 +14,8 @@ const { api } = server
 vi.mock('../api', () => ({ api: server.api }))
 
 import { forgetTimes, useLocalData } from './useLocalData'
-import { syncRecords, useRecords } from './useRecords'
+import { useOfflineQueue } from './useOfflineQueue'
+import { syncRecords, takeFormerRequests, useRecords } from './useRecords'
 
 const writeRecords = api.writeRecords.getMockImplementation()!
 const getRecords = api.getRecords.getMockImplementation()!
@@ -401,6 +402,97 @@ describe('changed on two devices', () => {
     await settled()
     expect([server.data.notes['7'], server.data.quotes[0]!.text]).toEqual(['Початок і далі', 'Рядок і далі'])
   })
+})
+
+describe('changes an earlier version has not sent', () => {
+  const former = (number: number) => `${number} 2026-12-24`
+  /** What 34cce6c keeps: numbers of the server, and marks of what it has not heard of */
+  async function keptByEarlierVersion() {
+    const { createStore, set } = await import('../test/idbMemory')
+    const pending = createStore('leerio-pending')
+    for (const kind of ['notes', 'tags', 'ratings']) await set(`${kind}:7`, Date.now(), pending)
+    await local.setRecord('notes', '7', 'Думка, далі')
+    await local.setRecord('tags', '7', ['дорога', 'вечір'])
+    await local.setRecord('ratings', '7', 5)
+    const quotes = createStore('leerio-quotes')
+    const kept = (serverId: number, text: string, more: object) => ({ ...quote(text), id: serverId, serverId, ...more })
+    await set('40', kept(40, 'Рядок, виправлений', { dirty: true }), quotes)
+    await set('41', kept(41, 'Зайва', { deleted: true }), quotes)
+    const col = {
+      id: 5,
+      serverId: 5,
+      name: 'Нова назва',
+      description: '',
+      books: [7],
+      created: '2026-12-24',
+      dirty: true,
+    }
+    await set('5', col, createStore('leerio-collections'))
+
+    server.keep('notes', '7', 'Думка')
+    server.keep('tags', '7', ['дорога'])
+    server.keep('ratings', '7', 2)
+    server.keep('quotes', former(40), { ...quote('Рядок'), book_id: 7 })
+    server.keep('quotes', former(41), { ...quote('Зайва'), book_id: 7 })
+    server.keep('collections', former(5), { name: 'Стара назва', description: '', books: [7], ts: '2026-12-24' })
+  }
+
+  it('reach the server: the texts, the rating, the name; what was deleted does not come back', async () => {
+    await keptByEarlierVersion()
+    await syncRecords()
+    const { notes, tags, ratings, collections } = server.data
+    expect(notes['7']).toContain('Думка, далі')
+    expect(tags['7']!.sort()).toEqual(['вечір', 'дорога'])
+    expect(ratings).toEqual({ '7': 5 })
+    expect(collections).toMatchObject([{ name: 'Нова назва', books: [7] }])
+    expect(server.data.quotes).toHaveLength(1)
+    expect(server.data.quotes[0]!.text).toContain('Рядок, виправлений')
+    expect(await quotes()).toEqual([server.data.quotes[0]!.text])
+    api.writeRecords.mockClear()
+    await syncRecords()
+    expect(api.writeRecords).not.toHaveBeenCalled()
+  })
+
+  it('its requests kept for later become changes made here, and none of them is sent as it was', async () => {
+    const queue = useOfflineQueue()
+    server.keep('notes', '7', 'Стерта тут')
+    server.keep('notes', '9', 'Стара')
+    server.keep('ratings', '7', 2)
+    server.keep('quotes', former(41), { ...quote('Зайва'), book_id: 7 })
+    queue.enqueue('DELETE', '/api/books/7/notes')
+    queue.enqueue('PUT', '/api/user/rating/7', { rating: 4 })
+    queue.enqueue('PUT', '/api/books/8/progress', { pct: 30 })
+    queue.enqueue('DELETE', '/api/quotes/41')
+    queue.enqueue('POST', '/api/quotes', { text: 'є у списку' })
+    queue.enqueue('PUT', '/api/user/settings', { yearly_goal: 5 })
+    await takeFormerRequests()
+    await syncRecords()
+    const { notes, ratings, progress } = server.data
+    expect({ notes, ratings, progress }).toEqual({
+      notes: { '9': 'Стара' },
+      ratings: { '7': 4 },
+      progress: { '8': 30 },
+    })
+    expect(server.data.quotes).toEqual([])
+    expect(queue.find(/./).map(({ url }) => url)).toEqual(['/api/user/settings'])
+  })
+})
+
+it('a thousand records of a guest go in a few requests', async () => {
+  isLoggedIn.value = false
+  for (let i = 1; i <= 1000; i++) await local.setRecord('notes', String(i), `Думка ${i}`)
+  isLoggedIn.value = true
+  await syncRecords()
+  expect(Object.keys(server.data.notes)).toHaveLength(1000)
+  expect(api.writeRecords.mock.calls.length + api.getRecords.mock.calls.length).toBeLessThan(10)
+})
+
+it('a book marked as finished stays at 100, whatever the player says', async () => {
+  await records.saveBookRecord('statuses', '7', 'done')
+  await records.saveBookRecord('progress', '7', 100)
+  await local.setProgress('7', 42)
+  await syncRecords()
+  expect([await local.getProgress('7'), server.data.progress]).toEqual([100, { '7': 100 }])
 })
 
 it('with nothing changed, a sync writes nothing', async () => {

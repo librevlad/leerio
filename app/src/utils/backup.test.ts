@@ -3,7 +3,7 @@ import { useLocalBooks } from '../composables/useLocalBooks'
 import { useLocalData } from '../composables/useLocalData'
 import { STORAGE } from '../constants/storage'
 import { clearAll } from '../test/idbMemory'
-import type { Bookmark, LocalBook } from '../types'
+import type { LocalBook } from '../types'
 import { createBackup, parseBackup, restoreBackup } from './backup'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
@@ -62,9 +62,9 @@ describe('portable backup', () => {
     // What one server and one account know about them stays behind
     await local.markChanged('ratings', '7')
     await local.setSyncRow('notes', '7', { base: 'Стара' })
-    await local.addBookmark('lb:1', { track: 1, time: 5, note: 'тут', ts: '', serverId: 9, base: 'там' } as Bookmark)
-    await local.addQuote({ text: 'Рядок', book: 'Кобзар', author: '', ts: '', serverId: 3, base: 'Рядок' })
-    await local.addQuote({ text: 'Стерта', book: 'Кобзар', author: '', ts: '', serverId: 4, deleted: true })
+    await local.addBookmark('lb:1', { track: 1, time: 5, note: 'тут', ts: '', uid: 'm9', seen: 's', base: 'там' })
+    await local.addQuote({ text: 'Рядок', book: 'Кобзар', author: '', ts: '', uid: 'q3', seen: 's', base: 'Рядок' })
+    await local.addQuote({ text: 'Стерта', book: 'Кобзар', author: '', ts: '', uid: 'q4', deleted: true })
     await local.saveCollection({ id: 5, name: 'Полиця', books: ['7', 'lb:1'], description: '', created: '' })
     const file = await createBackup()
 
@@ -82,7 +82,7 @@ describe('portable backup', () => {
     expect(await local.getRecords('tags')).toEqual({ '7': ['дорога'] })
     expect(await local.getRecords('ratings')).toEqual({ '7': 5 })
     expect((await local.getSyncRows('ratings')).size + (await local.getSyncRows('notes')).size).toBe(0)
-    expect(await local.getBookmarks('lb:1')).toEqual([expect.not.objectContaining({ serverId: 9 })])
+    expect(await local.getBookmarks('lb:1')).toEqual([expect.not.objectContaining({ seen: 's' })])
     expect(await local.storedQuotes()).toEqual([expect.objectContaining({ text: 'Рядок' })])
     expect(await local.getCollections()).toMatchObject([{ name: 'Полиця', books: ['7', 'lb:1'] }])
     // The book from files is named, though its sound is not here

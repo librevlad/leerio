@@ -60,8 +60,7 @@ const newMark = () =>
 
 const versionTime = (version: Version) => (typeof version === 'number' ? version : timeOf(version.split('~')[0]))
 
-const isSameVersion = (a: Version, b: Version) =>
-  typeof a === typeof b ? a === b : versionTime(a) === versionTime(b)
+const isSameVersion = (a: Version, b: Version) => (typeof a === typeof b ? a === b : versionTime(a) === versionTime(b))
 
 /** Which of two versions came of the other, by the ones before each */
 function isAfter(version: Version, past: Version[] | undefined, trimmed: boolean | undefined, other: Version): boolean {
@@ -171,8 +170,8 @@ async function planBookRecords<K extends keyof BookRecords>(
       settle,
     }
   }
-  const books = new Set([...Object.keys(server), ...rows.keys(), ...Object.keys(here).filter(isCatalogBook)])
-  return [...books].map(plan)
+  const books = new Set([...Object.keys(server), ...rows.keys(), ...Object.keys(here)])
+  return [...books].filter(isCatalogBook).map(plan)
 }
 
 // ── Bookmarks, quotes, collections ─────────────────────────────────────
@@ -359,7 +358,12 @@ async function planList<T extends SyncedEntry<C>, Row, C>(
 
     if (same(merged, there?.value)) return { settle: merged === undefined ? settleGone : settle }
     return {
-      write: { kind, key: uid, expected: row?.rev ?? null, value: merged ? list.toRow(entry, merged) : null },
+      write: {
+        kind,
+        key: uid,
+        expected: row?.rev ?? null,
+        value: merged === undefined ? null : list.toRow(entry, merged),
+      },
       async sending(mark) {
         const now = await stored(entry)
         if (!now || !!now.deleted !== !!entry.deleted) return false
@@ -603,10 +607,7 @@ async function renameTagEverywhere(from: string, to: string) {
 /** `to` empty: the tag is taken off every book */
 const renameTag = (from: string, to: string) => tracked(renameTagEverywhere(from, to))
 
-async function removeEntry<T extends SyncedEntry<C>, Row, C>(
-  list: ListApi<T, Row, C>,
-  entry: T,
-) {
+async function removeEntry<T extends SyncedEntry<C>, Row, C>(list: ListApi<T, Row, C>, entry: T) {
   await inTurn(async () => {
     const now = (await list.stored()).find((e) => list.isSame(e, entry))
     // The server may have what was sent, though it has not answered. By its name it knows an entry of an earlier version
@@ -617,11 +618,7 @@ async function removeEntry<T extends SyncedEntry<C>, Row, C>(
 }
 
 /** `was` — the entry as the listener began to change it. Deleted elsewhere since, it is there again. */
-async function editEntry<T extends SyncedEntry<C>, Row, C>(
-  list: ListApi<T, Row, C>,
-  was: T,
-  content: C,
-) {
+async function editEntry<T extends SyncedEntry<C>, Row, C>(list: ListApi<T, Row, C>, was: T, content: C) {
   await inTurn(async () => {
     const now = (await list.stored()).find((e) => list.isSame(e, was))
     const at = Date.now()

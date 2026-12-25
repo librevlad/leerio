@@ -1,18 +1,20 @@
 /** Two people take turns on one device; the server is a stand-in that keeps each account apart. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAll, storage } from '../test/idbMemory'
+import { fakeServer } from '../test/server'
 import type { Book } from '../types'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 
-type Account = {
-  progress: Record<string, number>
-  status: Record<string, { status: string; updated: string }>
-  bookmarks: Record<string, { id: number; book_id: number; track_index: number; position: number; note: string }[]>
-}
+/** A person's records on the server */
+type Account = ReturnType<typeof fakeServer>
 let accounts: Record<string, Account>
+/** The database they are in */
+let database = 'one'
+/** Those deleted at their owners' request */
+let gone: string[] = []
+let catalog: Partial<Book>[] = []
 let cookie: string | null
-let bookmarkId = 0
 /** Address → account, where they differ */
 let ids: Record<string, string> = {}
 const refused: string[] = []
@@ -21,8 +23,8 @@ let offline = false
 /** Holds back the answers to the paths it matches, until `release` */
 let slow: { path: RegExp; answers: (() => void)[] } | null = null
 
-function server(url: string, init: RequestInit = {}): Response {
-  const path = url.replace(/^.*\/api/, '')
+async function server(url: string, init: RequestInit = {}): Promise<Response> {
+  const [path, query] = url.replace(/^.*\/api/, '').split('?') as [string, string?]
   const method = init.method ?? 'GET'
   const body = init.body ? JSON.parse(String(init.body)) : {}
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
@@ -45,33 +47,20 @@ function server(url: string, init: RequestInit = {}): Response {
     refused.push(`${method} ${path}`)
     return json({ detail: 'Account changed' }, 409)
   }
-  if (path.startsWith('/auth/accounts/')) return json({ exists: path.slice('/auth/accounts/'.length) in accounts })
-  const me = accounts[cookie]!
-  const [, a, b, c] = path.split('/')
-  if (path === '/progress')
-    return json(Object.fromEntries(Object.entries(me.progress).map(([k, v]) => [k, { pct: v }])))
-  if (path === '/user/book-status') return json(me.status)
-  if (path === '/user/bookmarks/all') return json(me.bookmarks)
-  if (path === '/user/settings') return json({ user_id: cookie, playback_speed: 1 })
-  if (a === 'books' && c === 'progress' && method === 'PUT') me.progress[b!] = body.pct
-  if (a === 'user' && b === 'book-status' && method === 'PUT') {
-    // As SQLite writes it: UTC without saying so
-    const updated = new Date().toISOString().replace('T', ' ').slice(0, 19)
-    me.status[c!] = { status: body.status, updated }
+  if (path.startsWith('/auth/accounts/')) {
+    const id = path.slice('/auth/accounts/'.length)
+    return json({ exists: id in accounts, deleted: gone.includes(id) })
   }
-  if (a === 'user' && b === 'bookmarks' && method === 'POST') {
-    const row = {
-      id: ++bookmarkId,
-      book_id: +c!,
-      track_index: body.track,
-      position: body.time,
-      note: body.note,
-      created_at: '',
-    }
-    ;(me.bookmarks[c!] ??= []).push(row)
-    return json(row)
+  const { api } = accounts[cookie]!
+  if (path === '/user/records') {
+    return json(
+      method === 'POST'
+        ? await api.writeRecords(body)
+        : await api.getRecords(new URLSearchParams(query).getAll('kinds')),
+    )
   }
-  return json(path === '/collections' || path === '/quotes' ? [] : {})
+  if (path === '/books') return json(catalog)
+  return json({})
 }
 
 /** The app opened anew, as after a restart */
@@ -95,7 +84,8 @@ async function openApp() {
   }
 }
 
-const empty = (): Account => ({ progress: {}, status: {}, bookmarks: {} })
+const empty = () => fakeServer(database)
+const NOTHING = empty().data
 const bookmark = (track: number, time: number, note = '') => ({ track, time, note, ts: '2026-12-24' })
 
 beforeEach(() => {
@@ -103,6 +93,9 @@ beforeEach(() => {
   storage.beforeWrite = undefined
   clearAll()
   localStorage.clear()
+  database = 'one'
+  gone = []
+  catalog = []
   accounts = { anna: empty(), boris: empty() }
   cookie = null
   ids = {}
@@ -111,7 +104,7 @@ beforeEach(() => {
   slow = null
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (offline) throw new TypeError('Failed to fetch')
-    const answer = server(url, init)
+    const answer = await server(url, init)
     const held = slow
     if (held?.path.test(url)) await new Promise<void>((resolve) => held.answers.push(resolve))
     return answer
@@ -144,7 +137,7 @@ describe('two people on one device', () => {
 
     const next = await openApp()
     await next.signIn('boris')
-    expect(accounts.boris).toEqual(empty())
+    expect(accounts.boris!.data).toEqual(NOTHING)
     expect(await next.local.getAllProgress()).toEqual({ 'fs:Kobzar': 80 })
     expect(await next.local.getBookmarks('7')).toEqual([])
     expect(await next.local.getRecords('statuses')).toEqual({})
@@ -166,9 +159,9 @@ describe('two people on one device', () => {
     await back.signIn('anna')
     expect(await back.local.getProgress('7')).toBe(40)
     expect(localStorage.getItem('leerio_pos_7')).toContain('55')
-    expect(accounts.anna!.progress).toEqual({ '7': 40 })
-    expect(accounts.anna!.bookmarks['7']!.map((b) => [b.track_index, b.position, b.note])).toEqual([[2, 55, 'Аннина']])
-    expect(accounts.boris!.progress).toEqual({})
+    expect(accounts.anna!.data.progress).toEqual({ '7': 40 })
+    expect(accounts.anna!.data.bookmarks.map((b) => [b.track, b.time, b.note])).toEqual([[2, 55, 'Аннина']])
+    expect(accounts.boris!.data.progress).toEqual({})
   })
 
   it('an expired session does not open the door either', async () => {
@@ -178,7 +171,7 @@ describe('two people on one device', () => {
     await next.auth.checkAuth()
     expect(next.auth.isLoggedIn.value).toBe(false)
     await next.signIn('boris')
-    expect(accounts.boris).toEqual(empty())
+    expect(accounts.boris!.data).toEqual(NOTHING)
     expect(await next.local.getProgress('7')).toBeUndefined()
     const push = vi.fn()
     next.auth.continueTo('/library', push)
@@ -228,10 +221,11 @@ describe('two people on one device', () => {
     await app.local.markChanged('notes', '7')
     const aside = await readAccountData()
     const [mark] = await app.local.getBookmarks('7')
-    await app.local.saveMark({ ...mark!, bookId: '7', serverId: 5, base: 'Аннина' })
+    const met = { uid: 'm5', base: 'Аннина', seen: '2026-12-24 10:00:00.000~a' }
+    await app.local.saveMark({ ...mark!, ...met, bookId: '7' })
     await app.local.setSyncRow('notes', '7', { base: 'Первая' })
     await addAccountData(aside)
-    expect(await app.local.getBookmarks('7')).toEqual([{ ...mark, serverId: 5, base: 'Аннина' }])
+    expect(await app.local.getBookmarks('7')).toEqual([{ ...mark, ...met }])
     expect((await app.local.getSyncRows('notes')).get('7')).toEqual({ base: 'Первая' })
   })
 
@@ -244,7 +238,7 @@ describe('two people on one device', () => {
     void app
     const next = await openApp()
     await next.signIn('boris')
-    expect(accounts.boris).toEqual(empty())
+    expect(accounts.boris!.data).toEqual(NOTHING)
     await next.auth.logout()
     const back = await openApp()
     await back.signIn('anna')
@@ -255,19 +249,19 @@ describe('two people on one device', () => {
     await annaListens()
     const { api } = await import('../api')
     cookie = 'boris' // another tab signed in
-    await expect(api.setProgress('7', 41)).rejects.toThrow('409')
-    expect(refused).toEqual(['PUT /books/7/progress'])
-    expect(accounts.boris).toEqual(empty())
+    await expect(api.writeRecords({ server: 'one', writes: [] })).rejects.toThrow('409')
+    expect(refused).toEqual(['POST /user/records'])
+    expect(accounts.boris!.data).toEqual(NOTHING)
   })
 
   it("a guest's bookmarks join the account's, none is lost", async () => {
-    accounts.anna!.bookmarks['7'] = [{ id: 100, book_id: 7, track_index: 0, position: 5, note: 'с сервера' }]
+    accounts.anna!.add('bookmarks', { book_id: 7, track: 0, time: 5, note: 'с сервера' })
     const app = await openApp()
     await app.local.addBookmark('7', bookmark(3, 30, 'гостя'))
     await app.signIn('anna')
     const notes = (await app.local.getBookmarks('7')).map((b) => b.note).sort()
     expect(notes).toEqual(['гостя', 'с сервера'])
-    expect(accounts.anna!.bookmarks['7']!.map((b) => b.note).sort()).toEqual(notes)
+    expect(accounts.anna!.data.bookmarks.map((b) => b.note).sort()).toEqual(notes)
   })
 })
 
@@ -291,7 +285,7 @@ describe('the ways one person could still reach the data of another', () => {
     expect(cookie).toBeNull()
 
     await next.signIn('boris')
-    expect(accounts.boris).toEqual(empty())
+    expect(accounts.boris!.data).toEqual(NOTHING)
     const again = await openApp()
     expect(await again.auth.checkAuth()).toBe(true)
     expect(again.auth.user.value?.user_id).toBe('boris')
@@ -310,12 +304,12 @@ describe('the ways one person could still reach the data of another', () => {
 
     await expect(left.local.setProgress('7', 84)).rejects.toThrow('session')
     await expect(left.local.addBookmark('7', bookmark(1, 1))).rejects.toThrow('session')
-    await expect(leftApi.setProgress('7', 84)).rejects.toThrow('session')
-    leftQueue.enqueue('PUT', '/api/books/7/progress', { pct: 84 })
+    await expect(leftApi.writeRecords({ server: 'one', writes: [] })).rejects.toThrow('session')
+    leftQueue.enqueue('PUT', '/api/user/settings', { yearly_goal: 84 })
     await other.auth.checkAuth()
     const { useOfflineQueue: queueOfOther } = await import('./useOfflineQueue')
     await queueOfOther().replay()
-    expect(accounts.boris).toEqual(empty())
+    expect(accounts.boris!.data).toEqual(NOTHING)
     expect(await other.local.getProgress('7')).toBeUndefined()
   })
 
@@ -328,9 +322,9 @@ describe('the ways one person could still reach the data of another', () => {
   })
 
   it('an answer that comes after the sign-out is not written for the next one', async () => {
-    accounts.anna!.progress = { '7': 40 }
-    accounts.anna!.status = { '7': { status: 'reading', updated: '2026-12-24T10:00:00Z' } }
-    slow = { path: /progress|book-status|bookmarks|logout/, answers: [] }
+    accounts.anna!.put('progress', '7', 40)
+    accounts.anna!.put('statuses', '7', 'reading')
+    slow = { path: /records|logout/, answers: [] }
     const { answers } = slow
     const app = await openApp()
     await app.signIn('anna')
@@ -348,7 +342,7 @@ describe('the ways one person could still reach the data of another', () => {
     expect(await app.local.getRecords('statuses')).toEqual({})
     const next = await openApp()
     await next.signIn('boris')
-    expect(accounts.boris).toEqual(empty())
+    expect(accounts.boris!.data).toEqual(NOTHING)
   })
 
   it('someone who signed out in an earlier version is not taken for a guest', async () => {
@@ -359,7 +353,7 @@ describe('the ways one person could still reach the data of another', () => {
     cookie = null
     const next = await openApp()
     await next.signIn('boris')
-    expect(accounts.boris).toEqual(empty())
+    expect(accounts.boris!.data).toEqual(NOTHING)
     await next.auth.logout()
     const back = await openApp()
     await back.signIn('anna')
@@ -397,7 +391,7 @@ describe('the ways one person could still reach the data of another', () => {
     await next.settle()
     expect(next.auth.user.value?.user_id).toBe('boris')
     expect(await next.local.getProgress('7')).toBeUndefined()
-    expect(accounts.boris).toEqual(empty())
+    expect(accounts.boris!.data).toEqual(NOTHING)
   })
 
   it('the speed of a book and the last book played are personal too', async () => {
@@ -454,7 +448,7 @@ describe('rare moments', () => {
     await next.signIn('anna')
     expect(await next.local.getProgress('9')).toBeUndefined()
     expect(await next.local.getProgress('7')).toBe(40)
-    expect(accounts.boris!.progress['7']).toBeUndefined()
+    expect(accounts.boris!.data.progress['7']).toBeUndefined()
   })
 
   it('killed at any write of a return: nothing put aside is lost', async () => {
@@ -561,11 +555,10 @@ describe('one person, two devices', () => {
   it('a newer status from the phone is not undone by the older one kept here', async () => {
     const app = await annaListens()
     await app.auth.logout()
-    const later = new Date(Date.now() + 1000).toISOString().replace('T', ' ').slice(0, 19)
-    accounts.anna!.status['7'] = { status: 'done', updated: later }
+    accounts.anna!.put('statuses', '7', 'done', 1)
     const back = await openApp()
     await back.signIn('anna')
-    expect(accounts.anna!.status['7']!.status).toBe('done')
+    expect(accounts.anna!.data.statuses['7']).toBe('done')
     expect(await back.local.getRecord('statuses', '7')).toBe('done')
   })
 })
@@ -573,17 +566,18 @@ describe('one person, two devices', () => {
 describe('a server set up anew, where the same person has another account', () => {
   const readAccountStash = async (account: string) => (await import('./useLocalData')).readAccountStash(account)
   /** What Anna did is put aside; the address is hers on the new server as well */
-  async function moved(accountsThere: Record<string, Account>) {
+  async function moved(accountsThere: () => Record<string, Account>) {
     const app = await annaListens()
     await app.local.setRecord('notes', '7', 'Аннина заметка')
     await app.settle()
     await app.auth.logout()
-    accounts = accountsThere
+    database = 'two'
+    accounts = accountsThere()
     ids = { anna: 'anna-2', Anna: 'anna-2' }
   }
 
   it('they find everything back, and the server gets it', async () => {
-    await moved({ 'anna-2': empty(), boris: empty() })
+    await moved(() => ({ 'anna-2': empty(), boris: empty() }))
     const other = await openApp()
     await other.signIn('boris')
     expect(await other.local.getRecords('notes')).toEqual({})
@@ -594,17 +588,55 @@ describe('a server set up anew, where the same person has another account', () =
     expect(await app.local.getRecords('notes')).toEqual({ '7': 'Аннина заметка' })
     expect(await app.local.getProgress('7')).toBe(40)
     expect((await app.local.getBookmarks('7')).map((b) => b.note)).toEqual(['Аннина'])
-    expect(accounts['anna-2']!.bookmarks['7']).toMatchObject([{ note: 'Аннина' }])
-    expect(accounts['anna-2']!.progress).toEqual({ '7': 40 })
+    expect(accounts['anna-2']!.data.bookmarks).toMatchObject([{ note: 'Аннина' }])
+    expect(accounts['anna-2']!.data.progress).toEqual({ '7': 40 })
     expect(await readAccountStash('anna')).toBeUndefined()
   })
 
   it('an account that is still there keeps what is its own', async () => {
-    await moved({ anna: empty(), 'anna-2': empty() })
+    await moved(() => ({ anna: empty(), 'anna-2': empty() }))
     const app = await openApp()
     await app.signIn('anna')
     expect(await app.local.getRecords('notes')).toEqual({})
     expect(await readAccountStash('anna')).toBeDefined()
+  })
+
+  it.each([
+    ['one that writes down whose the data is', () => localStorage.removeItem('leerio_data_email')],
+    [
+      'one that does not',
+      () => ['leerio_data_email', 'leerio_data_owner'].forEach((key) => localStorage.removeItem(key)),
+    ],
+  ])('updated from an earlier version right before that, %s: everything is back as well', async (_name, asItWas) => {
+    const app = await annaListens()
+    await app.local.setRecord('notes', '7', 'Аннина заметка')
+    await app.local.addQuote({ text: 'Рядок', book: 'Кобзар', author: '', ts: '', bookId: '7' })
+    asItWas()
+    database = 'two'
+    accounts = { 'anna-2': empty() }
+    ids = { anna: 'anna-2' }
+    cookie = null
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    const updated = await openApp()
+    await updated.auth.checkAuth()
+    const reopened = await openApp()
+    await reopened.signIn('anna')
+    reload.mockRestore()
+    const { notes, quotes, bookmarks, progress } = accounts['anna-2']!.data
+    expect({ notes, progress }).toEqual({ notes: { '7': 'Аннина заметка' }, progress: { '7': 40 } })
+    expect(quotes).toMatchObject([{ text: 'Рядок', book_id: 7 }])
+    expect(bookmarks).toMatchObject([{ note: 'Аннина', time: 55 }])
+    expect(await reopened.local.getRecord('notes', '7')).toBe('Аннина заметка')
+  })
+
+  it('the account was deleted: another one with its address, on any device, gets nothing of it', async () => {
+    await moved(() => ({ 'anna-2': empty() }))
+    gone = ['anna']
+    const app = await openApp()
+    await app.signIn('anna')
+    expect(accounts['anna-2']!.data).toEqual(NOTHING)
+    expect(await app.local.getRecords('notes')).toEqual({})
+    expect(await readAccountStash('anna')).toBeUndefined()
   })
 
   it('what was asked to be deleted with the account does not come back', async () => {
@@ -617,4 +649,113 @@ describe('a server set up anew, where the same person has another account', () =
     await next.signIn('anna')
     expect(await next.local.getBookmarks('7')).toEqual([])
   })
+})
+
+describe('a server that knows the books by other numbers', () => {
+  const kobzar = { folder: 'Шевченко - Кобзар', title: 'Кобзар', author: 'Шевченко' }
+  const viy = { folder: 'Гоголь - Вий', title: 'Вий', author: 'Гоголь' }
+  const kaidash = { folder: 'Нечуй - Кайдашева сім’я', title: 'Кайдашева сім’я', author: 'Нечуй' }
+
+  async function annaWrites() {
+    catalog = [
+      { id: '7', ...kobzar },
+      { id: '8', ...viy },
+    ]
+    const app = await openApp()
+    await app.signIn('anna')
+    for (const [id, word] of [
+      ['7', 'кобзар'],
+      ['8', 'вий'],
+    ] as const) {
+      await app.local.setRecord('notes', id, word)
+      await app.local.addBookmark(id, bookmark(1, 5, word))
+      await app.local.addQuote({ text: word, book: '', author: '', ts: '', bookId: id })
+      localStorage.setItem(`leerio_pos_${id}`, JSON.stringify({ track_index: 1, position: 5, title: word }))
+    }
+    await app.local.saveCollection({ id: Date.now(), name: 'Полиця', books: ['7', '8'], description: '', created: '' })
+    await sync()
+    expect(accounts.anna!.data.notes).toEqual({ '7': 'кобзар', '8': 'вий' })
+    return app
+  }
+  const sync = async () => (await import('./useRecords')).syncRecords()
+
+  /** The same account on a server where Вий is the first, there is no Кобзар, and its number is another book's */
+  function moveServer() {
+    database = 'two'
+    accounts = { anna: empty(), boris: empty() }
+    catalog = [
+      { id: '1', ...viy },
+      { id: '7', ...kaidash },
+    ]
+  }
+
+  async function isInPlace(app: Awaited<ReturnType<typeof openApp>>, kobzarId: string, viyId: string) {
+    expect(await app.local.getRecords('notes')).toEqual({ [kobzarId]: 'кобзар', [viyId]: 'вий' })
+    const marks = (await app.local.storedMarks()).map(({ bookId, note }) => [note, bookId])
+    expect(Object.fromEntries(marks)).toEqual({ кобзар: kobzarId, вий: viyId })
+    const quotes = (await app.local.getQuotes()).map(({ text, bookId }) => [text, bookId])
+    expect(Object.fromEntries(quotes)).toEqual({ кобзар: kobzarId, вий: viyId })
+    expect((await app.local.getCollections()).map(({ books }) => books)).toEqual([[kobzarId, viyId]])
+    expect(localStorage.getItem(`leerio_pos_${kobzarId}`)).toContain('кобзар')
+    expect(localStorage.getItem(`leerio_pos_${viyId}`)).toContain('вий')
+  }
+  const absent = `was:${kobzar.folder}`
+
+  it('what was written stays with its book; a book it does not have waits for a server that has', async () => {
+    await annaWrites()
+    moveServer()
+    const app = await openApp()
+    await app.auth.checkAuth()
+    await app.settle()
+    await isInPlace(app, absent, '1')
+    const { notes, bookmarks, collections } = accounts.anna!.data
+    expect(notes).toEqual({ '1': 'вий' })
+    expect(bookmarks).toMatchObject([{ book_id: 1, note: 'вий' }])
+    expect(collections).toMatchObject([{ books: [1] }])
+    expect((await app.local.getSeenBook(absent))?.title).toBe('Кобзар')
+
+    catalog.push({ id: '3', ...kobzar })
+    await app.local.setBooks(catalog as Book[])
+    await sync()
+    await isInPlace(app, '3', '1')
+    expect(accounts.anna!.data.notes).toEqual({ '1': 'вий', '3': 'кобзар' })
+    expect(accounts.anna!.data.collections[0]!.books).toEqual([3, 1])
+  })
+
+  it('what was put aside before that comes back with the new numbers', async () => {
+    const before = await annaWrites()
+    await before.auth.logout()
+    moveServer()
+    const other = await openApp()
+    await other.signIn('boris')
+    await other.auth.logout()
+    const app = await openApp()
+    await app.signIn('anna')
+    await isInPlace(app, absent, '1')
+    expect(accounts.anna!.data.notes).toEqual({ '1': 'вий' })
+    expect(accounts.boris!.data).toEqual(NOTHING)
+  })
+
+  it('killed at any write of that, it is finished at the next start', async () => {
+    for (let writes = 0, finished = false; !finished; writes += 3) {
+      clearAll()
+      localStorage.clear()
+      database = 'one'
+      accounts = { anna: empty() }
+      await annaWrites()
+      moveServer()
+      const app = await openApp()
+      let left = writes
+      storage.beforeWrite = () => (left-- > 0 ? undefined : new Promise(() => {}))
+      void app.auth.checkAuth()
+      await app.settle()
+      finished = left > 0
+      storage.beforeWrite = undefined
+      const next = await openApp()
+      await next.auth.checkAuth()
+      await next.settle()
+      await isInPlace(next, absent, '1')
+      expect(accounts.anna!.data.notes, `after ${writes} writes`).toEqual({ '1': 'вий' })
+    }
+  }, 20_000)
 })

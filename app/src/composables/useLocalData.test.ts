@@ -205,7 +205,7 @@ describe('useLocalData', () => {
     it('saveCollection and getCollections', async () => {
       const local = useLocalData()
       const col: Collection = {
-        id: 1,
+        id: Date.parse('2026-01-01'),
         name: 'Favorites',
         books: ['10', '20'],
         description: 'My favs',

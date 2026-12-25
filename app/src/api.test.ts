@@ -133,7 +133,7 @@ describe('request (via api methods)', () => {
     expect(globalThis.fetch).toHaveBeenCalledWith(
       '/api/books/1',
       expect.objectContaining({
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Leerio-App': '2' },
         credentials: 'include',
       }),
     )
@@ -228,13 +228,13 @@ describe('post() — online', () => {
   it('sends POST request with JSON body', async () => {
     globalThis.fetch = mockFetchOk({ ok: true })
 
-    await api.addQuote({ text: 'Hello', book: 'book1', author: 'Author', book_id: 7 })
+    await api.startSession('book1')
 
     expect(globalThis.fetch).toHaveBeenCalledWith(
-      '/api/quotes',
+      '/api/sessions/start',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ text: 'Hello', book: 'book1', author: 'Author', book_id: 7 }),
+        body: JSON.stringify({ book: 'book1' }),
         credentials: 'include',
       }),
     )
@@ -259,13 +259,13 @@ describe('put() — online', () => {
   it('sends PUT request with JSON body', async () => {
     globalThis.fetch = mockFetchOk({ ok: true })
 
-    await api.setProgress('book-1', 75)
+    await api.updateUserSettings({ yearly_goal: 12 })
 
     expect(globalThis.fetch).toHaveBeenCalledWith(
-      '/api/books/book-1/progress',
+      '/api/user/settings',
       expect.objectContaining({
         method: 'PUT',
-        body: JSON.stringify({ pct: 75 }),
+        body: JSON.stringify({ yearly_goal: 12 }),
         credentials: 'include',
       }),
     )
@@ -296,10 +296,10 @@ describe('del() — online', () => {
   it('sends DELETE request', async () => {
     globalThis.fetch = mockFetchOk({ ok: true })
 
-    await api.deleteQuote(42)
+    await api.deleteHistoryEntry(42)
 
     expect(globalThis.fetch).toHaveBeenCalledWith(
-      '/api/quotes/42',
+      '/api/history/42',
       expect.objectContaining({
         method: 'DELETE',
         credentials: 'include',
@@ -348,8 +348,7 @@ describe('records kept on the device', () => {
   it('without a connection nothing is put off as done: the sync sends it later', async () => {
     mockIsOnline.value = false
     globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
-    await expect(api.setNote('7', 'Думка')).rejects.toThrow('Failed to fetch')
-    await expect(api.deleteQuote(42)).rejects.toThrow('Failed to fetch')
+    await expect(api.writeRecords({ server: 's', writes: [] })).rejects.toThrow('Failed to fetch')
     expect(mockQueue.enqueue).not.toHaveBeenCalled()
   })
 })
