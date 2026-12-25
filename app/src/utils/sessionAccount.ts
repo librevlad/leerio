@@ -26,8 +26,12 @@ let closed = false
 
 export const sessionAccount = () => account.value
 
-export function accountHeader(): Record<string, string> {
-  return account.value === null ? {} : { 'X-Leerio-Account': account.value || GUEST }
+/** How the app and the server speak: the server refuses an app that writes over what it has not seen */
+export const APP_PROTOCOL = { 'X-Leerio-App': '2' }
+
+/** With every request: the way of speaking and whose window it is */
+export function appHeaders(): Record<string, string> {
+  return account.value === null ? APP_PROTOCOL : { ...APP_PROTOCOL, 'X-Leerio-Account': account.value || GUEST }
 }
 
 /** Another window is putting another person's data in place, or has already done it */

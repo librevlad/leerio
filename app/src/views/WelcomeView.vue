@@ -4,11 +4,13 @@ import { Capacitor } from '@capacitor/core'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useBackLayer } from '../composables/useBackLayers'
+import { usePlayer } from '../composables/usePlayer'
 import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
 import { saveErrorText, useLocalBooks } from '../composables/useLocalBooks'
 import { useChapterFiles } from '../composables/useChapterFiles'
 import { AUDIO_ACCEPT, AUDIO_FORMATS, guessBookMeta, isAudioFile, stripAudioExtension } from '../utils/audioFiles'
+import { deviceBook } from '../utils/deviceBook'
 import { STORAGE } from '../constants/storage'
 import FileList from '../components/upload/FileList.vue'
 import { IconFolder, IconMicrophone, IconUpload } from '../components/shared/icons'
@@ -18,6 +20,7 @@ const { t } = useI18n()
 const toast = useToast()
 const { track } = useTracking()
 const { addLocalBook } = useLocalBooks()
+const player = usePlayer()
 
 onMounted(() => track('onboarding_started'))
 
@@ -76,7 +79,8 @@ async function finish() {
   if (files.value.length) {
     uploading.value = true
     try {
-      await addLocalBook(files.value, bookMeta.value)
+      const book = await addLocalBook(files.value, bookMeta.value)
+      void player.loadBook(deviceBook(book), undefined, true)
       toast.success(t('upload.successLocal'))
     } catch (e) {
       toast.error(saveErrorText(e, t, 'upload.errAddFailed'))

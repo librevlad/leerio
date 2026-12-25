@@ -39,16 +39,11 @@ vi.mock('../composables/usePlayer', () => ({
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('../composables/useToast', () => ({ useToast: () => toast }))
-const api = vi.hoisted(() => ({
-  getBook: vi.fn(),
-  updateUserBook: vi.fn(),
-  updateOwnedBook: vi.fn(),
-  getChanges: vi.fn(async () => ({})),
-  getAllBookStatuses: vi.fn(async () => ({})),
-  setBookStatus: vi.fn(),
-  removeBookStatus: vi.fn(),
-  deleteOwnedBook: vi.fn(),
-}))
+const { server, api } = await vi.hoisted(async () => {
+  const server = (await import('../test/server')).fakeServer()
+  const mine = { getBook: vi.fn(), updateUserBook: vi.fn(), updateOwnedBook: vi.fn(), deleteOwnedBook: vi.fn() }
+  return { server, api: { ...server.api, ...mine } }
+})
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', audioUrl: () => '' }))
 
 const meta = { title: 'track 01', author: '', tracks: [], addedAt: '' }
@@ -168,7 +163,7 @@ describe('actions of the book on a phone', () => {
     expect(w.find('[data-testid="edit-book"]').exists()).toBe(false)
     await phoneButton(w, 'В библиотеку')!.trigger('click')
     await flushPromises()
-    expect(api.setBookStatus).toHaveBeenCalledWith('7', 'want_to_read')
+    expect(server.data.statuses).toEqual({ '7': 'want_to_read' })
     expect(phoneButton(w, 'В библиотеку')).toBeUndefined()
     expect(lit(w)).toEqual(['Хочу прочесть'])
   })
@@ -193,7 +188,7 @@ describe('actions of the book on a phone', () => {
     await flushPromises()
     expect(lit(w)).toEqual(['На паузе'])
     expect(lit(await openPage(id))).toEqual(['На паузе'])
-    expect(api.setBookStatus).not.toHaveBeenCalled()
+    expect(api.writeRecords).not.toHaveBeenCalled()
 
     await phoneButton(w, 'На паузе')!.trigger('click')
     await flushPromises()
@@ -202,7 +197,7 @@ describe('actions of the book on a phone', () => {
 
   it('a status the server did not take stays lit: the next sync sends it', async () => {
     api.getBook.mockResolvedValueOnce(catalog)
-    api.setBookStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    api.writeRecords.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const w = await openPage('7')
     await phoneButton(w, 'Слушаю')!.trigger('click')
     await flushPromises()

@@ -37,6 +37,7 @@ import { chapterOrder, saveErrorText, useLocalBooks, type LocalBookChanges } fro
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { ApiError } from '../utils/apiError'
 import { bookCover } from '../utils/bookCover'
+import { isAbsentBook } from '../utils/bookNumbers'
 import { deviceBook } from '../utils/deviceBook'
 import { errorText } from '../utils/errorText'
 import { identifyEdition } from '../utils/audioEdition'
@@ -152,6 +153,7 @@ async function loadBook() {
 
 /** The book from the server; without a connection, as it was when last seen */
 async function fetchBook(id: string): Promise<Book> {
+  if (isAbsentBook(id)) return (await local.getSeenBook(id)) ?? Promise.reject(new ApiError(404, id))
   try {
     const fresh = await api.getBook(id)
     local.rememberBook(fresh).catch(() => {})

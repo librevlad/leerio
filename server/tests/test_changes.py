@@ -1,63 +1,66 @@
 """What lets a device tell a deletion from a record this server never had, and a new value from one of an old copy."""
 
+import shutil
 import sqlite3
 
-from server import db
+import pytest
+
+from server import db, records
 
 from .conftest import TEST_USER
-from .test_records import OTHER, act_as, client  # noqa: F401
-
-ME = TEST_USER["user_id"]
+from .test_records import OTHER, act_as, client, device  # noqa: F401
 
 
-def changes(client):  # noqa: F811
-    return client.get("/api/user/changes").json()["changes"]
+def record(device, kind, key):  # noqa: F811
+    return device.read().seen["records"][kind][str(key)]
 
 
-def test_each_record_says_when_it_was_changed_and_deleted(client):  # noqa: F811
-    writes = {
-        "notes": ("/api/books/1/notes", {"text": "Нотатка"}, {"text": ""}),
-        "tags": ("/api/books/1/tags", {"tags": ["зима"]}, {"tags": []}),
-        "ratings": ("/api/user/rating/1", {"rating": 5}, {"rating": 0}),
-        "statuses": ("/api/user/book-status/1", {"status": "reading"}, None),
-    }
-    for kind, (path, value, empty) in writes.items():
-        updated = client.put(path, json=value).json()["updated"]
-        assert changes(client)[kind] == {"1": {"updated": updated, "deleted": False, "history": [], "trimmed": False}}
-        client.put(path, json=empty) if empty else client.delete(path)
-        change = changes(client)[kind]["1"]
-        assert change["deleted"] and change["updated"] >= updated and change["history"] == [updated]
-    client.put("/api/books/1/progress", json={"pct": 30})
+def test_each_record_says_when_it_was_changed_and_deleted(client, device):  # noqa: F811
+    first = device.save("notes", 1, "Нотатка")["rev"]
+    row = record(device, "notes", 1)
+    assert (row["rev"], row["value"], row["deleted"], row["history"]) == (first, "Нотатка", False, [])
+    second = device.save("notes", 1, None)["rev"]
+    row = record(device, "notes", 1)
+    assert (row["rev"], row["deleted"], row["history"], "value" in row) == (second, True, [first], False)
     client.put("/api/books/1/playback", json={"track_index": 0, "position": 5})
     client.put("/api/user/settings", json={"yearly_goal": 50})
-    assert {"progress", "places", "settings"} <= changes(client).keys()
+    assert device.read().seen["places"]["1"] and record(device, "settings", "")["value"]["yearly_goal"] == 50
     act_as(client, OTHER)
-    assert changes(client) == {"places": {}}
+    seen = device.read().seen
+    assert not any(seen["records"].values()) and not seen["places"]
 
 
-def test_the_times_of_the_last_writes_are_kept(client):  # noqa: F811
-    times = [client.put("/api/books/1/notes", json={"text": f"Нотатка {i}"}).json()["updated"] for i in range(30)]
-    change = changes(client)["notes"]["1"]
-    assert [*change["history"], change["updated"]] == times[-len(change["history"]) - 1 :]
-    assert 10 <= len(change["history"]) < 29 and change["trimmed"]
-    client.put("/api/books/1/progress", json={"pct": 30})
-    assert "history" not in changes(client)["progress"]["1"]
+def test_a_device_knows_its_own_write(device):  # noqa: F811
+    assert device.write("notes", 1, "Нотатка", mark="ab" * 8)["rev"].endswith("~" + "ab" * 8)
 
 
-def test_an_entry_sent_twice_is_one_and_keeps_its_name(client):  # noqa: F811
-    for path, kind, body in (
-        ("/api/quotes", "quotes", {"text": "Рядок", "book": "Книга 1"}),
-        ("/api/collections", "collections", {"name": "Дорога", "books": [1]}),
-        ("/api/user/bookmarks/1", "bookmarks", {"track": 0, "time": 5}),
-    ):
-        first, second = (client.post(path, json={**body, "uid": "from-phone"}).json() for _ in range(2))
-        assert first["id"] == second["id"] and first["uid"] == "from-phone"
-        assert first["updated"] == changes(client)[kind]["from-phone"]["updated"]
-        assert changes(client)[kind]["from-phone"]["deleted"] is False
-        client.delete(f"{path.removesuffix('/1')}/{first['id']}")
-        assert changes(client)[kind]["from-phone"]["deleted"] is True
-        # A phone of an earlier version knows the deleted one by its number
-        assert client.post(path, json=body).json()["id"] > first["id"]
+def test_the_last_versions_are_kept(device):  # noqa: F811
+    versions = [device.save("notes", 1, f"Нотатка {i}")["rev"] for i in range(30)]
+    row = record(device, "notes", 1)
+    assert [*row["history"], row["rev"]] == versions[-len(row["history"]) - 1 :]
+    assert 10 <= len(row["history"]) < 29 and row["trimmed"]
+
+
+def test_versions_differ_when_the_clock_goes_back_together_with_a_copy(client, device, tmp_path, monkeypatch):  # noqa: F811
+    device.save("notes", 1, "Ранок")
+    db._get_conn().execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    shutil.copy(db.DB_PATH, tmp_path / "copy.db")
+    monkeypatch.setattr(db, "now", lambda conn: "2020-01-01 00:00:00.000")
+    day = device.save("notes", 1, "День")["rev"]
+    db._local.conn = None
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "copy.db")
+    evening = device.save("notes", 1, "Вечір")["rev"]
+    assert day.split("~")[0] == evening.split("~")[0] and day != evening
+    assert day not in record(device, "notes", 1)["history"]
+
+
+def test_a_copy_is_the_same_server_and_a_new_database_is_another(client, device, tmp_path, monkeypatch):  # noqa: F811
+    here = device.seen["server"]
+    db.init_db()
+    assert device.read().seen["server"] == here
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "new.db")
+    db.init_db()
+    assert device.read().seen["server"] != here
 
 
 def test_names_given_to_old_entries_are_the_same_in_every_copy(tmp_path, monkeypatch):
@@ -77,44 +80,16 @@ def test_names_given_to_old_entries_are_the_same_in_every_copy(tmp_path, monkeyp
     assert names[0] and names[0] == names[1]
 
 
-def test_a_write_to_what_is_gone_leaves_the_database_open_for_others(client):  # noqa: F811
-    for path, body in (
-        ("/api/collections/999", {"name": "Ніщо", "books": []}),
-        ("/api/quotes/999", {"text": "Ніщо"}),
-        ("/api/user/bookmarks/999", {"note": "Ніщо"}),
-    ):
-        assert client.put(path, json=body).status_code == 404
-        other = sqlite3.connect(db.DB_PATH, timeout=0)
-        other.execute("BEGIN IMMEDIATE")
-        other.close()
-
-
-def test_a_collection_takes_no_personal_book_of_another(client):  # noqa: F811
-    conn = db._get_conn()
-    conn.execute("UPDATE books SET owner_user_id = 'someone-else' WHERE id = 2")
-    conn.commit()
-    assert client.post("/api/collections", json={"name": "Дорога", "books": [1, 2]}).json()["books"] == [1]
-
-
-def test_a_book_this_server_does_not_have_is_no_change(client):  # noqa: F811
-    path = f"/api/collections/{client.post('/api/collections', json={'name': 'Дорога', 'books': [1]}).json()['id']}"
-    before = changes(client)["collections"]
-    assert client.put(path, json={"name": "Дорога", "books": [1, 999]}).json()["books"] == [1]
-    assert changes(client)["collections"] == before
-    client.put(path, json={"name": "Зима", "books": [1, 999]})
-    assert changes(client)["collections"] != before
-
-
-def test_settings_chosen_earlier_are_told_from_the_usual_ones(client):  # noqa: F811
+def test_settings_chosen_earlier_are_told_from_the_usual_ones(client, device):  # noqa: F811
     client.get("/api/user/settings")
     db.init_db()
-    assert "settings" not in changes(client)
+    assert not device.read().seen["records"]["settings"]
     client.put("/api/user/settings", json={"yearly_goal": 50})
     conn = db._get_conn()
     conn.execute("DELETE FROM user_changes")
     conn.commit()
     db.init_db()
-    assert not changes(client)["settings"][""]["deleted"]
+    assert record(device, "settings", "")["value"]["yearly_goal"] == 50
 
 
 def test_a_personal_book_shows_nothing_to_others(client):  # noqa: F811
@@ -140,4 +115,58 @@ def test_a_personal_book_shows_nothing_to_others(client):  # noqa: F811
 
 
 def test_an_account_of_a_former_server_is_not_known(client):  # noqa: F811
-    assert client.get("/api/auth/accounts/gone").json() == {"exists": False}
+    assert client.get("/api/auth/accounts/gone").json() == {"exists": False, "deleted": False}
+
+
+def test_records_of_an_earlier_version_have_no_version(client, device):  # noqa: F811
+    conn = db._get_conn()
+    conn.execute("INSERT INTO user_notes (user_id, book_id, note) VALUES (?, 1, 'Раніше')", (TEST_USER["user_id"],))
+    conn.commit()
+    row = record(device, "notes", 1)
+    assert row["value"] == "Раніше" and "rev" not in row
+    assert "rev" in device.write("notes", 1, "Тепер")
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("get", "/api/auth/me"),
+        ("post", "/api/auth/login"),
+        ("get", "/api/user/notes/all"),
+        ("get", "/api/quotes"),
+        ("delete", "/api/collections/1"),
+        ("put", "/api/books/1/notes"),
+        ("put", "/api/books/1/playback"),
+        ("get", "/api/progress"),
+        ("get", "/api/user/records"),
+    ],
+)
+def test_an_earlier_app_keeps_what_it_has(client, method, path):  # noqa: F811
+    """It takes what this server does not have for deleted. 503 makes it wait; at anything else it lets go."""
+    answer = client.request(method, path, headers={"X-Leerio-App": ""})
+    assert answer.status_code == 503
+
+
+def test_an_earlier_app_still_shows_the_catalog_and_signs_out(client):  # noqa: F811
+    for method, path in (("get", "/api/books"), ("get", "/api/books/1"), ("post", "/api/auth/logout")):
+        assert client.request(method, path, headers={"X-Leerio-App": ""}).status_code == 200
+
+
+def test_the_phone_may_read_the_refusal(client):  # noqa: F811
+    answer = client.get("/api/auth/me", headers={"X-Leerio-App": "", "Origin": "https://localhost"})
+    assert answer.headers["access-control-allow-origin"] == "https://localhost"
+
+
+def test_a_failed_request_leaves_nothing_open_to_the_next(client):  # noqa: F811
+    """Requests of one thread share a connection: a transaction left open refused the records and kept the lock."""
+    add = f"INSERT INTO user_settings (user_id) VALUES ('{TEST_USER['user_id']}')"
+    conn = db._get_conn()
+    conn.execute(add)
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(add)
+    assert not conn.in_transaction
+    conn.execute("UPDATE users SET name = name")  # broken off before its commit
+    assert conn.in_transaction
+    records.read(TEST_USER["user_id"])
+    assert not conn.in_transaction

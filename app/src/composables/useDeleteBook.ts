@@ -10,7 +10,6 @@ import { usePlayer } from './usePlayer'
 import { useRecords } from './useRecords'
 import { useToast } from './useToast'
 import { useUserBooks } from './useUserBooks'
-import { useAuth } from './useAuth'
 
 /** Deletes a listener's own book wherever it lives, with everything kept about it */
 export function useDeleteBook() {
@@ -24,7 +23,6 @@ export function useDeleteBook() {
   const { forgetBook, saveBookRecord } = useRecords()
   const { saveStatus } = useBookStatus()
   const { forgetPlace } = useLocalData()
-  const { isLoggedIn } = useAuth()
 
   async function removeFromItsPlace(id: string) {
     if (id.startsWith('fs:')) return removeFsBook(id)
@@ -61,9 +59,9 @@ export function useDeleteBook() {
     if (!confirm(t('myLibrary.removeConfirm', { title }))) return
     try {
       await saveStatus(id, undefined)
-      if (isLoggedIn.value) await api.setProgress(id, 0)
       if (player.currentBook.value?.id === id) player.closePlayer()
       await forgetPlace(id)
+      await saveBookRecord('progress', id, 0)
       await saveBookRecord('tags', id, [])
       toast.success(t('myLibrary.removedFs'))
     } catch (e) {

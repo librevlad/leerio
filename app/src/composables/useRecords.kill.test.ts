@@ -8,7 +8,6 @@ vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(true) }) }))
 const online = ref(true)
 vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: online }), onReconnectPermanent: vi.fn() }))
 const server = await vi.hoisted(async () => (await import('../test/server')).fakeServer())
-const { data } = server
 vi.mock('../api', () => ({ api: server.api }))
 
 async function openApp() {
@@ -49,9 +48,9 @@ async function apart() {
   await sync()
   server.put('notes', '7', 'Початок\nзвідти')
   server.put('tags', '7', ['дорога'])
-  server.change('bookmarks', data.bookmarks[0]!.id, { note: 'а\nзвідти' })
-  server.change('collections', data.collections[0]!.id, { books: [1, 3] })
-  server.add('quotes', undefined, { text: 'Звідти', book: '', author: '', book_id: 7, ts: '' })
+  server.change('bookmarks', server.data.bookmarks[0]!, { note: 'а\nзвідти' })
+  server.change('collections', server.data.collections[0]!, { books: [1, 3] })
+  server.add('quotes', { text: 'Звідти', book_id: 7 })
   online.value = true
 }
 
@@ -68,10 +67,10 @@ async function outcome() {
     collections: (await records.getCollections()).map(({ name, books }) => [name, books]),
   }
   const there = {
-    quotes: data.quotes.map((q) => q.text).sort(),
-    bookmarks: data.bookmarks.map((b) => b.note).sort(),
-    note: data.notes['7'],
-    books: data.collections.map(({ books }) => [...books].sort()),
+    quotes: server.data.quotes.map((q) => q.text).sort(),
+    bookmarks: server.data.bookmarks.map((b) => b.note).sort(),
+    note: server.data.notes['7'],
+    books: server.data.collections.map(({ books }) => [...books].sort()),
   }
   return { here, there }
 }

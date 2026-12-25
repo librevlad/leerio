@@ -10,14 +10,16 @@
  *   const pct = await local.getProgress('book-123')  // 42
  */
 import { STORAGE } from '../constants/storage'
-import { assertOwnData } from '../utils/sessionAccount'
+import { isAbsentBook, movedBooks, type KnownBook } from '../utils/bookNumbers'
+import { deviceBook } from '../utils/deviceBook'
+import { exclusive } from '../utils/exclusive'
+import { assertOwnData, tracked } from '../utils/sessionAccount'
 import { mergeList, mergeText } from '../utils/merge'
 import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
 import type {
   Bookmark,
   BookRecords,
-  ServerBookmark,
   Synced,
   SyncedEntry,
   Quote,
@@ -52,6 +54,8 @@ const quoteStore = createStore('leerio-quotes', 'quotes')
 const collectionStore = createStore('leerio-collections', 'collections')
 /** How records stand with the server: a `Synced` for `notes:7` */
 const syncStore = createStore('leerio-synced', 'synced')
+/** An earlier version: when a note, tags or a rating the server has not heard of were changed, as `notes:7` */
+const formerPendingStore = createStore('leerio-pending', 'pending')
 const settingsStore = createStore('leerio-settings', 'settings')
 const trackMetaStore = createStore('leerio-track-meta', 'track-meta')
 const booksStore = createStore('leerio-books-meta', 'books-meta')
@@ -95,14 +99,43 @@ export async function readMemoryData() {
   return { notes, bookmarks: kept, quotes }
 }
 
+/** An entry of an earlier version: `serverId` is its number on the server, `dirty` says that the server has not heard */
+interface FormerEntry extends SyncedEntry {
+  serverId?: number
+  dirty?: boolean
+}
+
+/** The server has named its entries of that time by their number and time: that number tells two names are one */
+const FORMER_NAME = /^\d+ /
+export const nameOf = (uid: string) => FORMER_NAME.exec(uid)?.[0] ?? uid
+
+function readEntry<T extends SyncedEntry>(stored: T, made: string): T {
+  if (!('serverId' in stored || 'dirty' in stored)) return stored
+  const { serverId, dirty, ...entry } = stored as T & FormerEntry
+  return {
+    ...entry,
+    uid: entry.uid ?? (serverId ? `${serverId} ${made}` : undefined),
+    ...(dirty && { at: entry.at ?? Date.now() }),
+  } as unknown as T
+}
+const readQuote = (quote: Quote) => readEntry(quote, quote.ts)
+/** Earlier versions kept the server's numbers, of books and of collections: ours are times */
+function readCollection(stored: Collection): Collection {
+  const { uid, id, created } = stored
+  const former = !uid && !('serverId' in stored) && id < Date.parse('2020-01-01')
+  const col = former ? { ...stored, uid: `${id} ${created}` } : stored
+  return { ...readEntry(col, created), books: col.books.map(String) }
+}
+const readRow = { quotes: readQuote, collections: readCollection } as Record<string, (row: unknown) => ListEntry>
+
 /** How an entry of a list stands with the server of one account means nothing in a file */
-const SERVER_SIDE = new Set(['serverId', 'base', 'seen', 'past', 'sent', 'at'])
+const SERVER_SIDE = new Set(['base', 'seen', 'past', 'sent', 'at'])
 const unsynced = <T extends SyncedEntry>(entry: T) =>
   Object.fromEntries(Object.entries(entry).filter(([key]) => !SERVER_SIDE.has(key))) as unknown as T
 const LISTS = ['quotes', 'collections']
 
 function portable(store: string, value: unknown): unknown {
-  if (LISTS.includes(store)) return unsynced(value as SyncedEntry)
+  if (LISTS.includes(store)) return unsynced(readRow[store]!(value))
   if (store === 'bookmarks') {
     return (value as StoredBookmark[])
       .map(readBookmark)
@@ -112,6 +145,11 @@ function portable(store: string, value: unknown): unknown {
   return value
 }
 
+/** Books of the catalog the saved content is about: another server may know them by other numbers */
+export async function exportBooks(): Promise<KnownBook[]> {
+  return booksMet(await readAccountData())
+}
+
 export async function exportLocalData(): Promise<BackupData> {
   const data: BackupData = {}
   for (const [name, store] of Object.entries(backupStores)) {
@@ -119,6 +157,21 @@ export async function exportLocalData(): Promise<BackupData> {
     data[name] = rows.map(([key, value]) => [String(key), portable(name, value)])
   }
   return data
+}
+
+/**
+ * What was kept elsewhere under the numbers books have here; `books` — what its own numbers mean. A book that is not
+ * known here yet is remembered, and the next sync asks the server for its number.
+ */
+export async function inNumbersOfHere<T extends AccountData>(data: T, books: KnownBook[]): Promise<T> {
+  const here = await numberedBooks()
+  const moved = movedBooks(books, [...here.values()])
+  for (const book of books) {
+    const id = moved.get(book.id) ?? book.id
+    if ((await get(id, booksStore)) === undefined) await idb.set(id, namedBook({ ...book, id }), booksStore)
+  }
+  localStorage.removeItem(STORAGE.SERVER)
+  return renumbered(data, moved) as T
 }
 
 /** What is here stays; texts, tags and bookmarks of the file are put next to it */
@@ -143,20 +196,21 @@ type Rows = [IDBValidKey, unknown][]
 
 /** One and the same: a quote by its text, a collection by its name */
 function isTwin(a: ListEntry, b: ListEntry): boolean {
-  if (a.uid && a.uid === b.uid) return true
-  if (!a.deleted !== !b.deleted || (a.serverId && b.serverId && a.serverId !== b.serverId)) return false
+  if (a.uid && b.uid && nameOf(a.uid) === nameOf(b.uid)) return true
+  if (!a.deleted !== !b.deleted || (a.seen && b.seen)) return false
   if ('name' in a) return 'name' in b && a.name.trim() === b.name.trim()
   return 'text' in b && a.text === b.text && a.book === b.book
 }
 
 /** The server knows the entry by its own name for it, if it knows it at all */
-const uidOf = (here: SyncedEntry, added: SyncedEntry) => (here.serverId ? here : added).uid
+const uidOf = (here: SyncedEntry, added: SyncedEntry) => (here.seen ? here : added).uid
 
 /** Entries added to a list: `join` puts together two that are one and the same */
 async function addToList(store: Store, rows: Rows, join: (here: ListEntry, added: ListEntry) => ListEntry) {
-  const here = ((await entries(store)) as [IDBValidKey, ListEntry][]).map(([, entry]) => entry)
+  const read = store === quoteStore ? readRow.quotes! : readRow.collections!
+  const here = (await entries(store)).map(([, entry]) => read(entry))
   for (const [, row] of rows) {
-    const added = row as ListEntry
+    const added = read(row)
     const twin = here.find((entry) => isTwin(entry, added))
     const next = twin ? join(twin, added) : added
     if (twin) {
@@ -180,14 +234,14 @@ async function addToList(store: Store, rows: Rows, join: (here: ListEntry, added
 const stashStore = createStore('leerio-account-stash', 'stash')
 
 /** Places of books, whatever store they are in: kept under `localStorage` in the dump */
-const LOCAL = 'localStorage'
+export const LOCAL = 'localStorage'
 
 /** Stores keyed by book. The rest hold one person's lists and settings as a whole. */
 const byBook = new Set(['statuses', 'progress', 'positions', 'bookmarks', 'notes', 'tags', 'ratings'])
 
 /** Catalog and uploaded books live on the server; fs: and lb: books live on the device */
 export function isServerBook(bookId: string): boolean {
-  return /^(\d+$|ub:)/.test(bookId)
+  return /^(\d+$|ub:)/.test(bookId) || isAbsentBook(bookId)
 }
 
 /** Only catalog books have records on the server */
@@ -221,12 +275,172 @@ function readJson(raw: string | null | undefined): unknown {
 export type AccountData = Record<string, [IDBValidKey, unknown][]>
 
 export async function readAccountData(): Promise<AccountData> {
+  await takeFormerPending()
   const data: AccountData = {}
   for (const [name, store] of Object.entries(personalStores)) {
     data[name] = (await entries(store)).filter(([key]) => belongsToAccount(name, String(key)))
   }
   data[LOCAL] = accountLocalKeys().map((key) => [key, localStorage.getItem(key)])
+  data[BOOKS] = (await booksMet(data)).map((book) => [book.id, book])
   return data
+}
+
+/** What an earlier version has not sent is marked as we do it */
+async function takeFormerPending(rows?: AccountData[string]): Promise<void> {
+  for (const [key, at] of rows ?? (await entries(formerPendingStore))) {
+    const row = await get<Synced>(key, syncStore)
+    if (row?.at === undefined) await idb.set(key, { ...row, at }, syncStore)
+    if (!rows) await idb.del(key, formerPendingStore)
+  }
+}
+
+// ── Numbers of books ──────────────────────────────────────────────
+
+/** Books by which the numbers in the dump are understood on another server */
+const BOOKS = 'books'
+
+/** A book of which no more than that is known, in the shape of the others */
+const namedBook = (book: KnownBook): Book => ({
+  ...deviceBook({ ...book, tracks: [] }),
+  mp3_count: undefined,
+  folder: book.folder,
+})
+const knownBook = ({ id, folder, title, author }: KnownBook): KnownBook => ({ id, folder, title, author })
+
+async function readCatalog(): Promise<Book[]> {
+  return (await get<Book[]>(CATALOG_KEY, booksStore)) ?? []
+}
+
+/** By number: as the catalog had it last, then as it was when it was opened */
+async function numberedBooks(): Promise<Map<string, KnownBook>> {
+  const rows = (await entries(booksStore)) as [IDBValidKey, Book | Book[]][]
+  const met = rows.flatMap(([key, value]) => (key === CATALOG_KEY || !Array.isArray(value) ? value : []))
+  const books = [...met.filter((book) => isServerBook(book.id)), ...(await readCatalog())]
+  return new Map(books.map((book) => [book.id, knownBook(book)]))
+}
+
+/** The ones something in `data` is about */
+async function booksMet(data: AccountData): Promise<KnownBook[]> {
+  const about = new Set(Object.entries(data).flatMap(([name, rows]) => rows.flatMap((row) => numbersIn(name, row))))
+  return [...(await numberedBooks()).values()].filter(({ id }) => about.has(id))
+}
+
+const PLACE_KEYS = [STORAGE.POSITION_PREFIX, STORAGE.BOOK_RATE_PREFIX]
+
+function numbersIn(name: string, [key, value]: [IDBValidKey, unknown]): string[] {
+  const id = String(key)
+  if (name === 'quotes') return [(value as Quote).bookId ?? '']
+  if (name === 'collections') return (value as Collection).books.map(String)
+  if (name === 'synced') return [id.slice(id.indexOf(':') + 1)]
+  if (name === LOCAL)
+    return PLACE_KEYS.filter((prefix) => id.startsWith(prefix)).map((prefix) => id.slice(prefix.length))
+  return [id]
+}
+
+/** The same data with the numbers books have now. Two books that have become one are put together. */
+function renumbered(data: AccountData, moved: Map<string, string>): AccountData {
+  if (!moved.size) return data
+  const now = (id: string) => moved.get(id) ?? id
+  const books = <T extends { books: string[] } | undefined>(content: T): T =>
+    content && { ...content, books: [...new Set(content.books.map((id) => now(String(id))))] }
+
+  function row(name: string, [key, value]: [IDBValidKey, unknown]): [IDBValidKey, unknown] {
+    const id = String(key)
+    if (name === 'quotes') {
+      const quote = value as Quote
+      return [key, quote.bookId ? { ...quote, bookId: now(quote.bookId) } : quote]
+    }
+    if (name === 'collections') {
+      const col = value as Collection
+      const sent = col.sent && { ...col.sent, value: books(col.sent.value), from: books(col.sent.from) }
+      return [key, { ...books(col), ...(col.base && { base: books(col.base) }), ...(sent && { sent }) }]
+    }
+    if (name === 'synced') {
+      const at = id.indexOf(':') + 1
+      return [id.slice(0, at) + now(id.slice(at)), value]
+    }
+    if (name === LOCAL) {
+      const prefix = PLACE_KEYS.find((p) => id.startsWith(p))
+      if (prefix) return [prefix + now(id.slice(prefix.length)), value]
+      const last = id === STORAGE.LAST_PLAYED && (readJson(value as string) as { id?: string } | null)
+      return [key, last && last.id ? JSON.stringify({ ...last, id: now(last.id) }) : value]
+    }
+    return [byBook.has(name) ? now(id) : key, value]
+  }
+
+  const next: AccountData = {}
+  for (const [name, rows] of Object.entries(data)) {
+    const joined = new Map<IDBValidKey, unknown>()
+    for (const [key, value] of rows.map((one) => row(name, one))) {
+      joined.set(key, joined.has(key) && name !== LOCAL ? joinRow(name, joined.get(key), value) : value)
+    }
+    next[name] = [...joined]
+  }
+  return next
+}
+
+/** What is put in place of what is here: written down first, so that a killed app goes on with it */
+const renumberStore = createStore('leerio-renumber', 'renumber')
+interface Renumbering {
+  data: AccountData
+  /** Numbers that mean other books now */
+  former: string[]
+  /** Books this server does not have */
+  absent: Book[]
+  /** Chapters of the books, by the new numbers */
+  chapters: [string, Track[]][]
+}
+
+export async function finishRenumbering(): Promise<void> {
+  const unfinished = await get<Renumbering>('data', renumberStore)
+  if (!unfinished) return
+  const { data, former, absent, chapters } = unfinished
+  for (const [name, store] of Object.entries(personalStores)) {
+    const next = new Map((data[name] ?? []).map(([key, value]) => [String(key), [key, value] as const]))
+    for (const key of await keys(store)) {
+      if (belongsToAccount(name, String(key)) && !next.has(String(key))) await idb.del(key, store)
+    }
+    for (const [key, value] of next.values()) await idb.set(key, value, store)
+  }
+  const local = new Map(data[LOCAL] as [string, string][])
+  for (const key of accountLocalKeys()) if (!local.has(key)) localStorage.removeItem(key)
+  for (const [key, value] of local) localStorage.setItem(key, value)
+  // What was seen under the former numbers: it is another book's now
+  for (const id of former) await Promise.all([booksStore, trackMetaStore].map((store) => idb.del(id, store)))
+  for (const book of absent) await idb.set(book.id, book, booksStore)
+  for (const [id, tracks] of chapters) await idb.set(id, tracks, trackMetaStore)
+  await idb.del('data', renumberStore)
+}
+
+type CatalogListener = (known: Map<string, KnownBook>, catalog: KnownBook[]) => Promise<void>
+const catalogListeners: CatalogListener[] = []
+/** Runs when the catalog of a server comes, which may know the books `known` here by other numbers */
+export const onCatalog = (listener: CatalogListener) => void catalogListeners.push(listener)
+
+/** `books` as this server has them: what is kept about them goes by their numbers here. Returns the rest of the catalog. */
+async function takeNumbers(books: KnownBook[]): Promise<Book[]> {
+  assertOwnData()
+  await finishRenumbering()
+  const known = await numberedBooks()
+  for (const follow of catalogListeners) await follow(known, books).catch(() => {}) // the next catalog tries again
+  const moved = movedBooks([...known.values()], books)
+  const stay = (await readCatalog()).filter(({ id }) => !moved.has(id))
+  if (!moved.size) return stay
+  const absent = [...moved]
+    .filter(([, id]) => isAbsentBook(id))
+    .map(([was, id]) => namedBook({ ...known.get(was)!, id }))
+  const chapters = await Promise.all(
+    [...moved].map(async ([was, id]) => [id, await get<Track[]>(was, trackMetaStore)] as const),
+  )
+  const next: Renumbering = {
+    data: renumbered(await readAccountData(), moved),
+    former: [...moved.keys()],
+    absent,
+    chapters: chapters.filter((row): row is [string, Track[]] => !!row[1]),
+  }
+  await idb.set('data', next, renumberStore)
+  await finishRenumbering()
+  return stay
 }
 
 export async function clearAccountData(): Promise<void> {
@@ -272,8 +486,8 @@ function joinBookmarks(mine: Bookmark[], saved: Bookmark[]): Bookmark[] {
   for (const b of saved) {
     const at = list.findIndex(
       (m) =>
-        (m.uid && m.uid === b.uid) ||
-        (m.track === b.track && m.time === b.time && (!m.serverId || !b.serverId || m.serverId === b.serverId)),
+        (m.uid && b.uid && nameOf(m.uid) === nameOf(b.uid)) ||
+        (m.track === b.track && m.time === b.time && !(m.seen && b.seen)),
     )
     const twin = list[at]
     if (twin) {
@@ -287,23 +501,28 @@ function joinBookmarks(mine: Bookmark[], saved: Bookmark[]): Bookmark[] {
 }
 
 /** Put saved data next to what is here. Repeating it changes nothing. */
-export async function addAccountData(data: AccountData): Promise<void> {
+export async function addAccountData(saved: AccountData): Promise<void> {
+  const data = await inNumbersOfHere(
+    saved,
+    (saved[BOOKS] ?? []).map(([, book]) => book as KnownBook),
+  )
+  if (data.pending) await takeFormerPending(data.pending)
   for (const [name, store] of Object.entries(personalStores)) {
     const rows = data[name] ?? []
     if (LISTS.includes(name)) {
       await addToList(store, rows, (here, saved) => ({ ...here, ...saved }) as ListEntry)
       continue
     }
-    for (const [key, saved] of rows) {
+    for (const [key, value] of rows) {
       const mine = await get(key, store)
-      await idb.set(key, mine === undefined ? saved : joinRow(name, mine, saved), store)
+      await idb.set(key, mine === undefined ? value : joinRow(name, mine, value), store)
     }
   }
-  for (const [name, saved] of data[LOCAL] ?? []) {
+  for (const [name, value] of data[LOCAL] ?? []) {
     const key = String(name)
     const mine = localStorage.getItem(key)
-    if (mine === null || updatedAt(readJson(saved as string)) > updatedAt(readJson(mine))) {
-      localStorage.setItem(key, saved as string)
+    if (mine === null || updatedAt(readJson(value as string)) > updatedAt(readJson(mine))) {
+      localStorage.setItem(key, value as string)
     }
   }
 }
@@ -333,7 +552,7 @@ export function unsyncedAccountData(data: AccountData): AccountData {
   const known = Object.entries(data).filter(([name]) => name !== 'synced')
   const rows = known.map(([name, list]): [string, AccountData[string]] => {
     const kept = list.filter(([, value]) => !(value as SyncedEntry | null)?.deleted)
-    return [name, kept.map(([key, value]) => [key, portable(name, value)])]
+    return [name, name === 'pending' ? [] : kept.map(([key, value]) => [key, portable(name, value)])]
   })
   return Object.fromEntries(rows)
 }
@@ -344,13 +563,23 @@ export const writeAccountStash = (account: string, data: AccountData) => idb.set
 export const deleteAccountStash = (account: string) => idb.del(account, stashStore)
 
 /** Earlier versions kept the server's rows as they came: `track_index`/`position` instead of ours */
-type StoredBookmark = Bookmark | ServerBookmark
+type StoredBookmark = Bookmark | FormerBookmark
+interface FormerBookmark {
+  id: number
+  track_index: number
+  position: number
+  note: string
+  created_at: string
+}
 
 function readBookmark(b: StoredBookmark): Bookmark {
+  if ('track_index' in b) {
+    const { id, track_index: track, position: time, note, created_at: ts } = b
+    return { id, uid: `${id} ${ts}`, track, time, note, base: note, ts }
+  }
   // Without `base` it is of an earlier version too: `dirty` said there that the server has another note
-  if (!('track_index' in b)) return b.serverId && !('base' in b || 'dirty' in b) ? { ...b, base: b.note } : b
-  const { id, track_index: track, position: time, note, created_at: ts } = b
-  return { id, serverId: id, track, time, note, base: note, ts }
+  const known = 'serverId' in b && !('base' in b || 'dirty' in b)
+  return readEntry(known ? { ...b, base: b.note } : b, b.ts)
 }
 
 /** A bookmark and its book */
@@ -364,8 +593,9 @@ export function useLocalData() {
     return get<number>(bookId, progressStore)
   }
 
+  /** A book marked as finished stays so, wherever it is opened */
   async function setProgress(bookId: string, percent: number): Promise<void> {
-    await set(bookId, percent, progressStore)
+    await set(bookId, (await getRecord('statuses', bookId)) === 'done' ? 100 : percent, progressStore)
   }
 
   async function getAllProgress(): Promise<Record<string, number>> {
@@ -503,6 +733,7 @@ export function useLocalData() {
 
   /** Key → how the record stands with the server. Of lists, only the entries that are gone are here */
   async function getSyncRows<T>(kind: SyncKind): Promise<Map<string, Synced<T>>> {
+    await takeFormerPending()
     const rows = (await entries(syncStore)) as [IDBValidKey, Synced<T>][]
     const own = rows.filter(([key]) => String(key).startsWith(kind + ':'))
     return new Map(own.map(([key, row]) => [String(key).slice(kind.length + 1), row]))
@@ -546,7 +777,7 @@ export function useLocalData() {
   // ── Quotes and collections ───────────────────────────────────
   /** With the ones deleted here that the server still has to delete */
   async function storedQuotes(): Promise<Quote[]> {
-    return ((await entries(quoteStore)) as [IDBValidKey, Quote][]).map(([, v]) => v)
+    return ((await entries(quoteStore)) as [IDBValidKey, Quote][]).map(([, v]) => readQuote(v))
   }
 
   async function getQuotes(): Promise<Quote[]> {
@@ -569,9 +800,7 @@ export function useLocalData() {
   }
 
   async function storedCollections(): Promise<Collection[]> {
-    const all = (await entries(collectionStore)) as [IDBValidKey, Collection][]
-    // Earlier versions kept the server's numbers
-    return all.map(([, v]) => ({ ...v, books: v.books.map(String) }))
+    return ((await entries(collectionStore)) as [IDBValidKey, Collection][]).map(([, v]) => readCollection(v))
   }
 
   async function getCollections(): Promise<Collection[]> {
@@ -597,17 +826,27 @@ export function useLocalData() {
 
   // ── Books Metadata (offline browsing, titles in Memory) ─────────────
   async function getBooks(): Promise<Book[]> {
-    return (await get<Book[]>(CATALOG_KEY, booksStore)) ?? []
+    return readCatalog()
   }
 
-  async function setBooks(books: Book[]): Promise<void> {
-    await set(CATALOG_KEY, books, booksStore)
-  }
+  /** The catalog of this server; one the device has not met may have given its books other numbers */
+  const setBooks = (books: Book[]) =>
+    tracked(
+      exclusive('leerio-records', async () => {
+        const before = await takeNumbers(books)
+        const here = new Set(books.map(({ id }) => id))
+        // The number may be given to another book later
+        for (const book of before) if (!here.has(book.id)) await idb.set(book.id, book, booksStore)
+        await set(CATALOG_KEY, books, booksStore)
+      }),
+    )
 
   /** A server book that was opened or listened to, a book of a restored backup: neither is in the public catalog */
   async function rememberBook(book: Book): Promise<void> {
     // A copy without Vue's proxies, which IndexedDB refuses
-    await set(book.id, JSON.parse(JSON.stringify(book)), booksStore)
+    const copy = JSON.parse(JSON.stringify(book)) as Book
+    if (isCatalogBook(book.id)) await tracked(exclusive('leerio-records', () => takeNumbers([copy])))
+    await set(book.id, copy, booksStore)
   }
 
   async function getSeenBook(bookId: string): Promise<Book | undefined> {

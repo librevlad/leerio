@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { ref } from 'vue'
 import i18n from '../i18n'
 import HistoryView from './HistoryView.vue'
 
@@ -10,6 +11,11 @@ const api = vi.hoisted(() => ({
   clearHistory: vi.fn(),
 }))
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '' }))
+
+const isLoggedIn = ref(true)
+vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn }) }))
+const push = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
 async function open() {
   const w = mount(HistoryView, {
@@ -29,6 +35,20 @@ beforeEach(() => {
 })
 
 describe('History', () => {
+  it('a guest is offered to sign in', async () => {
+    i18n.global.locale.value = 'ru'
+    isLoggedIn.value = false
+    api.getHistory.mockRejectedValue(new Error('Not authenticated'))
+    const w = await open()
+    isLoggedIn.value = true
+    expect(w.text()).not.toContain('Повторить')
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Войти')!
+      .trigger('click')
+    expect(push).toHaveBeenCalledWith('/login')
+  })
+
   it.each([
     ['ru', '8 марта 2026', '15:05'],
     ['uk', '8 березня 2026', '15:05'],

@@ -19,6 +19,7 @@ import { useRecords } from '@/composables/useRecords'
 import { api } from '@/api'
 import { STORAGE } from '@/constants/storage'
 import { serverBookCover } from '@/utils/bookCover'
+import { isAbsentBook } from '@/utils/bookNumbers'
 import { ApiError } from '@/utils/apiError'
 import { coverFile } from '@/utils/cover'
 import { errorText } from '@/utils/errorText'
@@ -158,7 +159,7 @@ const allItems = computed<UnifiedItem[]>(() => {
     add({ id, title, author, reader, coverSrc, trackCount: mp3_count, addedAt: created_at }, 'uploaded')
   }
   for (const { id, title, author, reader, has_cover, mp3_count } of knownBooks.value.values()) {
-    if (!isCatalogBook(id) || !isMine(id)) continue
+    if (!(isCatalogBook(id) || isAbsentBook(id)) || !isMine(id)) continue
     add({ id, title, author, reader, coverSrc: has_cover ? serverBookCover(id) : undefined, trackCount: mp3_count })
   }
   return [...result.values()]
@@ -244,7 +245,7 @@ const reload = () => Promise.all([loadUserBooks(), loadCatalog(), loadSeen().cat
 onReconnect(() => void reload())
 /** What the server has of this listener did not come: the books of the device are not all there is */
 const serverError = computed(() => (isLoggedIn.value && (userBooksError.value ?? catalogError.value)) || null)
-const serverErrorText = computed(() => (saidByBar() ? undefined : errorText(serverError.value)))
+const serverErrorText = computed(() => (!serverError.value || saidByBar() ? undefined : errorText(serverError.value)))
 
 onMounted(async () => {
   await Promise.all([reload(), loadTTSJobs()])
@@ -390,7 +391,7 @@ async function uploadToCloud(item: UnifiedItem) {
       @update:model-value="chosenTag = $event === activeTag ? '' : $event"
     />
 
-    <div v-if="serverError && items.length" class="card mb-5 flex items-center gap-3 py-1.5 pr-2 pl-4">
+    <div v-if="serverErrorText && items.length" class="card mb-5 flex items-center gap-3 py-1.5 pr-2 pl-4">
       <p class="min-w-0 flex-1 text-[13px] text-(--t2)">{{ serverErrorText }}</p>
       <button class="btn btn-ghost min-h-11 shrink-0" @click="reload">{{ t('common.retry') }}</button>
     </div>

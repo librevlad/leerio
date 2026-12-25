@@ -16,6 +16,9 @@ vi.mock('../composables/useLocalBooks', async (original) => ({
   useLocalBooks: () => ({ addLocalBook }),
 }))
 
+const loadBook = vi.hoisted(() => vi.fn())
+vi.mock('../composables/usePlayer', () => ({ usePlayer: () => ({ loadBook }) }))
+
 beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
@@ -43,11 +46,13 @@ async function toLastStep(...names: string[]) {
   return { w, press }
 }
 
-it('the first book gets its files in reading order and opens in My Library', async () => {
+it('the first book gets its files in reading order, plays, and opens in My Library', async () => {
+  addLocalBook.mockResolvedValueOnce({ id: 'lb:1', title: 'Чехов', author: '', tracks: [{}, {}], addedAt: '' })
   const { press } = await toLastStep('Чехов - 10.mp3', 'Чехов - 2.mp3')
   await press('Начать слушать')
   await flushPromises()
   expect(addLocalBook.mock.calls[0]![0].map((f: File) => f.name)).toEqual(['Чехов - 2.mp3', 'Чехов - 10.mp3'])
+  expect(loadBook.mock.calls[0]![0]).toMatchObject({ id: 'lb:1', mp3_count: 2 })
   expect(push).toHaveBeenCalledWith('/my-library')
 })
 

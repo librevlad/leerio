@@ -77,6 +77,6 @@ async def send_account_deletion_code(to: str, code: str) -> bool:
         return False
     return await send_email(
         to,
-        "Leerio account deletion confirmation",
-        f"Code: {code}\nExpires in 15 minutes. Do not share it. Ignore this email if you did not request deletion.",
+        "Удаление аккаунта Leerio",
+        f"Код подтверждения: {code}\n\nДействителен 15 минут.\n\nЕсли вы не удаляли аккаунт в Leerio, проигнорируйте это письмо.",
     )
