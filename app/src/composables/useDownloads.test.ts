@@ -47,6 +47,8 @@ const audioFiles = () => [...disk.keys()].filter((path) => path.startsWith('leer
 
 beforeEach(() => {
   disk.clear()
+  api.getBooks.mockReset().mockResolvedValue([])
+  api.getUserBooks.mockReset().mockResolvedValue([])
   downloadFile.mockReset().mockImplementation(async ({ url, path }) => void disk.set(path, url))
 })
 

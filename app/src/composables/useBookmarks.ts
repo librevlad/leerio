@@ -1,9 +1,8 @@
 /**
  * Bookmarks of one book: add, change the note, delete.
  *
- * The phone's list is the one the screens read; the server copy (catalog books of a signed-in
- * listener) follows it. A change made offline stays marked here and `reconcileBookmarks`,
- * called by sync, brings both sides together.
+ * The phone's list is the one the screens read. `reconcileBookmarks` brings it together with the server's
+ * (catalog books of a signed-in listener): after each change and with every sync.
  */
 import { ref, watch, type Ref } from 'vue'
 import { api } from '../api'
@@ -39,8 +38,6 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
   const { isOnline } = useNetwork()
   const bookmarks = ref<Bookmark[]>([])
 
-  const canPush = (id: string) => isLoggedIn.value && isOnline.value && isCatalogBook(id)
-
   async function load() {
     const id = bookId.value
     const list = id ? await local.getBookmarks(id).catch(() => []) : []
@@ -48,53 +45,35 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
     bookmarks.value = list.sort((a, b) => a.track - b.track || a.time - b.time)
   }
 
+  /** What was changed here is on the screen by now; the server may know of another change of the same mark */
+  async function changed(id: string) {
+    await load()
+    if (!isLoggedIn.value || !isOnline.value || !isCatalogBook(id)) return
+    await reconcileBookmarks(local).catch(() => {}) // the next sync tries again
+    await load()
+  }
+
   async function add(track: number, time: number, note = '') {
     const id = bookId.value
     if (!id) return
-    const entry = await local.addBookmark(id, { track, time, note, ts: new Date().toISOString() })
-    await load()
-    if (!canPush(id)) return
-    try {
-      const row = await api.addBookmark(id, track, time, note)
-      await local.patchBookmark(id, entry.id, { serverId: row.id, base: note })
-      await load()
-    } catch {
-      /* sync pushes it later */
-    }
+    await local.addBookmark(id, { track, time, note, ts: new Date().toISOString() })
+    await changed(id)
   }
 
   async function setNote(bm: Bookmark, note: string) {
     const id = bookId.value
     if (!id) return
     await local.patchBookmark(id, bm.id, { note })
-    await load()
-    const { serverId } = bookmarks.value.find((b) => b.id === bm.id) ?? bm
-    if (!serverId || !canPush(id)) return
-    try {
-      await api.updateBookmark(serverId, note)
-      await local.patchBookmark(id, bm.id, { base: note })
-    } catch {
-      /* sync pushes it later */
-    }
+    await changed(id)
   }
 
   async function remove(bm: Bookmark) {
     const id = bookId.value
     if (!id) return
-    const serverId = bookmarks.value.find((b) => b.id === bm.id)?.serverId ?? bm.serverId
-    if (!serverId) {
-      await local.removeBookmark(id, bm.id)
-      return load()
-    }
-    await local.patchBookmark(id, bm.id, { deleted: true })
-    await load()
-    if (!canPush(id)) return
-    try {
-      await api.removeBookmark(serverId)
-      await local.removeBookmark(id, bm.id)
-    } catch {
-      /* sync deletes it later */
-    }
+    const { serverId } = bookmarks.value.find((b) => b.id === bm.id) ?? bm
+    if (serverId) await local.patchBookmark(id, bm.id, { deleted: true })
+    else await local.removeBookmark(id, bm.id)
+    await changed(id)
   }
 
   watch(bookId, load, { immediate: true })
@@ -102,8 +81,17 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
   return { bookmarks, load, add, setNote, remove }
 }
 
+/** One after another: two at once would send a new mark twice */
+let running: Promise<unknown> = Promise.resolve()
+
 /** Push what changed here, take what changed elsewhere. */
-export async function reconcileBookmarks(local: ReturnType<typeof useLocalData>): Promise<void> {
+export function reconcileBookmarks(local: ReturnType<typeof useLocalData>): Promise<void> {
+  const next = running.then(() => reconcile(local))
+  running = next.catch(() => {})
+  return next
+}
+
+async function reconcile(local: ReturnType<typeof useLocalData>): Promise<void> {
   const server = await api.getAllBookmarksMap()
   const mine = await local.getAllBookmarks()
   const books = new Set([...Object.keys(server), ...Object.keys(mine).filter(isCatalogBook)])

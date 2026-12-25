@@ -1442,6 +1442,17 @@ describe('position across switches', () => {
     await takeRemotePosition('b')
     expect(label.value).toBe(2)
   })
+
+  it('a book never opened stays so: the empty answer of the server is no place', async () => {
+    vi.mocked(api.getPlaybackPosition).mockResolvedValueOnce({
+      track_index: 0,
+      position: 0,
+      filename: '',
+      updated: null,
+    })
+    await takeRemotePosition('never')
+    expect(resumePosition('never')).toBeNull()
+  })
 })
 
 describe('the end of a chapter and of the book', () => {

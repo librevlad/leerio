@@ -251,6 +251,9 @@ function joinRow(store: string, mine: unknown, saved: unknown): unknown {
       return mergeList({ mine: mine as string[], theirs: saved as string[] })
     case 'bookmarks':
       return joinBookmarks((mine as StoredBookmark[]).map(readBookmark), (saved as StoredBookmark[]).map(readBookmark))
+    case 'synced':
+      // Already in touch with the server: `saved` is what was put aside before that
+      return 'base' in (mine as SyncRow) ? mine : saved
     default:
       return saved
   }
@@ -260,12 +263,12 @@ function joinBookmarks(mine: Bookmark[], saved: Bookmark[]): Bookmark[] {
   const list = [...mine]
   for (const b of saved) {
     const at = list.findIndex(
-      (m) => m.track === b.track && m.time === b.time && (!m.serverId || m.serverId === b.serverId),
+      (m) => m.track === b.track && m.time === b.time && (!m.serverId || !b.serverId || m.serverId === b.serverId),
     )
     const twin = list[at]
     if (twin) {
       const note = mergeText({ mine: twin.note, theirs: b.note }) ?? ''
-      list[at] = { ...b, id: twin.id, note, deleted: twin.deleted && b.deleted }
+      list[at] = { ...twin, ...b, id: twin.id, note, deleted: twin.deleted && b.deleted }
     } else {
       list.push(list.some((m) => m.id === b.id) ? { ...b, id: Math.max(...list.map((m) => m.id)) + 1 } : b)
     }
@@ -303,7 +306,8 @@ export const deleteAccountStash = (account: string) => idb.del(account, stashSto
 type StoredBookmark = Bookmark | ServerBookmark
 
 function readBookmark(b: StoredBookmark): Bookmark {
-  if (!('track_index' in b)) return b
+  // Without `base` it is of an earlier version too: `dirty` said there that the server has another note
+  if (!('track_index' in b)) return b.serverId && !('base' in b || 'dirty' in b) ? { ...b, base: b.note } : b
   const { id, track_index: track, position: time, note, created_at: ts } = b
   return { id, serverId: id, track, time, note, base: note, ts }
 }

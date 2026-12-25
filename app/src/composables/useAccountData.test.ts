@@ -208,6 +208,22 @@ describe('two people on one device', () => {
     expect(await readAccountStash('anna')).toBeUndefined()
   })
 
+  it('what was put aside before the server had it is not added a second time', async () => {
+    const app = await openApp()
+    await app.signIn('anna')
+    const { addAccountData, readAccountData } = await import('./useLocalData')
+    await app.local.addBookmark('7', bookmark(2, 55, 'Аннина'))
+    await app.local.setRecord('notes', '7', 'Первая')
+    await app.local.markChanged('notes', '7')
+    const aside = await readAccountData()
+    const [mark] = await app.local.getBookmarks('7')
+    await app.local.patchBookmark('7', mark!.id, { serverId: 5, base: 'Аннина' })
+    await app.local.setBase('notes', '7', 'Первая')
+    await addAccountData(aside)
+    expect(await app.local.getBookmarks('7')).toEqual([{ ...mark, serverId: 5, base: 'Аннина' }])
+    expect((await app.local.getSyncRows('notes')).get('7')).toEqual({ base: 'Первая' })
+  })
+
   it('a replacement killed half-way is finished on the next sign-in', async () => {
     const app = await annaListens()
     const { set, createStore } = await import('../test/idbMemory')

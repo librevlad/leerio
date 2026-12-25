@@ -122,6 +122,62 @@ describe('bookmarks of a book', () => {
     ])
   })
 
+  it('a note changed on both devices keeps both texts, with a connection and without one', async () => {
+    const b = await open()
+    await b.add(0, 10, 'початок')
+    rows[0]!.note = 'з планшета'
+    await b.setNote(b.bookmarks.value[0]!, 'звідси')
+    expect(rows[0]!.note).toBe('з планшета\n\nзвідси')
+    expect(seen(b.bookmarks.value)).toEqual([[0, 10, rows[0]!.note]])
+
+    online.value = false
+    await b.setNote(b.bookmarks.value[0]!, 'без звязку')
+    rows[0]!.note = 'знову з планшета'
+    await reconcileBookmarks(local)
+    expect(rows[0]!.note).toBe('знову з планшета\n\nбез звязку')
+  })
+
+  it('a bookmark deleted on one device and changed on the other stays', async () => {
+    const b = await open()
+    await b.add(0, 10, 'a')
+    await b.add(0, 20, 'b')
+    online.value = false
+    await b.remove(b.bookmarks.value[0]!)
+    await b.setNote(b.bookmarks.value[0]!, 'b, змінена тут')
+    rows = [{ ...rows[0]!, note: 'a, змінена там' }]
+    await reconcileBookmarks(local)
+    await b.load()
+    const expected = [
+      [0, 10, 'a, змінена там'],
+      [0, 20, 'b, змінена тут'],
+    ]
+    expect(seen(b.bookmarks.value)).toEqual(expected)
+    expect(rows.map((r) => [r.track_index, r.position, r.note])).toEqual(expected)
+  })
+
+  it('marks of an earlier version: a deletion is a deletion, a changed note is sent', async () => {
+    const id = String(++book)
+    const { createStore, set } = await import('idb-keyval')
+    const mark = (n: number, more: object) => ({ id: n, serverId: n, track: 0, time: n, note: 'x', ts: '', ...more })
+    const row = (n: number, note: string) => ({
+      id: n,
+      book_id: +id,
+      track_index: 0,
+      position: n,
+      note,
+      created_at: '',
+    })
+    await set(
+      id,
+      [mark(901, { deleted: true }), mark(902, { dirty: true, note: 'x, нова' }), mark(903, {})],
+      createStore('leerio-bookmarks', 'bookmarks'),
+    )
+    rows = [row(901, 'x'), row(902, 'x')]
+    await reconcileBookmarks(local)
+    expect(rows).toEqual([row(902, 'x, нова')])
+    expect(await local.getBookmarks(id)).toHaveLength(1)
+  })
+
   it('does not lose a bookmark when the push fails', async () => {
     const b = await open()
     api.addBookmark.mockImplementationOnce(offline)
