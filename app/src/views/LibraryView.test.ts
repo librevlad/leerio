@@ -6,6 +6,7 @@ import { useBooks } from '../composables/useBooks'
 import { clearAll } from '../test/idbMemory'
 import type { Book } from '../types'
 import { ApiError } from '../utils/apiError'
+import BookActions from '../components/book/BookActions.vue'
 import LibraryView from './LibraryView.vue'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
@@ -87,9 +88,26 @@ describe('the catalog', () => {
   it('Back closes the list of statuses', async () => {
     const w = await open()
     await press(w, 'Статус')
-    expect(w.text()).toContain('Отклонено')
+    expect(w.text()).toContain('Не интересно')
     history.back()
-    await vi.waitFor(() => expect(w.text()).not.toContain('Отклонено'))
+    await vi.waitFor(() => expect(w.text()).not.toContain('Не интересно'))
+  })
+
+  it('names the statuses as the page of a book does', async () => {
+    const page = mount(BookActions, { props: { bookId: '1' }, global: { plugins: [i18n], directives: { ripple: {} } } })
+    const names = page.findAll('button').map((b) => b.text())
+    const w = await open()
+    await press(w, 'Статус')
+    const filters = w.findAll('.whitespace-nowrap').map((b) => b.text())
+    expect(filters.sort()).toEqual(['Все', ...names].sort())
+  })
+
+  it('the section of own books is named in the language of the app', async () => {
+    api.getBooks.mockResolvedValue([...books, { ...books[0], id: 'ub:me:a', title: 'Своя', category: 'My Books' }])
+    const w = await open()
+    await press(w, 'Мои книги')
+    expect(shown(w)).toEqual(['Своя'])
+    expect(w.text()).not.toContain('My Books')
   })
 
   it('Back to the catalog finds as many books as were shown before', async () => {

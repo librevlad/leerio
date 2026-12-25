@@ -2,6 +2,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, coverUrl } from '../api'
+import { STATUS_LABELS } from '../constants/bookStatus'
 import type { HistoryEntry } from '../types'
 import FilterChips from '../components/shared/FilterChips.vue'
 import SearchInput from '../components/shared/SearchInput.vue'
@@ -37,11 +38,11 @@ const coverErrors = reactive(new Set<string>())
 const actions = computed(() => [
   { key: '', label: t('history.filterAll') },
   { key: 'inbox', label: t('history.filterAdded') },
-  { key: 'listen', label: t('history.filterListening') },
+  { key: 'listen', label: t(STATUS_LABELS.reading) },
   { key: 'phone', label: t('history.filterPhone') },
-  { key: 'done', label: t('history.filterDone') },
-  { key: 'pause', label: t('history.filterPaused') },
-  { key: 'reject', label: t('history.filterRejected') },
+  { key: 'done', label: t(STATUS_LABELS.done) },
+  { key: 'pause', label: t(STATUS_LABELS.paused) },
+  { key: 'reject', label: t(STATUS_LABELS.rejected) },
   { key: 'rated', label: t('history.filterRated') },
   { key: 'move', label: t('history.filterMoved') },
 ])

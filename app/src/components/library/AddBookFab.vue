@@ -8,6 +8,7 @@ import { usePlayer } from '../../composables/usePlayer'
 import { useAuth } from '../../composables/useAuth'
 import { useNarration } from '../../composables/useNarration'
 import { useCloud } from '../../composables/useCloud'
+import { useServerFeatures } from '../../composables/useServerFeatures'
 import { aboveButton, buttonBottom } from '../../utils/floating'
 import { IconPlus } from '../shared/icons'
 
@@ -17,6 +18,7 @@ const { isPlayerVisible } = usePlayer()
 
 const isOpen = ref(false)
 const isNative = Capacitor.isNativePlatform()
+const { youtube } = useServerFeatures()
 const { serverReachable } = useAuth()
 // Upload and server TTS need the server: hidden in the APK while it is unreachable
 const serverItems = computed(() => !isNative || serverReachable.value)
@@ -160,9 +162,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         <!-- Divider -->
         <div v-if="serverItems" class="mx-3 my-1 h-px bg-white/[0.06]" />
 
-        <!-- YouTube (web only: downloading from YouTube is against Google Play policy) -->
         <button
-          v-if="!isNative"
+          v-if="youtube"
           role="menuitem"
           class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06]"
           @click="openYouTube"

@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { api } from '../api'
 import type { Book } from '../types'
+import { compareNames } from '../utils/search'
 import { useBookStatus } from './useBookStatus'
 import { useLocalData } from './useLocalData'
 
@@ -16,7 +17,7 @@ export function useBooks() {
 
   async function fetchCatalog() {
     try {
-      const fresh = await api.getBooks({ sort: 'title' })
+      const fresh = (await api.getBooks()).sort((a, b) => compareNames(a.title, b.title))
       localData.setBooks(fresh).catch(() => {})
       books.value = await withStatus(fresh)
       error.value = null

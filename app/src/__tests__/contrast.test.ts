@@ -45,6 +45,6 @@ describe('text colours', () => {
       global: { plugins: [i18n], stubs: { RouterLink: { template: '<a><slot /></a>' } }, directives: { ripple: {} } },
     })
     const labels = w.findAll('.absolute.top-2\\.5 span').filter((el) => el.classes('bg-(--card-solid)'))
-    expect(labels.map((el) => el.text())).toEqual(['Проза', i18n.global.t('common.statusDone')])
+    expect(labels.map((el) => el.text())).toEqual(['Проза', 'Listened'])
   })
 })

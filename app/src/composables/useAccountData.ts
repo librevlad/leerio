@@ -5,12 +5,15 @@
  *
  * Books kept on the device itself, and everything about them, stay with the device.
  */
+import { api } from '../api'
 import { STORAGE } from '../constants/storage'
 import { exclusive } from '../utils/exclusive'
 import {
+  assertOwnData,
   catchUp,
   endSession,
   onReplacedElsewhere,
+  ownDataInPlace,
   replacedElsewhere,
   sessionAccount,
   SessionEnded,
@@ -20,8 +23,12 @@ import {
   addAccountData,
   clearAccountData,
   deleteAccountStash,
+  emailOf,
+  forgetTimes,
   readAccountData,
   readAccountStash,
+  stashedAccounts,
+  unsyncedAccountData,
   useLocalData,
   writeAccountStash,
 } from './useLocalData'
@@ -86,6 +93,7 @@ async function claim(account: string, asked: boolean): Promise<boolean> {
   const owner = await dataOwner()
   if (owner === account || !owner) {
     // What a guest did becomes theirs, next to what they left here before
+    if (account && !owner) await forgetTimes()
     startSession(account)
     try {
       await bringBack(account)
@@ -107,6 +115,27 @@ async function claim(account: string, asked: boolean): Promise<boolean> {
   }
   await finishSwitch(account)
   return true
+}
+
+/**
+ * The data of the person who has just signed in is in place. A server set up anew gives them another account: what
+ * was put aside under the former one is theirs too, once the server says that there is no such account.
+ */
+export async function adoptFormerAccount(email: string): Promise<void> {
+  if (!ownDataInPlace()) return
+  // Empty: the account is to be deleted, and its data is not to come back
+  if (localStorage.getItem(STORAGE.DATA_EMAIL) !== '') localStorage.setItem(STORAGE.DATA_EMAIL, email)
+  const account = sessionAccount()
+  for (const former of await stashedAccounts()) {
+    if (former === account) continue
+    const saved = await readAccountStash(former)
+    if (emailOf(saved)?.toLowerCase() !== email.toLowerCase() || (await api.accountExists(former)).exists) continue
+    await alone(async () => {
+      assertOwnData()
+      await addAccountData(unsyncedAccountData(saved!))
+      await deleteAccountStash(former)
+    })
+  }
 }
 
 const alone = <T>(work: () => Promise<T>) => exclusive('leerio-account', work)

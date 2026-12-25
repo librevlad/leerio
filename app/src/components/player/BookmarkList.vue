@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useBackLayer } from '../../composables/useBackLayers'
+import { useTapOutside } from '../../composables/useTapOutside'
 import type { Bookmark } from '../../types'
+import { withEdited } from '../../utils/edited'
 import { IconBookmark, IconEdit } from '../shared/icons'
 
 defineProps<{ bookmarks: Bookmark[]; trackName: (index: number) => string; formatTime: (seconds: number) => string }>()
@@ -13,32 +16,49 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 
-const editingId = ref<number | null>(null)
+/** As it was when the listener began to change it */
+const editing = ref<Bookmark | null>(null)
 const draft = ref('')
+const changed = () => !!editing.value && draft.value.trim() !== editing.value.note
+
+const form = ref<HTMLElement[]>([])
+/** False: there is a text that would be lost */
+function leave() {
+  if (changed() && !confirm(t('common.discardConfirm'))) return false
+  editing.value = null
+  return true
+}
+useBackLayer(() => !!editing.value, leave)
+useTapOutside(
+  computed(() => (changed() ? form.value[0] : undefined)),
+  leave,
+)
 
 function toggleEdit(bm: Bookmark) {
-  if (editingId.value === bm.id) {
-    editingId.value = null
-    return
-  }
-  editingId.value = bm.id
+  const open = editing.value?.id === bm.id
+  if (!leave() || open) return
+  editing.value = { ...bm }
   draft.value = bm.note
 }
 
-function save(bm: Bookmark) {
-  const note = draft.value.trim()
-  if (note !== bm.note) emit('note', bm, note)
-  editingId.value = null
+function remove(bm: Bookmark) {
+  emit('remove', bm)
+  editing.value = null
+}
+
+function save() {
+  if (changed()) emit('note', editing.value!, draft.value.trim())
+  editing.value = null
 }
 </script>
 
 <template>
   <ul class="m-0 list-none p-0">
     <li
-      v-for="bm in bookmarks"
+      v-for="bm in withEdited(bookmarks, editing)"
       :key="bm.id"
       class="rounded-lg"
-      :class="editingId === bm.id ? 'bg-white/[0.04]' : ''"
+      :class="editing?.id === bm.id ? 'bg-white/[0.04]' : ''"
       data-testid="bookmark"
     >
       <div class="flex items-center">
@@ -56,18 +76,13 @@ function save(bm: Bookmark) {
         <button
           class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent text-(--t3)"
           :aria-label="t('player.editBookmark')"
-          :aria-expanded="editingId === bm.id"
+          :aria-expanded="editing?.id === bm.id"
           @click="toggleEdit(bm)"
         >
           <IconEdit :size="16" />
         </button>
       </div>
-      <form
-        v-if="editingId === bm.id"
-        class="px-3 pb-3"
-        @submit.prevent="save(bm)"
-        @keydown.esc.stop="editingId = null"
-      >
+      <form v-if="editing?.id === bm.id" ref="form" class="px-3 pb-3" @submit.prevent="save" @keydown.esc.stop="leave">
         <input
           v-model="draft"
           type="text"
@@ -88,7 +103,7 @@ function save(bm: Bookmark) {
           <button
             type="button"
             class="ml-auto min-h-11 cursor-pointer border-0 bg-transparent px-2 text-[13px] text-red-400"
-            @click="emit('remove', bm)"
+            @click="remove(bm)"
           >
             {{ t('common.delete') }}
           </button>

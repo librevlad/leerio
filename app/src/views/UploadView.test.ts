@@ -6,12 +6,15 @@ import i18n from '../i18n'
 import { UnplayableFilesError } from '../composables/useLocalBooks'
 import UploadView from './UploadView.vue'
 
-const env = vi.hoisted(() => ({ native: false, server: true }))
+const env = vi.hoisted(() => ({ native: false, server: true, signedIn: true, youtube: true }))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => env.native, getPlatform: () => (env.native ? 'android' : 'web') },
   registerPlugin: () => ({}),
 }))
-vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ serverReachable: ref(env.server) }) }))
+vi.mock('@/composables/useAuth', () => ({
+  useAuth: () => ({ serverReachable: ref(env.server), isLoggedIn: ref(env.signedIn) }),
+}))
+vi.mock('@/composables/useServerFeatures', () => ({ useServerFeatures: () => ({ youtube: ref(env.youtube) }) }))
 vi.mock('@/composables/useNetwork', () => ({ useNetwork: () => ({ isOnline: ref(true), saidByBar: () => false }) }))
 vi.mock('@/composables/usePlayer', () => ({ usePlayer: () => ({ loadBook: vi.fn(async () => {}) }) }))
 vi.mock('@/composables/useTelemetry', () => ({ useTracking: () => ({ track: vi.fn() }) }))
@@ -62,7 +65,7 @@ const answer = vi.fn(() => true)
 
 beforeEach(() => {
   i18n.global.locale.value = 'ru'
-  Object.assign(env, { native: false, server: true })
+  Object.assign(env, { native: false, server: true, signedIn: true, youtube: true })
   vi.clearAllMocks()
   answer.mockReturnValue(true)
   vi.stubGlobal('confirm', answer)
@@ -200,6 +203,30 @@ describe('every tab does what it says', () => {
       .trigger('click')
     await flushPromises()
     expect(path()).toBe('/youtube-import')
+  })
+
+  it('YouTube is not there when the server cannot import from it', async () => {
+    env.youtube = false
+    const { w } = await open()
+    expect(tabs(w)).toEqual(['Загрузить на сервер', 'Озвучить документ', 'С устройства'])
+  })
+
+  it.each(['upload', 'tts'])('a guest at "%s" is led to the sign-in instead of a form', async (tab) => {
+    env.signedIn = false
+    const { w, path } = await open(`?tab=${tab}`)
+    expect(w.find('input').exists()).toBe(false)
+    expect(w.text()).toContain('Войдите в аккаунт')
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Войти')!
+      .trigger('click')
+    await flushPromises()
+    expect(path()).toBe('/login')
+  })
+
+  it('a guest adds files to the device', async () => {
+    env.signedIn = false
+    expect((await open('?tab=local')).w.find('input[multiple]').exists()).toBe(true)
   })
 
   it('the APK without the server offers only files of the device', async () => {

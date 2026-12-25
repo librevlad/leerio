@@ -27,8 +27,8 @@ import { useDownloads } from '../composables/useDownloads'
 import { useNetwork } from '../composables/useNetwork'
 import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
-import { isServerBook, useLocalData } from '../composables/useLocalData'
-import { bookmarksChanged, isCatalogBook } from '../composables/useBookmarks'
+import { isCatalogBook, isServerBook, useLocalData } from '../composables/useLocalData'
+import { recordsChanged } from '../composables/useRecords'
 import { useDeleteBook } from '../composables/useDeleteBook'
 import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
@@ -52,7 +52,7 @@ const player = usePlayer()
 const dl = useDownloads()
 const { isLoggedIn, user } = useAuth()
 const { saidByBar } = useNetwork()
-const { gradient: catGradient } = useCategories()
+const { gradient: catGradient, label: categoryLabel } = useCategories()
 const local = useLocalData()
 const { withStatus, saveStatus } = useBookStatus()
 const toast = useToast()
@@ -214,7 +214,7 @@ async function saveEdit(title: string, author: string, changes: LocalBookChanges
       const tracks = (getLocalBook(id) ?? getFsBook(id))!.tracks
       player.reorderTracks(id, order, tracks)
       book.value.mp3_count = tracks.length
-      bookmarksChanged()
+      recordsChanged()
       chaptersVersion.value++
     }
     showEdit.value = false
@@ -341,7 +341,7 @@ watch(() => route.params.id, loadBook)
         @click="router.back()"
       >
         <IconArrowLeft :size="15" />
-        <span class="font-medium">{{ book?.category || t('book.back') }}</span>
+        <span class="font-medium">{{ book?.category ? categoryLabel(book.category) : t('book.back') }}</span>
       </button>
       <button
         v-if="isOwn && !loading"
@@ -418,6 +418,9 @@ watch(() => route.params.id, loadBook)
                 {{ book.title }}
               </h1>
               <p class="mt-1 text-[13px] text-(--t3)">{{ book.author }}</p>
+              <p v-if="book.reader && book.reader !== book.author" class="mt-1 text-[12px] text-(--t3)">
+                {{ t('book.readBy', { name: book.reader }) }}
+              </p>
             </div>
           </div>
 

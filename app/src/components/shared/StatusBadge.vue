@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { STATUS_LABELS } from '../../constants/bookStatus'
 import type { BookStatusValue } from '../../types'
 
 const props = defineProps<{ status?: string; bookStatus?: BookStatusValue }>()
 
 const { t } = useI18n()
-
-const bookStatusLabel: Record<string, () => string> = {
-  want_to_read: () => t('common.statusWant'),
-  reading: () => t('common.statusReading'),
-  paused: () => t('common.statusPaused'),
-  done: () => t('common.statusDone'),
-  rejected: () => t('common.statusRejected'),
-}
 
 const colorByStatus: Record<string, { bg: string; text: string }> = {
   want_to_read: { bg: 'bg-(--info)/10', text: 'text-(--info)' },
@@ -27,7 +20,7 @@ const fallback = { bg: 'bg-white/[0.06]', text: 'text-(--t2)' }
 
 const displayStatus = computed(() => {
   if (props.status) return props.status
-  if (props.bookStatus) return bookStatusLabel[props.bookStatus]?.() || props.bookStatus
+  if (props.bookStatus) return t(STATUS_LABELS[props.bookStatus])
   return ''
 })
 

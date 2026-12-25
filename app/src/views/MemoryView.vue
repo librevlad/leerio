@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { readMemoryData, useLocalData } from '../composables/useLocalData'
-import { isCatalogBook, useBookmarks } from '../composables/useBookmarks'
+import { isCatalogBook, readMemoryData, useLocalData } from '../composables/useLocalData'
+import { useBookmarks } from '../composables/useBookmarks'
 import { useFileScanner } from '../composables/useFileScanner'
 import { useKnownBooks } from '../composables/useKnownBooks'
 import { useLocalBooks } from '../composables/useLocalBooks'
 import { usePlayer } from '../composables/usePlayer'
 import { useRecords } from '../composables/useRecords'
 import { trackDisplayName } from '../utils/format'
+import { withEdited } from '../utils/edited'
 import { collectMemory, searchMemory, type MemoryEntry } from '../utils/memory'
 import { shareListening } from '../utils/shareListening'
 import { useToast } from '../composables/useToast'
@@ -32,9 +33,14 @@ const kinds = computed(() => {
   if (present.length < 2) return []
   return [
     { key: 'all' as const, label: t('myLibrary.filterAll') },
-    ...present.map((kind) => ({ key: kind, label: t('memory.' + kind + 's') })),
+    ...present.map((kind) => ({ key: kind, label: KIND_NAMES[kind].many() })),
   ]
 })
+const KIND_NAMES = {
+  bookmark: { one: () => t('memory.bookmark'), many: () => t('memory.bookmarks') },
+  note: { one: () => t('memory.note'), many: () => t('memory.notes') },
+  quote: { one: () => t('memory.quote'), many: () => t('memory.quotes') },
+}
 const kind = computed(() => (kinds.value.some(({ key }) => key === chosenKind.value) ? chosenKind.value : 'all'))
 const matches = computed(() =>
   searchMemory(
@@ -43,6 +49,7 @@ const matches = computed(() =>
   ),
 )
 const visible = ref(100)
+const shown = computed(() => withEdited(matches.value.slice(0, visible.value), editing.value))
 
 const collected = ref<Awaited<ReturnType<typeof readMemoryData>>>()
 const entries = computed(() => (collected.value ? collectMemory(collected.value, [...books.value.values()]) : []))
@@ -85,14 +92,15 @@ async function refresh() {
 watch(records.version, refresh, { immediate: true })
 
 // ── Changing an entry ──
-const editing = ref('')
+/** As it was when the listener began to change it */
+const editing = ref<MemoryEntry | null>(null)
 const markedBook = ref<string>()
 const bookmarks = useBookmarks(markedBook)
 
 async function change(action: () => Promise<unknown>, undo?: () => Promise<unknown>) {
   try {
     await action()
-    editing.value = ''
+    editing.value = null
     await refresh()
     if (undo) toast.success(t('memory.deleted'), { label: t('common.undo'), run: () => void change(undo) })
   } catch {
@@ -100,10 +108,11 @@ async function change(action: () => Promise<unknown>, undo?: () => Promise<unkno
   }
 }
 
-function save({ kind, bookId, source }: MemoryEntry, text: string) {
+function save(text: string) {
+  const { kind, bookId, source, text: from } = editing.value!
   return change(async () => {
-    if (kind === 'quote') return records.editQuote(source!.id, text)
-    if (kind === 'note') return records.saveBookRecord('notes', bookId!, text)
+    if (kind === 'quote') return records.editQuote(source as Quote, text)
+    if (kind === 'note') return records.saveBookRecord('notes', bookId!, text, from)
     markedBook.value = bookId
     await bookmarks.setNote(source as Bookmark, text)
   })
@@ -119,10 +128,10 @@ function remove({ kind, bookId, source, text: note }: MemoryEntry) {
     )
   }
   if (kind === 'note') {
-    const save = (value: string) => records.saveBookRecord('notes', bookId!, value)
+    const save = (value: string, from: string) => records.saveBookRecord('notes', bookId!, value, from)
     return change(
-      () => save(''),
-      () => save(note),
+      () => save('', note),
+      () => save(note, ''),
     )
   }
   const bm = source as Bookmark
@@ -186,12 +195,12 @@ async function share(entry: MemoryEntry) {
       <p>{{ t('common.loadError') }}</p>
       <button class="btn btn-ghost mt-2 min-h-11" @click="refresh">{{ t('memory.retry') }}</button>
     </div>
-    <p v-else-if="!matches.length" class="card mt-5 p-4 text-[13px] text-(--t3)">
+    <p v-else-if="!shown.length" class="card mt-5 p-4 text-[13px] text-(--t3)">
       {{ query ? t('memory.noResults') : t('memory.empty') }}
     </p>
     <div v-else class="mt-5 space-y-3">
-      <article v-for="entry in matches.slice(0, visible)" :key="entry.id" class="card space-y-2 p-4">
-        <p class="text-[11px] font-semibold text-(--accent)">{{ t('memory.' + entry.kind) }}</p>
+      <article v-for="entry in shown" :key="entry.id" class="card space-y-2 p-4">
+        <p class="text-[11px] font-semibold text-(--accent)">{{ KIND_NAMES[entry.kind].one() }}</p>
         <router-link
           v-if="entry.bookId"
           :to="{ name: 'book', params: { id: entry.bookId } }"
@@ -205,16 +214,16 @@ async function share(entry: MemoryEntry) {
           {{ chapterName(entry) }} · {{ player.formatTime(entry.seconds ?? 0) }}
         </p>
         <EntryEditor
-          v-if="editing === entry.id"
+          v-if="editing?.id === entry.id"
           class="pt-1"
-          :text="entry.text"
-          :label="t('memory.' + entry.kind)"
-          @save="save(entry, $event)"
-          @cancel="editing = ''"
+          :text="editing.text"
+          :label="KIND_NAMES[entry.kind].one()"
+          @save="save"
+          @cancel="editing = null"
           @remove="remove(entry)"
         />
         <LongText v-else-if="entry.text" class="text-[14px] text-(--t2)" :text="entry.text" />
-        <div v-if="editing !== entry.id" class="flex flex-wrap gap-2">
+        <div v-if="editing?.id !== entry.id" class="flex flex-wrap gap-2">
           <button v-if="canPlay(entry)" class="btn btn-primary min-h-11 text-[12px]" @click="playMoment(entry)">
             {{ t('memory.playMoment') }}
           </button>
@@ -222,7 +231,7 @@ async function share(entry: MemoryEntry) {
           <button
             class="btn btn-ghost ml-auto min-h-11 min-w-11 justify-center"
             :aria-label="t('book.edit')"
-            @click="editing = entry.id"
+            @click="editing = entry"
           >
             <IconEdit :size="16" />
           </button>

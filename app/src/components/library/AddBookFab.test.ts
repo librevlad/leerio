@@ -4,12 +4,13 @@ import { ref } from 'vue'
 import i18n from '../../i18n'
 import AddBookFab from './AddBookFab.vue'
 
-const env = vi.hoisted(() => ({ native: true, server: false }))
+const env = vi.hoisted(() => ({ native: true, server: false, youtube: false }))
 const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => env.native } }))
 vi.mock('../../composables/usePlayer', () => ({ usePlayer: () => ({ isPlayerVisible: ref(false) }) }))
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ serverReachable: ref(env.server) }) }))
+vi.mock('../../composables/useServerFeatures', () => ({ useServerFeatures: () => ({ youtube: ref(env.youtube) }) }))
 vi.mock('../../composables/useNarration', () => ({
   useNarration: () => ({ status: ref({ state: 'idle' }), pickedFile: ref(null) }),
 }))
@@ -30,7 +31,7 @@ async function menu() {
 
 beforeEach(() => {
   i18n.global.locale.value = 'ru'
-  Object.assign(env, { native: true, server: false })
+  Object.assign(env, { native: true, server: false, youtube: false })
 })
 afterEach(() => push.mockClear())
 
@@ -44,9 +45,14 @@ it('APK without the server: files of the device can be added, nothing explains i
 it('the web: names only, and the server entry leads to its own tab', async () => {
   Object.assign(env, { native: false, server: true })
   const { texts, choose } = await menu()
-  expect(texts).toEqual(['Загрузить на сервер', 'Выбрать файлы', 'YouTube', 'Озвучить текст'])
+  expect(texts).toEqual(['Загрузить на сервер', 'Выбрать файлы', 'Озвучить текст'])
   await choose('Загрузить на сервер')
   expect(push).toHaveBeenCalledWith('/upload?tab=upload')
+})
+
+it('a server that can import from YouTube offers it', async () => {
+  Object.assign(env, { native: false, server: true, youtube: true })
+  expect((await menu()).texts).toContain('YouTube')
 })
 
 it('Back closes the menu, not the page', async () => {

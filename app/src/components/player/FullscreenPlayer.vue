@@ -659,6 +659,9 @@ function onSwipeEnd(e: TouchEvent) {
                 <p class="truncate text-[18px] font-bold text-(--t1)">
                   {{ currentBook.title }}
                 </p>
+                <p v-if="tracks.length > 1" class="mt-1 truncate text-[14px] text-(--t2)" data-testid="chapter-name">
+                  {{ trackNameAt(currentTrackIndex) }}
+                </p>
                 <p class="mt-1 flex items-center justify-center gap-2 text-[13px] text-(--t3)">
                   <span class="truncate">{{ currentBook.author }}</span>
                   <span v-if="tracks.length > 1" class="shrink-0">

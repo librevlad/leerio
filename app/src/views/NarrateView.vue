@@ -266,9 +266,16 @@ const savedCount = computed(() => status.value.files?.length ?? 0)
 const resultBook = computed(() => (lastBookId.value ? getFsBook(lastBookId.value) : undefined))
 
 const errorText = computed(() => {
-  const code = status.value.error ?? 'failed'
-  const known = ['no_engine', 'no_voice', 'synthesis', 'storage', 'timeout', 'interrupted', 'busy']
-  return t(`narrate.err.${known.includes(code) ? code : 'failed'}`)
+  const keys: Record<string, string> = {
+    no_engine: 'narrate.err.no_engine',
+    no_voice: 'narrate.err.no_voice',
+    synthesis: 'narrate.err.synthesis',
+    storage: 'narrate.err.storage',
+    timeout: 'narrate.err.timeout',
+    interrupted: 'narrate.err.interrupted',
+    busy: 'narrate.err.busy',
+  }
+  return t(keys[status.value.error ?? ''] ?? 'narrate.err.failed')
 })
 
 function listen() {

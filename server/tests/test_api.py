@@ -1,5 +1,7 @@
 """Smoke tests for API endpoints using TestClient."""
 
+import pytest
+
 
 class TestAuth:
     def test_me_unauthenticated(self, tmp_data_dir, monkeypatch):
@@ -61,8 +63,22 @@ class TestConstants:
         assert all("name" in c and "color" in c and "gradient" in c for c in data["categories"])
         assert "book_statuses" in data
 
+    @pytest.mark.parametrize("path", [None, "/usr/bin/yt-dlp"])
+    def test_says_whether_youtube_import_works(self, api_client, monkeypatch, path):
+        monkeypatch.setattr("server.api.shutil.which", lambda name: path)
+        assert api_client.get("/api/config/constants").json()["youtube"] is bool(path)
+
 
 class TestDashboard:
+    def test_the_goal_of_the_year_counts_books_that_are_finished(self, api_client, sample_books):
+        kept, taken_back, twice = (f"/api/user/book-status/{book_id}" for book_id in sample_books)
+        for url in (kept, taken_back, twice):
+            assert api_client.put(url, json={"status": "done"}).status_code == 200
+        api_client.delete(taken_back)
+        api_client.put(twice, json={"status": "reading"})
+        api_client.put(twice, json={"status": "done"})
+        assert api_client.get("/api/dashboard").json()["this_year_done"] == 2
+
     def test_returns_200(self, api_client, sample_books):
         r = api_client.get("/api/dashboard")
         assert r.status_code == 200

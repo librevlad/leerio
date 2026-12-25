@@ -12,6 +12,8 @@ import logging
 import os
 import random
 import re
+import shutil
+import threading
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -47,6 +49,7 @@ from .core import (
     LABEL_TO_FOLDER,
     LIST_TO_STATUS,
     STATUS_STYLE,
+    catalog_mp3_files,
     compute_achievements,
     estimate_personal_duration_hours,
     find_similar,
@@ -236,7 +239,7 @@ def _audio_files(book_path: Path) -> list[Path]:
 
 def _stream_from_filesystem(book_path: Path, track_index: int, request: Request, personal: bool = False):
     """Stream an audio file from the local filesystem with Range support."""
-    audio_files = _audio_files(book_path) if personal else sorted(book_path.rglob("*.mp3"), key=lambda f: str(f))
+    audio_files = _audio_files(book_path) if personal else catalog_mp3_files(book_path)
     if track_index < 0 or track_index >= len(audio_files):
         raise HTTPException(404, "Track not found")
 
@@ -319,6 +322,7 @@ class QuoteRequest(BaseModel):
     book: str
     author: str = ""
     book_id: int | None = None
+    uid: str | None = Field(None, min_length=1, max_length=64)
 
 
 class QuoteTextRequest(BaseModel):
@@ -329,6 +333,7 @@ class CollectionRequest(BaseModel):
     name: str
     books: list[int] = []
     description: str = ""
+    uid: str | None = Field(None, min_length=1, max_length=64)
 
 
 class PlaybackPositionRequest(BaseModel):
@@ -394,6 +399,7 @@ class BookmarkRequest(BaseModel):
     track: int
     time: float
     note: str = ""
+    uid: str | None = Field(None, min_length=1, max_length=64)
 
 
 class BookmarkNoteRequest(BaseModel):
@@ -439,6 +445,8 @@ async def lifespan(app: FastAPI):
     check_jwt_secret()
     db.init_db()
     db.sync_books()
+    # Reads every new file: the server answers meanwhile
+    threading.Thread(target=db.measure_tracks, daemon=True).start()
     yield
 
 
@@ -558,6 +566,12 @@ def change_password(request: Request, req: PasswordRequest, user: dict = Depends
         raise HTTPException(400, "Wrong password")
     db.update_user_password(user["email"], req.password)
     return {"ok": True}
+
+
+@app.get("/api/auth/accounts/{user_id}")
+def account_exists(user_id: str, _: dict = Depends(get_current_user)):
+    """Whether this server knows the account a device keeps data of: after a move to an empty server it does not."""
+    return {"exists": db.get_user_by_id(user_id) is not None}
 
 
 def _email_change(user: dict) -> str:
@@ -856,6 +870,7 @@ def get_constants():
         "label_to_folder": LABEL_TO_FOLDER,
         "folder_to_label": FOLDER_TO_LABEL,
         "book_statuses": BOOK_STATUSES,
+        "youtube": shutil.which("yt-dlp") is not None,
     }
 
 
@@ -1376,6 +1391,8 @@ def get_book_tracks(book_id: str, user: dict | None = Depends(get_optional_user)
 
     # Catalog books
     bid = _parse_book_id(book_id)
+    if not db.get_book_by_id(bid, viewer_user_id=user["user_id"] if user else None):
+        raise HTTPException(404, "Book not found")
     db_tracks = db.get_book_tracks(bid)
     tracks = [
         {
@@ -1628,15 +1645,13 @@ def get_note(book_id: str, user: dict = Depends(get_current_user)):
 @app.put("/api/books/{book_id}/notes")
 def set_note(book_id: str, req: NoteRequest, user: dict = Depends(get_current_user)):
     bid = _known_book_id(book_id, user)
-    db.set_user_note(user["user_id"], bid, req.text)
-    return {"ok": True}
+    return {"ok": True, "updated": db.set_user_note(user["user_id"], bid, req.text)}
 
 
 @app.delete("/api/books/{book_id}/notes")
 def delete_note(book_id: str, user: dict = Depends(get_current_user)):
     bid = _parse_book_id(book_id)
-    db.set_user_note(user["user_id"], bid, "")
-    return {"ok": True}
+    return {"ok": True, "updated": db.set_user_note(user["user_id"], bid, "")}
 
 
 # ── Tags ────────────────────────────────────────────────────────────────────
@@ -1656,8 +1671,7 @@ def get_all_tags(user: dict = Depends(get_current_user)):
 @app.put("/api/books/{book_id}/tags")
 def set_tags_for_book(book_id: str, req: TagsRequest, user: dict = Depends(get_current_user)):
     bid = _known_book_id(book_id, user)
-    db.set_user_tags(user["user_id"], bid, req.tags)
-    return {"ok": True}
+    return {"ok": True, "updated": db.set_user_tags(user["user_id"], bid, req.tags)}
 
 
 # ── Progress ────────────────────────────────────────────────────────────────
@@ -1671,8 +1685,7 @@ def get_all_progress(user: dict = Depends(get_current_user)):
 @app.put("/api/books/{book_id}/progress")
 def set_progress(book_id: str, req: ProgressRequest, user: dict = Depends(get_current_user)):
     bid = _known_book_id(book_id, user)
-    db.set_user_progress(user["user_id"], bid, req.pct)
-    return {"ok": True}
+    return {"ok": True, "updated": db.set_user_progress(user["user_id"], bid, req.pct)}
 
 
 # ── Quotes ──────────────────────────────────────────────────────────────────
@@ -1685,14 +1698,15 @@ def get_quotes(user: dict = Depends(get_current_user)):
 
 @app.post("/api/quotes")
 def add_quote(req: QuoteRequest, user: dict = Depends(get_current_user)):
-    return db.add_user_quote(user["user_id"], req.text, req.book, req.author, req.book_id)
+    return db.add_user_quote(user["user_id"], req.text, req.book, req.author, req.book_id, req.uid)
 
 
 @app.put("/api/quotes/{quote_id}")
 def update_quote(quote_id: int, req: QuoteTextRequest, user: dict = Depends(get_current_user)):
-    if not db.update_user_quote(user["user_id"], quote_id, req.text):
+    updated = db.update_user_quote(user["user_id"], quote_id, req.text)
+    if not updated:
         raise HTTPException(404, "Quote not found")
-    return {"ok": True}
+    return {"ok": True, "updated": updated}
 
 
 @app.delete("/api/quotes/{quote_id}")
@@ -1711,15 +1725,15 @@ def get_collections(user: dict = Depends(get_current_user)):
 
 @app.post("/api/collections")
 def create_collection(req: CollectionRequest, user: dict = Depends(get_current_user)):
-    coll_id = db.create_user_collection(user["user_id"], req.name, req.books, req.description)
-    return {"ok": True, "id": coll_id}
+    return db.create_user_collection(user["user_id"], req.name, req.books, req.description, req.uid)
 
 
 @app.put("/api/collections/{collection_id}")
 def update_collection(collection_id: int, req: CollectionRequest, user: dict = Depends(get_current_user)):
-    if not db.update_user_collection(user["user_id"], collection_id, req.name, req.books, req.description):
+    collection = db.update_user_collection(user["user_id"], collection_id, req.name, req.books, req.description)
+    if not collection:
         raise HTTPException(404, "Collection not found")
-    return {"ok": True}
+    return collection
 
 
 @app.delete("/api/collections/{collection_id}")
@@ -1760,6 +1774,13 @@ def get_settings(user: dict = Depends(get_current_user)):
 @app.put("/api/user/settings")
 def update_settings(req: SettingsUpdate, user: dict = Depends(get_current_user)):
     return db.update_user_settings(user["user_id"], **req.model_dump(exclude_none=True))
+
+
+@app.get("/api/user/changes")
+def get_changes(user: dict = Depends(get_current_user)):
+    """When each record was last changed or deleted. Read after the records themselves: an absent one is then either
+    deleted here or not known to this server."""
+    return db.get_user_changes(user["user_id"])
 
 
 @app.get("/api/user/streak")
@@ -1834,8 +1855,8 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
     bid = _known_book_id(book_id, user)
     known = db.get_user_book_status(uid, bid)
     if known and known["status"] == req.status:
-        return {"ok": True}
-    db.set_user_book_status(uid, bid, req.status)
+        return {"ok": True, "updated": known["updated"]}
+    updated = db.set_user_book_status(uid, bid, req.status)
     if known and known["status"] == "done":
         db.progress_from_place(uid, bid)
 
@@ -1861,7 +1882,7 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
     if req.status == "done" and b:
         db.set_user_progress(uid, bid, 100)
 
-    return {"ok": True}
+    return {"ok": True, "updated": updated}
 
 
 @app.delete("/api/user/book-status/{book_id}")
@@ -1869,10 +1890,10 @@ def remove_book_status(book_id: str, user: dict = Depends(get_current_user)):
     uid = user["user_id"]
     bid = _parse_book_id(book_id)
     known = db.get_user_book_status(uid, bid)
-    db.remove_user_book_status(uid, bid)
+    updated = db.remove_user_book_status(uid, bid)
     if known and known["status"] == "done":
         db.progress_from_place(uid, bid)
-    return {"ok": True}
+    return {"ok": True, "updated": updated}
 
 
 # ── Rating ─────────────────────────────────────────────────────────────────
@@ -1881,8 +1902,8 @@ def remove_book_status(book_id: str, user: dict = Depends(get_current_user)):
 @app.put("/api/user/rating/{book_id}")
 def set_rating(book_id: str, rating: int = Body(..., ge=0, le=5, embed=True), user: dict = Depends(get_current_user)):
     bid = _known_book_id(book_id, user)
-    db.set_user_rating(user["user_id"], bid, rating)
-    return {"ok": True, "rating": rating}
+    updated = db.set_user_rating(user["user_id"], bid, rating)
+    return {"ok": True, "rating": rating, "updated": updated}
 
 
 @app.get("/api/user/ratings/all")
@@ -1917,15 +1938,16 @@ def get_bookmarks(book_id: str, user: dict = Depends(get_current_user)):
 @app.post("/api/user/bookmarks/{book_id}")
 def add_bookmark(book_id: str, req: BookmarkRequest, user: dict = Depends(get_current_user)):
     bid = _known_book_id(book_id, user)
-    entry = db.add_user_bookmark(user["user_id"], bid, req.track, req.time, req.note)
+    entry = db.add_user_bookmark(user["user_id"], bid, req.track, req.time, req.note, req.uid)
     return entry
 
 
 @app.put("/api/user/bookmarks/{bookmark_id}")
 def update_bookmark(bookmark_id: int, req: BookmarkNoteRequest, user: dict = Depends(get_current_user)):
-    if not db.update_user_bookmark(user["user_id"], bookmark_id, req.note):
+    updated = db.update_user_bookmark(user["user_id"], bookmark_id, req.note)
+    if not updated:
         raise HTTPException(404, "Bookmark not found")
-    return {"ok": True}
+    return {"ok": True, "updated": updated}
 
 
 @app.delete("/api/user/bookmarks/{bookmark_id}")

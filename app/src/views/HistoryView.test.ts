@@ -93,9 +93,7 @@ describe('History', () => {
 
   it('what happened is named in the language of the app', async () => {
     i18n.global.locale.value = 'en'
-    expect((await open()).findAll('[data-testid="history-entry"]')[0]!.text()).toContain(
-      i18n.global.t('history.filterDone'),
-    )
+    expect((await open()).findAll('[data-testid="history-entry"]')[0]!.text()).toContain('Listened')
   })
 
   it('an entry is deleted by itself, the whole history after a question', async () => {

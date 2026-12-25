@@ -276,6 +276,11 @@ export function useLocalBooks() {
     return loadMeta().find((b) => b.id === id)
   }
 
+  async function getLocalAudio(bookId: string, trackIndex: number): Promise<Blob | undefined> {
+    const key = getLocalBook(bookId)?.tracks[trackIndex]?.path
+    return key ? getBlob(key) : undefined
+  }
+
   async function getLocalAudioUrl(bookId: string, trackIndex: number): Promise<string | null> {
     const key = getLocalBook(bookId)?.tracks[trackIndex]?.path
     if (!key) return null
@@ -307,6 +312,7 @@ export function useLocalBooks() {
     linkToCloud,
     removeLocalBook,
     getLocalBook,
+    getLocalAudio,
     getLocalAudioUrl,
     revokeAudioUrls,
     totalSize,

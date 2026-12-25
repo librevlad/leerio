@@ -22,9 +22,11 @@ vi.mock('@/composables/useAuth', () => ({
 const api = vi.hoisted(() => ({
   getBooks: vi.fn(),
   setProgress: vi.fn(async () => {}),
+  getChanges: vi.fn(async () => ({})),
   getAllBookStatuses: vi.fn(async (): Promise<Record<string, { status: string }>> => ({})),
   removeBookStatus: vi.fn(async () => {}),
   getAllTagsMap: vi.fn(async () => ({})),
+  uploadBook: vi.fn(),
 }))
 vi.mock('@/api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', userBookCoverUrl: () => '' }))
 vi.mock('@/composables/useCloud', () => ({ useCloud: () => ({ available: ref(env.cloud) }) }))
@@ -41,13 +43,14 @@ vi.mock('@/composables/useUserBooks', () => ({
     pollJob: vi.fn(),
   }),
 }))
-const device = vi.hoisted(() => ({ books: [] as unknown[] }))
+const device = vi.hoisted(() => ({ books: [] as ({ id: string } & Record<string, unknown>)[], linkToCloud: vi.fn() }))
 vi.mock('@/composables/useLocalBooks', () => ({
   useLocalBooks: () => ({
     localBooks: ref(device.books),
     removeLocalBook: vi.fn(),
-    getLocalBook: vi.fn(),
-    getLocalAudioUrl: vi.fn(),
+    getLocalBook: (id: string) => device.books.find((book) => book.id === id),
+    getLocalAudio: async (id: string, index: number) => new Blob([`${id}/${index}`]),
+    linkToCloud: device.linkToCloud,
     loadLocalBooks: vi.fn(() => Promise.resolve()),
   }),
 }))
@@ -87,7 +90,7 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
 async function emptyLibrary() {
   const w = mount(MyLibraryView, {
-    global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true } },
+    global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true, PaywallModal: true } },
   })
   await flushPromises()
   return w.findAllComponents(RouterLinkStub).map((l) => ({ to: l.props('to'), text: l.text() }))
@@ -140,7 +143,7 @@ describe('My Library: removing a book from the device folders', () => {
     const ask = vi.fn(() => answer)
     vi.stubGlobal('confirm', ask)
     const w = mount(MyLibraryView, {
-      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true } },
+      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true, PaywallModal: true } },
     })
     await flushPromises()
     const remove = w.get('button[aria-label="Удалить книгу"]')
@@ -216,10 +219,10 @@ describe('My Library: search and order', () => {
     i18n.global.locale.value = 'ru'
   })
 
-  async function open(books: unknown[]) {
+  async function open(books: typeof device.books) {
     device.books = books
     const w = mount(MyLibraryView, {
-      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true } },
+      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true, PaywallModal: true } },
     })
     await flushPromises()
     return w
@@ -291,7 +294,7 @@ describe('My Library: books of the catalog', () => {
 
   async function open() {
     const w = mount(MyLibraryView, {
-      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true } },
+      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true, PaywallModal: true } },
     })
     await flushPromises()
     return w
@@ -340,7 +343,7 @@ describe('My Library: books of the catalog', () => {
     await useRecords().saveBookRecord('tags', '1', ['дорога'])
     await local.setProgress('1', 40)
     await local.setRecord('statuses', '1', 'reading')
-    await local.setBase('statuses', '1', 'reading')
+    await local.setSyncRow('statuses', '1', { base: 'reading' })
     api.getAllBookStatuses.mockResolvedValue({ '1': { status: 'reading' } })
     api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар', { book_status: 'reading', progress: 40 })])
     api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар')])
@@ -369,5 +372,59 @@ describe('My Library: books of the catalog', () => {
       .find((b) => b.text() === 'Повторить')!
       .trigger('click')
     expect(server.load).toHaveBeenCalled()
+  })
+})
+
+describe('My Library: a book of the device is sent to the server', () => {
+  const press = async () => {
+    const w = mount(MyLibraryView, {
+      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true, PaywallModal: true } },
+    })
+    await flushPromises()
+    await w.get('button[aria-label="Загрузить в облако"]').trigger('click')
+    await flushPromises()
+    return w
+  }
+
+  beforeEach(() => {
+    i18n.global.locale.value = 'ru'
+    Object.assign(env, { native: false, server: true, signedIn: true })
+    device.linkToCloud.mockClear()
+    toast.error.mockClear()
+    // The site forbids itself to fetch blob: and data: addresses
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    device.books = [
+      {
+        id: 'lb:1',
+        title: 'Кобзар',
+        author: 'Шевченко',
+        addedAt: '',
+        coverDataUrl: `data:image/jpeg;base64,${btoa('cover')}`,
+        tracks: [0, 1].map((index) => ({ index, filename: `${index + 1}.mp3` })),
+      },
+    ]
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    device.books = []
+  })
+
+  it('with its chapters and its cover', async () => {
+    api.uploadBook.mockResolvedValueOnce({ id: 'ub:me:kobzar' })
+    await press()
+    const form = api.uploadBook.mock.lastCall![0] as FormData
+    const files = form.getAll('files') as File[]
+    expect(files.map((f) => f.name)).toEqual(['1.mp3', '2.mp3'])
+    expect(await files[1]!.text()).toBe('lb:1/1')
+    expect(await (form.get('cover') as File).text()).toBe('cover')
+    expect(device.linkToCloud).toHaveBeenCalledWith('lb:1', 'ub:me:kobzar')
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('over the free limit: the limit is named, not "no access"', async () => {
+    api.uploadBook.mockRejectedValueOnce(new ApiError(403, 'limit_reached'))
+    const w = await press()
+    expect(w.findComponent({ name: 'PaywallModal' }).props('open')).toBe(true)
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })

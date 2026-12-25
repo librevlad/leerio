@@ -1,6 +1,13 @@
 const MAX_SIDE = 600
 const JPEG_QUALITY = 0.8
 
+/** The picture as a file to send. The site may not `fetch` a data: address. */
+export function coverFile(dataUrl: string): File {
+  const [head = '', data = ''] = dataUrl.split(',')
+  const type = head.slice('data:'.length).split(';')[0]
+  return new File([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], 'cover', { type })
+}
+
 /** A picture of any size as a small JPEG: covers share localStorage with the whole library. */
 export async function smallCover(picture: Blob): Promise<string> {
   const url = URL.createObjectURL(picture)

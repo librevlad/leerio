@@ -38,18 +38,24 @@ describe('i18n locale key parity', () => {
 })
 
 describe('keys in the code', () => {
-  it('every key a screen asks for has a text', () => {
-    const sources = import.meta.glob('../**/*.{vue,ts}', { query: '?raw', import: 'default', eager: true })
+  const sources = Object.entries(
+    import.meta.glob<string>('../**/*.{vue,ts}', { query: '?raw', import: 'default', eager: true }),
+  ).filter(([file]) => !/\.test\.ts$|\/locales\//.test(file))
+  const spaces = Object.keys(en).join('|')
+  const found = (pattern: RegExp) =>
+    sources.flatMap(([file, code]) => [...code.matchAll(pattern)].map((match) => ({ file, text: match[1]! })))
+
+  it('every key named anywhere, not only inside t(), has a text', () => {
     const known = new Set(flatKeys(en))
-    const missing = Object.entries(sources as Record<string, string>)
-      .filter(([file]) => !file.endsWith('.test.ts'))
-      .flatMap(([file, code]) =>
-        [...code.matchAll(/(?:\bt\(|[:?])\s*'([a-zA-Z]+(?:\.\w+)+)'(?!\s*\+)/g)]
-          .map((m) => m[1]!)
-          .filter((key) => key.split('.')[0]! in en && !known.has(key))
-          .map((key) => `${file}: ${key}`),
-      )
-    expect(missing).toEqual([])
+    const keys = found(new RegExp(`'((?:${spaces})(?:\\.\\w+)+)'`, 'g')).filter(({ text }) => !text.endsWith('.json'))
+    expect(keys.length).toBeGreaterThan(500)
+    expect(keys.filter(({ text }) => !known.has(text))).toEqual([])
+  })
+
+  /** Such a key looks unused, and its text gets removed */
+  it('no key is put together from pieces', () => {
+    const pieces = found(new RegExp(`('(?:${spaces})\\.[\\w.]*' \\+|\`(?:${spaces})\\.[\\w.]*\\$\\{)`, 'g'))
+    expect(pieces).toEqual([])
   })
 })
 

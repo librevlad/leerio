@@ -79,6 +79,17 @@ afterEach(async () => {
 })
 
 describe('fullscreen player', () => {
+  it('the phone names the chapter', async () => {
+    player.tracks.value = ['Вступ.mp3', 'Реве та стогне.mp3'].map((filename, index) => ({
+      index,
+      filename,
+      path: '',
+      duration: 60,
+    }))
+    await settled()
+    expect(phone('chapter-name').text()).toBe('Реве та стогне')
+  })
+
   it('Back closes the bookmarks, the menu, the player, and only then the page', async () => {
     await w.get('[data-testid="open-bookmarks"]').trigger('click')
     await settled()

@@ -87,7 +87,7 @@ const yearlyGoal = ref(24)
 const playbackSpeed = ref(bookRate())
 const streak = ref({ current: 0, best: 0 })
 const totalBooks = ref<number | null>(null)
-const totalDone = ref(0)
+const doneThisYear = ref(0)
 const showShortcuts = ref(false)
 const hasKeyboard = !window.matchMedia('(pointer: coarse)').matches
 const showPaywall = ref(false)
@@ -172,7 +172,7 @@ async function importBackup(event: Event) {
 const totalHours = computed(() => (sessionStats.value ? Math.round(sessionStats.value.total_hours * 10) / 10 : null))
 const todayMin = computed(() => (sessionStats.value ? sessionStats.value.today_min : null))
 const streakCurrent = computed(() => streak.value.current)
-const hasStats = computed(() => !!(totalHours.value || todayMin.value || totalDone.value || streakCurrent.value))
+const hasStats = computed(() => !!(totalHours.value || todayMin.value || doneThisYear.value || streakCurrent.value))
 /** The server counts hours in UTC */
 const peakHour = computed(() => {
   const utc = sessionStats.value?.peak_hour ?? null
@@ -204,7 +204,7 @@ onMounted(async () => {
   }
   if (dash.status === 'fulfilled') {
     totalBooks.value = dash.value.total_books
-    totalDone.value = dash.value.total_done ?? 0
+    doneThisYear.value = dash.value.this_year_done
   }
   statsLoading.value = false
   loadUserBooks().catch(() => {})
@@ -347,7 +347,7 @@ async function handleLogout() {
         </div>
         <div class="settings-stat-cell">
           <p class="settings-stat-num">
-            {{ totalDone }}<span class="text-[12px] text-(--t3)">/{{ yearlyGoal }}</span>
+            {{ doneThisYear }}<span class="text-[12px] text-(--t3)">/{{ yearlyGoal }}</span>
           </p>
           <p class="settings-stat-label">{{ t('settings.yearlyGoal') }}</p>
         </div>

@@ -43,6 +43,7 @@ const api = vi.hoisted(() => ({
   getBook: vi.fn(),
   updateUserBook: vi.fn(),
   updateOwnedBook: vi.fn(),
+  getChanges: vi.fn(async () => ({})),
   getAllBookStatuses: vi.fn(async () => ({})),
   setBookStatus: vi.fn(),
   removeBookStatus: vi.fn(),
@@ -82,6 +83,27 @@ beforeEach(() => {
   current.value = place.value = null
   localStorage.setItem('leerio_fs_books', JSON.stringify({ 'fs:a': { ...meta, id: 'fs:a', folderPath: 'Books/a' } }))
   localStorage.setItem('leerio_local_books', JSON.stringify([{ ...meta, id: 'lb:b' }]))
+})
+
+describe('what the page says of a book', () => {
+  const uploaded = { id: 'ub:me:a', title: 'Кобзар', author: 'Шевченко', category: 'My Books', progress: 0, tags: [] }
+
+  it('names the reader', async () => {
+    api.getBook.mockResolvedValue({ ...uploaded, reader: 'Богдан Ступка' })
+    expect((await openPage('ub:me:a')).text()).toContain('Читает Богдан Ступка')
+  })
+
+  it('an author who reads their own book is named once', async () => {
+    api.getBook.mockResolvedValue({ ...uploaded, reader: 'Шевченко' })
+    expect((await openPage('ub:me:a')).text().match(/Шевченко/g)).toHaveLength(1)
+  })
+
+  it('own books are named in the language of the app', async () => {
+    api.getBook.mockResolvedValue(uploaded)
+    const text = (await openPage('ub:me:a')).text()
+    expect(text).toContain('Мои книги')
+    expect(text).not.toContain('My Books')
+  })
 })
 
 describe('correcting the title and author', () => {

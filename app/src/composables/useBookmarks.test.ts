@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import type { ServerBookmark } from '../types'
+import { clearAll } from '../test/idbMemory'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 
@@ -9,35 +9,18 @@ const online = ref(true)
 vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn }) }))
 vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: online }) }))
 
-let rows: ServerBookmark[] = []
-let nextId = 1
-const offline = () => Promise.reject(new TypeError('Failed to fetch'))
-const api = {
-  getAllBookmarksMap: vi.fn(async () => {
-    const map: Record<string, ServerBookmark[]> = {}
-    for (const r of rows) (map[r.book_id] ??= []).push({ ...r })
-    return map
-  }),
-  addBookmark: vi.fn(async (bookId: string, track: number, time: number, note: string) => {
-    const row = { id: nextId++, book_id: +bookId, track_index: track, position: time, note, created_at: '2026-12-24' }
-    rows.push(row)
-    return row
-  }),
-  updateBookmark: vi.fn(async (id: number, note: string) => {
-    rows.find((r) => r.id === id)!.note = note
-  }),
-  removeBookmark: vi.fn(async (id: number) => {
-    rows = rows.filter((r) => r.id !== id)
-  }),
-}
-vi.mock('../api', () => ({
-  apiUrl: (path: string) => path,
-  api: new Proxy({}, { get: (_, key) => api[key as keyof typeof api] }),
-}))
+const server = await vi.hoisted(async () => (await import('../test/server')).fakeServer())
+const { api, data } = server
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api: server.api }))
 
-const { useBookmarks, reconcileBookmarks } = await import('./useBookmarks')
+const { useBookmarks } = await import('./useBookmarks')
 const { useLocalData, readMemoryData } = await import('./useLocalData')
+const { syncRecords } = await import('./useRecords')
 const local = useLocalData()
+const offline = () => Promise.reject(new TypeError('Failed to fetch'))
+/** From another device */
+const mark = (id: string, track: number, position: number, note: string) =>
+  server.add('bookmarks', undefined, { book_id: +id, track_index: track, position, note, created_at: '2026-12-24' })
 
 let book = 100
 async function open(id = String(++book)) {
@@ -47,8 +30,10 @@ async function open(id = String(++book)) {
 }
 const seen = (list: { track: number; time: number; note: string }[]) => list.map((b) => [b.track, b.time, b.note])
 
-beforeEach(() => {
-  rows = []
+beforeEach(async () => {
+  await syncRecords()
+  clearAll()
+  server.reset()
   loggedIn.value = true
   online.value = true
   vi.clearAllMocks()
@@ -64,11 +49,12 @@ describe('bookmarks of a book', () => {
       [3, 120, ''],
     ])
     await b.setNote(b.bookmarks.value[1]!, 'важно')
-    expect(rows.map((r) => r.note).sort()).toEqual(['', 'важно'])
+    await syncRecords()
+    expect(data.bookmarks.map((r) => r.note).sort()).toEqual(['', 'важно'])
     await b.remove(b.bookmarks.value[1]!)
     expect(seen(b.bookmarks.value)).toEqual([[1, 5, '']])
-    expect(rows).toHaveLength(1)
-    await reconcileBookmarks(local)
+    await syncRecords()
+    expect(data.bookmarks).toHaveLength(1)
     await b.load()
     expect(seen(b.bookmarks.value)).toEqual([[1, 5, '']])
   })
@@ -83,8 +69,8 @@ describe('bookmarks of a book', () => {
 
   it('a sync shows what it brought', async () => {
     const b = await open()
-    await api.addBookmark(b.id, 2, 7, 'from the tablet')
-    await reconcileBookmarks(local)
+    mark(b.id, 2, 7, 'from the tablet')
+    await syncRecords()
     await vi.waitFor(() => expect(seen(b.bookmarks.value)).toEqual([[2, 7, 'from the tablet']]))
   })
 
@@ -93,7 +79,7 @@ describe('bookmarks of a book', () => {
     await b.add(0, 10)
     await b.setNote(b.bookmarks.value[0]!, 'x')
     await b.remove(b.bookmarks.value[0]!)
-    await reconcileBookmarks(local)
+    await syncRecords()
     expect(b.bookmarks.value).toEqual([])
     expect(api.addBookmark).not.toHaveBeenCalled()
   })
@@ -111,25 +97,27 @@ describe('bookmarks of a book', () => {
       [0, 30, 'c'],
     ])
     online.value = true
-    await reconcileBookmarks(local)
-    await reconcileBookmarks(local)
+    await syncRecords()
+    await syncRecords()
     await b.load()
     const expected = [
       [0, 10, 'a2'],
       [0, 30, 'c'],
     ]
     expect(seen(b.bookmarks.value)).toEqual(expected)
-    expect(rows.map((r) => [r.track_index, r.position, r.note])).toEqual(expected)
+    expect(data.bookmarks.map((r) => [r.track_index, r.position, r.note])).toEqual(expected)
   })
 
   it('takes what another device added, edited and deleted', async () => {
     const b = await open()
     await b.add(0, 10, 'a')
     await b.add(0, 20, 'b')
-    rows[0]!.note = 'from the tablet'
-    rows.splice(1, 1)
-    rows.push({ id: 900, book_id: +b.id, track_index: 2, position: 7, note: 'new', created_at: '2026-12-24' })
-    await reconcileBookmarks(local)
+    await syncRecords()
+    const [first, second] = data.bookmarks.map(({ id }) => id)
+    server.change('bookmarks', first!, { note: 'from the tablet' })
+    server.remove('bookmarks', second!)
+    mark(b.id, 2, 7, 'new')
+    await syncRecords()
     await b.load()
     expect(seen(b.bookmarks.value)).toEqual([
       [0, 10, 'from the tablet'],
@@ -140,37 +128,46 @@ describe('bookmarks of a book', () => {
   it('a note changed on both devices keeps both texts, with a connection and without one', async () => {
     const b = await open()
     await b.add(0, 10, 'початок')
-    rows[0]!.note = 'з планшета'
+    await syncRecords()
+    const { id } = data.bookmarks[0]!
+    server.change('bookmarks', id, { note: 'з планшета' })
     await b.setNote(b.bookmarks.value[0]!, 'звідси')
-    expect(rows[0]!.note).toBe('з планшета\n\nзвідси')
-    expect(seen(b.bookmarks.value)).toEqual([[0, 10, rows[0]!.note]])
+    await syncRecords()
+    await b.load()
+    expect(data.bookmarks[0]!.note).toBe('з планшета\n\nзвідси')
+    expect(seen(b.bookmarks.value)).toEqual([[0, 10, data.bookmarks[0]!.note]])
 
     online.value = false
     await b.setNote(b.bookmarks.value[0]!, 'без звязку')
-    rows[0]!.note = 'знову з планшета'
-    await reconcileBookmarks(local)
-    expect(rows[0]!.note).toBe('знову з планшета\n\nбез звязку')
+    server.change('bookmarks', id, { note: 'знову з планшета' })
+    online.value = true
+    await syncRecords()
+    expect(data.bookmarks[0]!.note).toBe('знову з планшета\n\nбез звязку')
   })
 
   it('a bookmark deleted on one device and changed on the other stays', async () => {
     const b = await open()
     await b.add(0, 10, 'a')
     await b.add(0, 20, 'b')
+    await syncRecords()
     online.value = false
     await b.remove(b.bookmarks.value[0]!)
     await b.setNote(b.bookmarks.value[0]!, 'b, змінена тут')
-    rows = [{ ...rows[0]!, note: 'a, змінена там' }]
-    await reconcileBookmarks(local)
+    const [first, second] = data.bookmarks.map(({ id }) => id)
+    server.change('bookmarks', first!, { note: 'a, змінена там' })
+    server.remove('bookmarks', second!)
+    online.value = true
+    await syncRecords()
     await b.load()
     const expected = [
       [0, 10, 'a, змінена там'],
       [0, 20, 'b, змінена тут'],
     ]
     expect(seen(b.bookmarks.value)).toEqual(expected)
-    expect(rows.map((r) => [r.track_index, r.position, r.note])).toEqual(expected)
+    expect(data.bookmarks.map((r) => [r.track_index, r.position, r.note])).toEqual(expected)
   })
 
-  it('marks of an earlier version: a deletion is a deletion, a changed note is sent', async () => {
+  it('marks of an earlier version: a deletion is a deletion, a changed note is sent, one unknown there as well', async () => {
     const id = String(++book)
     const { createStore, set } = await import('idb-keyval')
     const mark = (n: number, more: object) => ({ id: n, serverId: n, track: 0, time: n, note: 'x', ts: '', ...more })
@@ -187,38 +184,35 @@ describe('bookmarks of a book', () => {
       [mark(901, { deleted: true }), mark(902, { dirty: true, note: 'x, нова' }), mark(903, {})],
       createStore('leerio-bookmarks', 'bookmarks'),
     )
-    rows = [row(901, 'x'), row(902, 'x')]
-    await reconcileBookmarks(local)
-    expect(rows).toEqual([row(902, 'x, нова')])
-    expect(await local.getBookmarks(id)).toHaveLength(1)
+    data.bookmarks = [row(901, 'x'), row(902, 'x')]
+    await syncRecords()
+    expect(data.bookmarks).toMatchObject([row(902, 'x, нова'), { position: 903, note: 'x' }])
+    expect(await local.getBookmarks(id)).toHaveLength(2)
   })
 
   it('does not lose a bookmark when the push fails', async () => {
     const b = await open()
-    api.addBookmark.mockImplementationOnce(offline)
+    api.addBookmark.mockImplementationOnce(offline).mockImplementationOnce(offline)
     await b.add(0, 10, 'a')
-    api.addBookmark.mockImplementationOnce(offline)
-    await reconcileBookmarks(local)
+    await syncRecords()
     await b.load()
     expect(seen(b.bookmarks.value)).toEqual([[0, 10, 'a']])
-    expect(rows).toHaveLength(0)
-    await reconcileBookmarks(local)
-    expect(rows).toHaveLength(1)
+    expect(data.bookmarks).toHaveLength(0)
+    await syncRecords()
+    expect(data.bookmarks).toHaveLength(1)
   })
 
   it('keeps what the listener does while a sync is running', async () => {
     const b = await open()
     await b.add(0, 10, 'a')
+    await syncRecords()
     let release: (() => void) | undefined
-    const merge = local.mergeBookmarks
-    const slow = {
-      ...local,
-      mergeBookmarks: async (...args: Parameters<typeof merge>) => {
-        if (args[0] === b.id) await new Promise<void>((r) => (release = r))
-        return merge(...args)
-      },
-    }
-    const sync = reconcileBookmarks(slow)
+    const pull = api.getAllBookmarksMap.getMockImplementation()!
+    api.getAllBookmarksMap.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (release = r))
+      return pull()
+    })
+    const sync = syncRecords()
     await vi.waitFor(() => expect(release).toBeDefined())
     online.value = false
     await b.add(0, 99, 'during')
@@ -246,5 +240,24 @@ describe('bookmarks of a book', () => {
     await b.remove(b.bookmarks.value[0]!)
     const memory = await readMemoryData()
     expect(memory.bookmarks.find(([k]) => k === id)?.[1]).toEqual([])
+  })
+
+  it('opened to be changed, it was changed and deleted on another device: both texts, and it is there again', async () => {
+    const b = await open()
+    await b.add(0, 10, 'перша')
+    await b.add(0, 20, 'друга')
+    await syncRecords()
+    const opened = b.bookmarks.value.map((bm) => ({ ...bm }))
+    const [first, second] = data.bookmarks.map(({ id }) => id)
+    server.change('bookmarks', first!, { note: 'перша\nз планшета' })
+    server.remove('bookmarks', second!)
+    await syncRecords()
+    await b.setNote(opened[0]!, 'перша\nзвідси')
+    await b.setNote(opened[1]!, 'друга, далі')
+    await syncRecords()
+    await b.load()
+    const expected = ['перша\nз планшета\nзвідси', 'друга, далі']
+    expect(b.bookmarks.value.map(({ note }) => note)).toEqual(expected)
+    expect(data.bookmarks.map(({ note }) => note)).toEqual(expected)
   })
 })

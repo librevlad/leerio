@@ -1,3 +1,5 @@
+import { compareNames } from './search'
+
 const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'm4b', 'ogg', 'opus', 'flac', 'wav']
 
 /** For a file input: extensions, plus the type for pickers that hide what they do not know by extension */
@@ -22,11 +24,9 @@ export const stripAudioExtension = (name: string) =>
 /** A picked folder gives "Book/CD 2/01.mp3", picked files only their names */
 export const filePath = (file: File) => file.webkitRelativePath || file.name
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
 /** Reading order of file names or paths: "2" before "10", "CD 2/01" before "CD 10/01" */
 export function compareFileNames(a: string, b: string): number {
-  return collator.compare(stripAudioExtension(a), stripAudioExtension(b)) || collator.compare(a, b)
+  return compareNames(stripAudioExtension(a), stripAudioExtension(b)) || compareNames(a, b)
 }
 
 export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {

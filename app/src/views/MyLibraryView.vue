@@ -11,24 +11,26 @@ import { useFileScanner } from '@/composables/useFileScanner'
 import { useToast } from '@/composables/useToast'
 import { usePlayer, resumePosition } from '@/composables/usePlayer'
 import { useBooks } from '@/composables/useBooks'
-import { isCatalogBook } from '@/composables/useBookmarks'
 import { useDeleteBook } from '@/composables/useDeleteBook'
 import { useKnownBooks } from '@/composables/useKnownBooks'
-import { useLocalData } from '@/composables/useLocalData'
+import { isCatalogBook, useLocalData } from '@/composables/useLocalData'
 import { useNetwork } from '@/composables/useNetwork'
 import { useRecords } from '@/composables/useRecords'
 import { api } from '@/api'
 import { STORAGE } from '@/constants/storage'
 import { serverBookCover } from '@/utils/bookCover'
+import { ApiError } from '@/utils/apiError'
+import { coverFile } from '@/utils/cover'
 import { errorText } from '@/utils/errorText'
 import { titleInitial } from '@/utils/format'
-import { matchesQuery } from '@/utils/search'
+import { compareNames, matchesQuery } from '@/utils/search'
 import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload, IconWifiOff } from '@/components/shared/icons'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import FilterChips from '@/components/shared/FilterChips.vue'
 import SearchInput from '@/components/shared/SearchInput.vue'
 import AddBookFab from '@/components/library/AddBookFab.vue'
 import StatusBadge from '@/components/shared/StatusBadge.vue'
+import PaywallModal from '@/components/shared/PaywallModal.vue'
 import EmptyState from '@/components/shared/EmptyState.vue'
 import type { TTSJob } from '@/types'
 
@@ -48,7 +50,7 @@ const { books: knownBooks, loadSeen, loadCatalog } = useKnownBooks()
 const local = useLocalData()
 const { onReconnect, saidByBar } = useNetwork()
 const { deleteBook, takeOutOfLibrary } = useDeleteBook()
-const { localBooks, linkToCloud, getLocalBook, getLocalAudioUrl } = useLocalBooks()
+const { localBooks, linkToCloud, getLocalBook, getLocalAudio } = useLocalBooks()
 const downloads = useDownloads()
 const { fsBooks, fetchMissingCovers } = useFileScanner()
 const scannedBooks = computed(() => Object.values(fsBooks.value))
@@ -171,10 +173,8 @@ const items = computed(() => {
 
 const totalCount = computed(() => allItems.value.length - inCloud.value.size)
 
-const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
-
 // ── Tags ──
-const tags = computed(() => [...new Set(items.value.flatMap((item) => tagsOf(item.id)))].sort(byText))
+const tags = computed(() => [...new Set(items.value.flatMap((item) => tagsOf(item.id)))].sort(compareNames))
 const chosenTag = ref('')
 const activeTag = computed(() => (tags.value.includes(chosenTag.value) ? chosenTag.value : ''))
 
@@ -188,9 +188,9 @@ type ListItem = UnifiedItem & { pos: ReturnType<typeof resumePosition> }
 const sorts = {
   // Last played first, then started books, then the rest
   recent: (a: ListItem, b: ListItem) => rank(a) - rank(b),
-  title: (a: ListItem, b: ListItem) => byText(a.title, b.title),
+  title: (a: ListItem, b: ListItem) => compareNames(a.title, b.title),
   author: (a: ListItem, b: ListItem) =>
-    Number(!a.author) - Number(!b.author) || byText(a.author, b.author) || byText(a.title, b.title),
+    Number(!a.author) - Number(!b.author) || compareNames(a.author, b.author) || compareNames(a.title, b.title),
   added: (a: ListItem, b: ListItem) => (b.addedAt ?? '').localeCompare(a.addedAt ?? ''),
 }
 type Sort = keyof typeof sorts
@@ -287,6 +287,7 @@ const filters: { key: 'all' | Source; labelKey: string }[] = [
 ]
 
 const uploadingToCloud = ref<string | null>(null)
+const showPaywall = ref(false)
 
 async function uploadToCloud(item: UnifiedItem) {
   if (!item.id.startsWith('lb:') || uploadingToCloud.value) return
@@ -302,10 +303,8 @@ async function uploadToCloud(item: UnifiedItem) {
   try {
     const files: File[] = []
     for (const track of book.tracks) {
-      const url = await getLocalAudioUrl(item.id, track.index)
-      if (!url) continue
-      const res = await fetch(url)
-      const blob = await res.blob()
+      const blob = await getLocalAudio(item.id, track.index)
+      if (!blob) continue
       files.push(new File([blob], track.filename || `chapter-${track.index + 1}.mp3`, { type: 'audio/mpeg' }))
     }
 
@@ -325,6 +324,7 @@ async function uploadToCloud(item: UnifiedItem) {
     for (const file of files) {
       formData.append('files', file)
     }
+    if (book.coverDataUrl) formData.append('cover', coverFile(book.coverDataUrl))
 
     // The copy on the device stays: it is what plays offline, with its place and bookmarks
     linkToCloud(item.id, (await api.uploadBook(formData)).id)
@@ -332,7 +332,8 @@ async function uploadToCloud(item: UnifiedItem) {
     toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
   } catch (e) {
-    toast.error(errorText(e))
+    if (e instanceof ApiError && e.status === 403) showPaywall.value = true
+    else toast.error(errorText(e))
   } finally {
     uploadingToCloud.value = null
   }
@@ -518,5 +519,6 @@ async function uploadToCloud(item: UnifiedItem) {
     </div>
 
     <AddBookFab />
+    <PaywallModal :open="showPaywall" reason="books" @close="showPaywall = false" />
   </div>
 </template>

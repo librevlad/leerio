@@ -13,6 +13,9 @@ const authLoading = ref(false)
 vi.mock('./composables/useAuth', () => ({ useAuth: () => ({ loading: authLoading, isLoggedIn: ref(false) }) }))
 const currentBook = ref<Book | null>(null)
 const isPlayerVisible = ref(false)
+const loadBook = vi.fn(async (book: Book) => void (currentBook.value = book))
+const getBook = vi.hoisted(() => vi.fn())
+vi.mock('./api', () => ({ api: { getBook }, apiUrl: (path: string) => path }))
 vi.mock('./composables/usePlayer', () => ({
   usePlayer: () => ({
     currentBook,
@@ -20,6 +23,8 @@ vi.mock('./composables/usePlayer', () => ({
     isFullscreen: ref(false),
     shownTime: { percent: 0 },
     formatTime: () => '',
+    loadBook,
+    closeFullscreen: vi.fn(),
   }),
 }))
 vi.mock('./composables/useDownloads', () => ({ useDownloads: () => ({ isNative: ref(false), init: vi.fn() }) }))
@@ -55,12 +60,16 @@ const Page = defineComponent({
   },
 })
 
-async function openApp() {
+async function openApp(path = '/library') {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/library', name: 'library', component: Page, meta: { public: true } }],
+    routes: [
+      { path: '/library', name: 'library', component: Page, meta: { public: true } },
+      { path: '/my-library', name: 'my-library', component: Page },
+      { path: '/car', name: 'car', component: { template: '<p>car</p>' } },
+    ],
   })
-  await router.push('/library')
+  await router.push(path)
   const w = mount(App, { global: { plugins: [i18n, router], stubs: { transition: false } } })
   await flushPromises()
   return w
@@ -68,6 +77,8 @@ async function openApp() {
 
 beforeEach(() => {
   clearAll()
+  localStorage.clear()
+  getBook.mockReset()
   authLoading.value = false
   broken.value = false
   currentBook.value = null
@@ -128,5 +139,35 @@ describe('App', () => {
     currentBook.value = { id: 'lb:1', title: 'Своя' } as Book
     await flushPromises()
     expect(await useLocalData().getKnownBooks()).toEqual([{ id: '7', title: 'Кобзар' }])
+  })
+
+  describe('car mode after a reload', () => {
+    it('stays, with the book that was playing', async () => {
+      localStorage.setItem('leerio_last_played', '{"id":"7"}')
+      let answer = (_book: Book) => {}
+      getBook.mockReturnValueOnce(new Promise<Book>((resolve) => (answer = resolve)))
+      const w = await openApp('/car')
+      await vi.waitFor(() => expect(getBook).toHaveBeenCalled())
+      expect(w.text()).toBe('car')
+      answer({ id: '7', title: 'Кобзар' } as Book)
+      await flushPromises()
+      expect(currentBook.value?.id).toBe('7')
+      expect(w.text()).toBe('car')
+    })
+
+    it.each([
+      ['nothing was playing', () => {}],
+      [
+        'the book cannot be opened',
+        () => {
+          localStorage.setItem('leerio_last_played', '{"id":"7"}')
+          getBook.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        },
+      ],
+    ])('gives way to the library when %s', async (_when, prepare) => {
+      prepare()
+      const w = await openApp('/car')
+      await vi.waitFor(() => expect(w.find('#page').exists()).toBe(true))
+    })
   })
 })

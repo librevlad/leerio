@@ -6,7 +6,13 @@ import { STORAGE } from '../constants/storage'
 import { exclusive } from '../utils/exclusive'
 import { toApiError } from '../utils/apiError'
 import { sessionAccount } from '../utils/sessionAccount'
-import { claimAccountData, confirmAccountData, finishInterruptedSwitch, settleOwner } from './useAccountData'
+import {
+  adoptFormerAccount,
+  claimAccountData,
+  confirmAccountData,
+  finishInterruptedSwitch,
+  settleOwner,
+} from './useAccountData'
 import { onReconnectPermanent } from './useNetwork'
 import { useOfflineCache } from './useOfflineCache'
 
@@ -73,9 +79,14 @@ async function finishSignOut(): Promise<boolean> {
 }
 onReconnectPermanent(() => void finishSignOut())
 
+/** The connection may be gone: then at the next start */
+const adoptFormer = ({ email }: User) =>
+  adoptFormerAccount(email).catch((e) => console.warn('[account] former account not looked for:', e))
+
 async function signIn(data: User): Promise<User> {
   // Before `user` changes: everything that syncs or saves waits for it
   if (await claimAccountData(data.user_id)) replacedAnother = true
+  await adoptFormer(data)
   user.value = data
   checked.value = true
   loading.value = false
@@ -115,6 +126,7 @@ export function useAuth() {
           const data = await res.json()
           if (checkAbort !== controller) return !!user.value
           if (await confirmAccountData(data.user_id)) replacedAnother = true
+          await adoptFormer(data)
           if (checkAbort !== controller) return !!user.value
           user.value = data
           rememberUser()
@@ -162,7 +174,10 @@ export function useAuth() {
     rememberUser()
   }
   const setName = (name: string) => changeUser({ name })
-  const setEmail = (email: string) => changeUser({ email })
+  function setEmail(email: string) {
+    changeUser({ email })
+    localStorage.setItem(STORAGE.DATA_EMAIL, email)
+  }
 
   function cancelPendingCheck() {
     if (checkAbort) {
@@ -236,7 +251,9 @@ export function useAuth() {
       body: action === 'confirm' ? JSON.stringify({ code }) : undefined,
     })
     if (!res.ok) throw await toApiError(res)
-    return (await res.json()).pending === true
+    const { pending } = (await res.json()) as { pending?: boolean }
+    if (pending) localStorage.setItem(STORAGE.DATA_EMAIL, '')
+    return pending === true
   }
 
   /** Open the next screen after a sign-in; from scratch when the data on the device changed hands. */
