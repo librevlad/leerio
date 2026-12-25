@@ -57,6 +57,7 @@ export interface SimilarBook extends Book {
 // ── History types ───────────────────────────────────────────────────────────
 
 export interface HistoryEntry {
+  id: number
   ts: string
   action: string
   book: string
@@ -208,20 +209,52 @@ export interface ServerBookmark {
 
 // ── Other types ─────────────────────────────────────────────────────────────
 
-export interface Quote {
+/** What a listener keeps about a book: one of each for a book */
+export interface BookRecords {
+  notes: string
+  tags: string[]
+  ratings: number
+}
+
+/** An entry of a list kept both here and on the server; the marks are as in `Bookmark` */
+export interface SyncedEntry {
+  id: number
+  serverId?: number
+  dirty?: boolean
+  deleted?: boolean
+}
+
+export interface Quote extends SyncedEntry {
+  text: string
+  book: string
+  author: string
+  ts: string
+  /** Absent in quotes of earlier versions, and in those of a book kept on another device */
+  bookId?: string
+}
+
+export interface ServerQuote {
   id: number
   text: string
   book: string
   author: string
   ts: string
+  book_id: number | null
 }
 
-export interface Collection {
+export interface Collection extends SyncedEntry {
+  name: string
+  books: string[]
+  description: string
+  created: string
+}
+
+export interface ServerCollection {
   id: number
   name: string
   books: number[]
   description: string
-  created: string
+  created_at: string
 }
 
 export interface SessionStats {

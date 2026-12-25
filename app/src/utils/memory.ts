@@ -9,6 +9,8 @@ export interface MemoryBook {
 
 export interface MemoryEntry {
   id: string
+  /** The bookmark or the quote behind the entry; a note is known by its book */
+  source?: Bookmark | Quote
   kind: 'note' | 'bookmark' | 'quote'
   bookId?: string
   title: string
@@ -43,6 +45,7 @@ export function collectMemory(
       if (!bm || !Number.isInteger(bm.track) || bm.track < 0 || !Number.isFinite(bm.time) || bm.time < 0) continue
       result.push({
         id: 'bookmark:' + String(key) + ':' + String(bm.id),
+        source: bm,
         kind: 'bookmark',
         ...source(String(key)),
         text: typeof bm.note === 'string' ? bm.note : '',
@@ -58,8 +61,10 @@ export function collectMemory(
     result.push({
       id: 'quote:' + String(key),
       kind: 'quote',
-      title: typeof quote.book === 'string' ? quote.book : '',
-      author: typeof quote.author === 'string' ? quote.author : '',
+      source: quote,
+      bookId: quote.bookId,
+      title: (quote.bookId && byId.get(quote.bookId)?.title) || quote.book || '',
+      author: (quote.bookId && byId.get(quote.bookId)?.author) || quote.author || '',
       text: quote.text,
       date: typeof quote.ts === 'string' ? quote.ts : undefined,
     })

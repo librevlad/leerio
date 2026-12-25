@@ -8,6 +8,7 @@ import type { Book, BookStatusValue } from '../types'
 import BookActions from '../components/book/BookActions.vue'
 import BookChapters from '../components/book/BookChapters.vue'
 import BookDownload from '../components/book/BookDownload.vue'
+import BookRecords from '../components/book/BookRecords.vue'
 import {
   IconArrowLeft,
   IconEdit,
@@ -526,6 +527,8 @@ watch(() => route.params.id, loadBook)
             :book-status="book.book_status"
             @status-changed="onStatusChanged"
           />
+
+          <BookRecords class="mb-4" :book="book" />
 
           <!-- Chapters -->
           <BookChapters v-if="book.mp3_count && book.mp3_count > 0" :key="chaptersVersion" :book="book" />

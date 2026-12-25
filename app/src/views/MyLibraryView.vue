@@ -10,6 +10,7 @@ import { useDownloads } from '@/composables/useDownloads'
 import { useFileScanner } from '@/composables/useFileScanner'
 import { useToast } from '@/composables/useToast'
 import { usePlayer, resumePosition } from '@/composables/usePlayer'
+import { useRecords } from '@/composables/useRecords'
 import { api, userBookCoverUrl, coverUrl } from '@/api'
 import { STORAGE } from '@/constants/storage'
 import { errorText } from '@/utils/errorText'
@@ -30,7 +31,7 @@ const { fsBooks, fetchMissingCovers, removeFsBook } = useFileScanner()
 const scannedBooks = computed(() => Object.values(fsBooks.value))
 
 // Catalog and upload need the server: the APK without it offers what works on the device (as the "+" menu does)
-const { serverReachable } = useAuth()
+const { serverReachable, isLoggedIn } = useAuth()
 const serverActions = computed(() => !Capacitor.isNativePlatform() || serverReachable.value)
 const cloud = useCloud()
 
@@ -142,13 +143,23 @@ const totalCount = computed(() => {
   )
 })
 
+const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+
+// ── Tags ──
+const { version, getBookRecords } = useRecords()
+const tagsByBook = ref<Record<string, string[]>>({})
+watch(version, async () => (tagsByBook.value = await getBookRecords('tags').catch(() => ({}))), { immediate: true })
+const tagsOf = (id: string) => tagsByBook.value[id] ?? []
+const tags = computed(() => [...new Set(items.value.flatMap((item) => tagsOf(item.id)))].sort(byText))
+const chosenTag = ref('')
+const activeTag = computed(() => (tags.value.includes(chosenTag.value) ? chosenTag.value : ''))
+
 // ── Search and order ──
 /** Fewer books than this are all in sight */
 const SEARCH_FROM = 6
 const search = ref('')
 const showSearch = computed(() => totalCount.value >= SEARCH_FROM || !!search.value)
 
-const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 type ListItem = UnifiedItem & { pos: ReturnType<typeof resumePosition> }
 const sorts = {
   // Last played first, then started books, then the rest
@@ -187,7 +198,8 @@ const currentId = computed(() => player.currentBook.value?.id ?? lastPlayedId)
 
 const listItems = computed(() =>
   items.value
-    .filter((item) => matchesQuery(search.value, item.title, item.author, item.reader))
+    .filter((item) => !activeTag.value || tagsOf(item.id).includes(activeTag.value))
+    .filter((item) => matchesQuery(search.value, item.title, item.author, item.reader, ...tagsOf(item.id)))
     .map((item) => ({ ...item, pos: resumePosition(item.id) }))
     .sort(sorts[showSearch.value ? sort.value : 'recent']),
 )
@@ -325,13 +337,19 @@ async function uploadToCloud(item: UnifiedItem) {
   <div>
     <!-- Header (adding books lives in the "+" button) -->
     <div class="mb-5">
-      <div class="flex items-center justify-between gap-3">
-        <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
-        <router-link to="/memory" class="btn btn-ghost shrink-0 text-[12px]">{{ t('memory.title') }}</router-link>
-      </div>
+      <h1 class="page-title">{{ t('myLibrary.title') }}</h1>
       <p class="mt-1 text-[13px] text-(--t3)">
         {{ totalCount > 0 ? `${totalCount} ${t('plural.book', totalCount)}` : t('myLibrary.noBooks') }}
       </p>
+      <nav class="scrollbar-hide mt-3 flex gap-2 overflow-x-auto">
+        <router-link to="/collections" class="btn btn-ghost min-h-11 shrink-0">{{
+          t('collections.title')
+        }}</router-link>
+        <router-link to="/memory" class="btn btn-ghost min-h-11 shrink-0">{{ t('memory.title') }}</router-link>
+        <router-link v-if="isLoggedIn" to="/history" class="btn btn-ghost min-h-11 shrink-0">
+          {{ t('history.title') }}
+        </router-link>
+      </nav>
     </div>
 
     <!-- Active TTS Jobs -->
@@ -371,6 +389,23 @@ async function uploadToCloud(item: UnifiedItem) {
         @click="activeFilter = f.key"
       >
         {{ t(f.labelKey) }}
+      </button>
+    </div>
+
+    <div v-if="tags.length" class="scrollbar-hide mb-5 flex gap-2 overflow-x-auto">
+      <button
+        v-for="tag in tags"
+        :key="tag"
+        class="min-h-11 shrink-0 cursor-pointer rounded-full border px-4 text-[12px] font-medium transition-colors"
+        :class="
+          activeTag === tag
+            ? 'border-(--accent)/20 bg-(--accent-soft) text-(--accent)'
+            : 'border-white/[0.08] bg-transparent text-(--t2) hover:bg-white/5'
+        "
+        :aria-pressed="activeTag === tag"
+        @click="chosenTag = activeTag === tag ? '' : tag"
+      >
+        {{ tag }}
       </button>
     </div>
 

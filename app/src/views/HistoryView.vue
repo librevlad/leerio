@@ -19,10 +19,12 @@ import {
   IconDownload,
   IconMusic,
 } from '../components/shared/icons'
+import { useToast } from '../composables/useToast'
 import { errorText } from '../utils/errorText'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 
 const { t, locale } = useI18n()
+const toast = useToast()
 const entries = ref<HistoryEntry[]>([])
 const loading = ref(true)
 const error = ref<unknown>(null)
@@ -41,6 +43,8 @@ const actions = computed(() => [
   { value: 'rated', label: t('history.filterRated') },
   { value: 'move', label: t('history.filterMoved') },
 ])
+const actionLabel = (e: HistoryEntry) =>
+  actions.value.find((a) => a.value && a.value === e.action)?.label ?? e.action_label
 
 const actionIcon: Record<string, unknown> = {
   inbox: IconInbox,
@@ -90,6 +94,25 @@ async function loadHistory() {
   }
 }
 
+async function remove(entry: HistoryEntry) {
+  try {
+    await api.deleteHistoryEntry(entry.id)
+    entries.value = entries.value.filter((e) => e.id !== entry.id)
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function clear() {
+  if (!confirm(t('history.clearConfirm'))) return
+  try {
+    await api.clearHistory()
+    entries.value = []
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
 const { refreshing, pullProgress } = usePullToRefresh(loadHistory)
 
 onMounted(loadHistory)
@@ -134,7 +157,12 @@ function formatTime(ts: string): string {
     <!-- Header -->
     <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
       <div>
-        <h1 class="page-title">{{ t('history.title') }}</h1>
+        <div class="flex min-h-11 items-center gap-3">
+          <h1 class="page-title">{{ t('history.title') }}</h1>
+          <button v-if="entries.length" class="btn btn-ghost ml-auto min-h-11 sm:ml-0" @click="clear">
+            {{ t('history.clear') }}
+          </button>
+        </div>
         <p v-if="!loading && !error" class="mt-1 text-[13px] text-(--t3)">
           <span class="font-bold text-(--accent)">{{ entries.length }}</span>
           {{ t('plural.entry', entries.length) }}
@@ -172,9 +200,9 @@ function formatTime(ts: string): string {
         <div class="space-y-2">
           <div
             v-for="(e, i) in group.entries"
-            :key="i"
-            v-ripple
-            class="stagger-item card card-hover flex items-center gap-3.5 p-3.5"
+            :key="e.id"
+            class="stagger-item card flex items-center gap-3 py-2 pr-1 pl-3.5"
+            data-testid="history-entry"
             :style="{ animationDelay: `${i * 50}ms` }"
           >
             <!-- Action icon -->
@@ -206,7 +234,7 @@ function formatTime(ts: string): string {
             <div class="min-w-0 flex-1">
               <div class="mb-0.5 flex items-center gap-2">
                 <span class="text-[12px] font-semibold" :style="{ color: (actionColor[e.action] || fallbackColor).fg }">
-                  {{ e.action_label }}
+                  {{ actionLabel(e) }}
                 </span>
                 <span v-if="e.rating" class="flex gap-0.5 text-amber-400/60">
                   <IconStar v-for="s in e.rating" :key="s" :size="11" />
@@ -220,15 +248,19 @@ function formatTime(ts: string): string {
                 {{ e.book }}
               </router-link>
               <p v-else class="truncate text-[13px] font-medium text-(--t2)">{{ e.book }}</p>
-              <p v-if="e.detail && e.detail !== e.action_label" class="mt-0.5 truncate text-[11px] text-(--t3)">
-                {{ e.detail }}
-              </p>
             </div>
 
             <!-- Time -->
             <span class="flex-shrink-0 text-[11px] whitespace-nowrap text-(--t3)">
               {{ formatTime(e.ts) }}
             </span>
+            <button
+              class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--t3) hover:bg-red-500/15 hover:text-red-400"
+              :aria-label="t('common.delete')"
+              @click="remove(e)"
+            >
+              <IconTrash :size="14" />
+            </button>
           </div>
         </div>
       </div>

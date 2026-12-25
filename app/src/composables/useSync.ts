@@ -10,8 +10,8 @@ import { useAuth } from './useAuth'
 import { isCatalogBook, reconcileBookmarks } from './useBookmarks'
 import { useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
+import { syncRecords } from './useRecords'
 import { api } from '../api'
-import type { Collection, Quote } from '../types'
 
 let synced = false
 let reconnectRegistered = false
@@ -51,11 +51,8 @@ async function syncAll(local: ReturnType<typeof useLocalData>) {
     syncStatuses(local),
     syncProgress(local),
     syncSettings(local),
-    syncQuotes(local),
     syncBookmarks(local),
-    syncCollections(local),
-    syncNotes(local),
-    syncTags(local),
+    syncRecords(),
   ])
 
   const failed = results.filter((r) => r.status === 'rejected').length
@@ -127,65 +124,10 @@ async function syncSettings(local: ReturnType<typeof useLocalData>) {
   await local.setSettings(s)
 }
 
-async function syncQuotes(local: ReturnType<typeof useLocalData>) {
-  try {
-    const serverQuotes = await api.getQuotes()
-    const existing = await local.getQuotes()
-    const existingKeys = new Set(existing.map((q: Quote) => `${q.text}::${q.book}`))
-    for (const q of serverQuotes) {
-      const key = `${q.text}::${q.book}`
-      if (!existingKeys.has(key)) {
-        await local.addQuote({ text: q.text, book: q.book, author: q.author, ts: q.ts })
-        existingKeys.add(key)
-      }
-    }
-  } catch {
-    // optional
-  }
-}
-
-async function syncMap<T>(fetch: () => Promise<T>, store: (data: T) => Promise<void>) {
-  try {
-    await store(await fetch())
-  } catch {
-    // optional — sync failures are non-blocking
-  }
-}
-
 async function syncBookmarks(local: ReturnType<typeof useLocalData>) {
   try {
     await reconcileBookmarks(local)
   } catch {
     // optional — sync failures are non-blocking
   }
-}
-
-async function syncCollections(local: ReturnType<typeof useLocalData>) {
-  try {
-    const serverCols = await api.getCollections()
-    const existing = await local.getCollections()
-    const ids = new Set(existing.map((c: Collection) => c.id))
-    for (const col of serverCols) {
-      if (!ids.has(col.id)) {
-        await local.saveCollection(col)
-        ids.add(col.id)
-      }
-    }
-  } catch {
-    // optional
-  }
-}
-
-async function syncNotes(local: ReturnType<typeof useLocalData>) {
-  await syncMap(
-    () => api.getAllNotesMap(),
-    (d) => local.importNotes(d),
-  )
-}
-
-async function syncTags(local: ReturnType<typeof useLocalData>) {
-  await syncMap(
-    () => api.getAllTagsMap(),
-    (d) => local.importTags(d),
-  )
 }

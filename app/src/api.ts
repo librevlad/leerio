@@ -121,8 +121,8 @@ import type {
   HistoryEntry,
   AnalyticsData,
   Achievement,
-  Quote,
-  Collection,
+  ServerQuote,
+  ServerCollection,
   SessionStats,
   Constants,
   Category,
@@ -168,6 +168,8 @@ export const api = {
     const qs = params ? '?' + new URLSearchParams(params).toString() : ''
     return get<HistoryEntry[]>(`/history${qs}`)
   },
+  deleteHistoryEntry: (id: number) => del<{ ok: boolean }>(`/history/${id}`),
+  clearHistory: () => del<{ ok: boolean }>('/history'),
 
   // Notes
   getNote: (bookId: string) => get<{ title: string; text: string }>(`/books/${bookId}/notes`),
@@ -184,19 +186,21 @@ export const api = {
   setProgress: (bookId: string, pct: number) => put<{ ok: boolean }>(`/books/${bookId}/progress`, { pct }),
 
   // Quotes
-  getQuotes: () => get<Quote[]>('/quotes'),
-  addQuote: (text: string, book: string, author = '') => post<{ ok: boolean }>('/quotes', { text, book, author }),
+  getQuotes: () => get<ServerQuote[]>('/quotes'),
+  addQuote: (quote: Omit<ServerQuote, 'id' | 'ts'>) => post<ServerQuote>('/quotes', quote),
+  updateQuote: (quoteId: number, text: string) => put<{ ok: boolean }>(`/quotes/${quoteId}`, { text }),
   deleteQuote: (quoteId: number) => del<{ ok: boolean }>(`/quotes/${quoteId}`),
 
   // Bulk sync endpoints
   getAllBookmarksMap: () => get<Record<string, ServerBookmark[]>>('/user/bookmarks/all'),
   getAllNotesMap: () => get<Record<string, string>>('/user/notes/all'),
   getAllTagsMap: () => get<Record<string, string[]>>('/user/tags/all'),
+  getAllRatingsMap: () => get<Record<string, number>>('/user/ratings/all'),
 
   // Collections
-  getCollections: () => get<Collection[]>('/collections'),
+  getCollections: () => get<ServerCollection[]>('/collections'),
   createCollection: (name: string, books: number[] = [], description = '') =>
-    post<{ ok: boolean; id?: number }>('/collections', { name, books, description }),
+    post<{ ok: boolean; id: number }>('/collections', { name, books, description }),
   updateCollection: (id: number, name: string, books: number[], description: string) =>
     put<{ ok: boolean }>(`/collections/${id}`, { name, books, description }),
   deleteCollection: (id: number) => del<{ ok: boolean }>(`/collections/${id}`),
@@ -233,6 +237,9 @@ export const api = {
 
   // Auth
   logout: () => post<{ ok: boolean }>('/auth/logout'),
+
+  updateProfile: (name: string) => put<{ name: string }>('/auth/me', { name }),
+  changePassword: (current: string, password: string) => put<{ ok: boolean }>('/auth/password', { current, password }),
 
   // Auth registration
   register: (name: string, email: string, password: string) =>

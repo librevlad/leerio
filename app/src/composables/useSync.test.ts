@@ -27,14 +27,8 @@ const mockLocal = {
   getAllProgress: vi.fn().mockResolvedValue({}),
   importProgress: vi.fn().mockResolvedValue(undefined),
   setSettings: vi.fn().mockResolvedValue(undefined),
-  getQuotes: vi.fn().mockResolvedValue([]),
-  addQuote: vi.fn().mockResolvedValue(undefined),
   getAllBookmarks: vi.fn().mockResolvedValue({}),
   mergeBookmarks: vi.fn().mockResolvedValue(undefined),
-  getCollections: vi.fn().mockResolvedValue([]),
-  saveCollection: vi.fn().mockResolvedValue(undefined),
-  importNotes: vi.fn().mockResolvedValue(undefined),
-  importTags: vi.fn().mockResolvedValue(undefined),
 }
 
 vi.mock('./useLocalData', () => ({
@@ -46,17 +40,16 @@ vi.mock('./useNetwork', () => ({
   onReconnectPermanent: (...args: unknown[]) => mockOnReconnectPermanent(...args),
 }))
 
+const mockSyncRecords = vi.fn().mockResolvedValue(undefined)
+vi.mock('./useRecords', () => ({ syncRecords: () => mockSyncRecords() }))
+
 const mockApi = {
   getAllBookStatuses: vi.fn().mockResolvedValue({}),
   setBookStatus: vi.fn().mockResolvedValue({ ok: true }),
   getAllProgress: vi.fn().mockResolvedValue({}),
   setProgress: vi.fn().mockResolvedValue({ ok: true }),
   getUserSettings: vi.fn().mockResolvedValue({ yearly_goal: 24, playback_speed: 1 }),
-  getQuotes: vi.fn().mockResolvedValue([]),
   getAllBookmarksMap: vi.fn().mockResolvedValue({}),
-  getCollections: vi.fn().mockResolvedValue([]),
-  getAllNotesMap: vi.fn().mockResolvedValue({}),
-  getAllTagsMap: vi.fn().mockResolvedValue({}),
 }
 
 vi.mock('../api', () => ({
@@ -78,17 +71,14 @@ beforeEach(() => {
   // Reset all mock call counts
   Object.values(mockLocal).forEach((fn) => fn.mockClear())
   mockOnReconnectPermanent.mockClear()
+  mockSyncRecords.mockClear()
 
   mockApi.getAllBookStatuses.mockClear().mockResolvedValue({})
   mockApi.setBookStatus.mockClear().mockResolvedValue({ ok: true })
   mockApi.getAllProgress.mockClear().mockResolvedValue({})
   mockApi.setProgress.mockClear().mockResolvedValue({ ok: true })
   mockApi.getUserSettings.mockClear().mockResolvedValue({ yearly_goal: 24, playback_speed: 1 })
-  mockApi.getQuotes.mockClear().mockResolvedValue([])
   mockApi.getAllBookmarksMap.mockClear().mockResolvedValue({})
-  mockApi.getCollections.mockClear().mockResolvedValue([])
-  mockApi.getAllNotesMap.mockClear().mockResolvedValue({})
-  mockApi.getAllTagsMap.mockClear().mockResolvedValue({})
 
   // Create a new effect scope so watchers from useSync are contained
   scope = effectScope()
@@ -133,11 +123,8 @@ describe('useSync', () => {
     expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(2) // push compare + pull fresh
     expect(mockApi.getAllProgress).toHaveBeenCalledTimes(2) // push compare + pull fresh
     expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
-    expect(mockApi.getQuotes).toHaveBeenCalledTimes(1)
+    expect(mockSyncRecords).toHaveBeenCalledTimes(1)
     expect(mockApi.getAllBookmarksMap).toHaveBeenCalledTimes(1)
-    expect(mockApi.getCollections).toHaveBeenCalledTimes(1)
-    expect(mockApi.getAllNotesMap).toHaveBeenCalledTimes(1)
-    expect(mockApi.getAllTagsMap).toHaveBeenCalledTimes(1)
 
     expect(mockLocal.importStatuses).toHaveBeenCalledTimes(1)
     expect(mockLocal.importProgress).toHaveBeenCalledTimes(1)
@@ -241,13 +228,13 @@ describe('useSync', () => {
     await flushPromises()
 
     // syncAll should not throw — Promise.allSettled handles partial failures
-    // The remaining 6 sync tasks should still complete
+    // The remaining sync tasks should still complete
     expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
-    expect(mockApi.getQuotes).toHaveBeenCalledTimes(1)
+    expect(mockSyncRecords).toHaveBeenCalledTimes(1)
     expect(mockLocal.setSettings).toHaveBeenCalledTimes(1)
 
-    // Warning about 2 failures out of 8
-    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('2/8'))
+    // Warning about 2 failures out of 5
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('2/5'))
 
     consoleSpy.mockRestore()
   })
@@ -287,50 +274,5 @@ describe('useSync', () => {
     await flushPromises()
 
     expect(mockLocal.importProgress).toHaveBeenCalledWith({ 'book-1': 50, 'book-2': 100 })
-  })
-
-  it('deduplicates quotes by text::book key', async () => {
-    mockApi.getQuotes.mockResolvedValue([
-      { text: 'hello', book: 'b1', author: 'a1', ts: '2025-01-01' },
-      { text: 'world', book: 'b2', author: 'a2', ts: '2025-01-02' },
-    ])
-
-    // Local already has one of them
-    mockLocal.getQuotes.mockResolvedValue([{ text: 'hello', book: 'b1', author: 'a1', ts: '2025-01-01' }])
-
-    mockUser.value = { id: '1' }
-    await callUseSync()
-
-    await nextTick()
-    await flushPromises()
-
-    // Only the new quote should be added
-    expect(mockLocal.addQuote).toHaveBeenCalledTimes(1)
-    expect(mockLocal.addQuote).toHaveBeenCalledWith({
-      text: 'world',
-      book: 'b2',
-      author: 'a2',
-      ts: '2025-01-02',
-    })
-  })
-
-  it('deduplicates collections by id', async () => {
-    mockApi.getCollections.mockResolvedValue([
-      { id: 1, name: 'Col A', books: [], description: '' },
-      { id: 2, name: 'Col B', books: [], description: '' },
-    ])
-
-    // Local already has collection 1
-    mockLocal.getCollections.mockResolvedValue([{ id: 1, name: 'Col A', books: [], description: '' }])
-
-    mockUser.value = { id: '1' }
-    await callUseSync()
-
-    await nextTick()
-    await flushPromises()
-
-    // Only new collection (id=2) should be saved
-    expect(mockLocal.saveCollection).toHaveBeenCalledTimes(1)
-    expect(mockLocal.saveCollection).toHaveBeenCalledWith(expect.objectContaining({ id: 2, name: 'Col B' }))
   })
 })

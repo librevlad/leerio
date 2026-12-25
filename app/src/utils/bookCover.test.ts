@@ -4,13 +4,20 @@ import type { Book } from '../types'
 vi.mock('../api', () => ({ coverUrl: (id: string) => `/c/${id}`, userBookCoverUrl: (slug: string) => `/u/${slug}` }))
 
 localStorage.setItem('leerio_local_books', JSON.stringify([{ id: 'lb:1', coverDataUrl: 'data:own' }, { id: 'lb:2' }]))
-localStorage.setItem('leerio_fs_books', JSON.stringify({ 'fs:a': { id: 'fs:a', coverUrl: 'https://covers/a.jpg' } }))
+localStorage.setItem(
+  'leerio_fs_books',
+  JSON.stringify({
+    'fs:a': { id: 'fs:a', coverUrl: 'https://covers/a.jpg' },
+    'fs:b': { id: 'fs:b', coverUrl: 'https://covers/b.jpg', coverDataUrl: 'data:chosen' },
+  }),
+)
 const { bookCover } = await import('./bookCover')
 const cover = (book: Partial<Book>) => bookCover(book as Book)
 
 it('a book on the device shows the cover it was added with', () => {
   expect(cover({ id: 'lb:1' })).toBe('data:own')
   expect(cover({ id: 'lb:2' })).toBe('')
+  expect(cover({ id: 'fs:b' })).toBe('data:chosen')
 })
 
 it('a cover found online is shown only while online covers are allowed', () => {

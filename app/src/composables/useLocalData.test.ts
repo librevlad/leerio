@@ -158,63 +158,31 @@ describe('useLocalData', () => {
     })
   })
 
-  // ── Notes ──────────────────────────────────────────────────
+  // ── A note, tags and a rating of a book ─────────────────────
 
-  describe('notes', () => {
-    it('returns undefined for unknown bookId', async () => {
+  describe('book records', () => {
+    it('keeps a value for each book, and nothing for an empty one', async () => {
       const local = useLocalData()
-      expect(await local.getNote('unknown')).toBeUndefined()
+      await local.setRecord('notes', '7', 'Great chapter')
+      await local.setRecord('tags', '7', ['fiction'])
+      await local.setRecord('ratings', '8', 5)
+      expect(await local.getRecord('notes', '7')).toBe('Great chapter')
+      expect(await local.getRecords('ratings')).toEqual({ '8': 5 })
+
+      await local.setRecord('notes', '7', '')
+      await local.setRecord('tags', '7', [])
+      await local.setRecord('ratings', '8', 0)
+      for (const kind of ['notes', 'tags', 'ratings'] as const) expect(await local.getRecords(kind)).toEqual({})
     })
 
-    it('set and get a note', async () => {
+    it('a change made after the one that was sent still waits for the server', async () => {
       const local = useLocalData()
-      await local.setNote('b1', 'Great chapter')
-      expect(await local.getNote('b1')).toBe('Great chapter')
-    })
-
-    it('deleteNote removes the entry', async () => {
-      const local = useLocalData()
-      await local.setNote('b1', 'text')
-      await local.deleteNote('b1')
-      expect(await local.getNote('b1')).toBeUndefined()
-    })
-  })
-
-  // ── Tags ───────────────────────────────────────────────────
-
-  describe('tags', () => {
-    it('returns empty array for unknown bookId', async () => {
-      const local = useLocalData()
-      expect(await local.getTags('unknown')).toEqual([])
-    })
-
-    it('set and get tags', async () => {
-      const local = useLocalData()
-      await local.setTags('b1', ['fiction', 'classic'])
-      expect(await local.getTags('b1')).toEqual(['fiction', 'classic'])
-    })
-
-    it('getAllTagNames returns sorted unique tags across all books', async () => {
-      const local = useLocalData()
-      await local.setTags('b1', ['fiction', 'classic'])
-      await local.setTags('b2', ['science', 'classic'])
-      const names = await local.getAllTagNames()
-      expect(names).toEqual(['classic', 'fiction', 'science'])
-    })
-  })
-
-  // ── Ratings ────────────────────────────────────────────────
-
-  describe('ratings', () => {
-    it('returns undefined for unknown bookId', async () => {
-      const local = useLocalData()
-      expect(await local.getRating('unknown')).toBeUndefined()
-    })
-
-    it('set and get a rating', async () => {
-      const local = useLocalData()
-      await local.setRating('b1', 5)
-      expect(await local.getRating('b1')).toBe(5)
+      await local.markPending('notes', '7')
+      const sent = (await local.getPending('notes')).get('7')!
+      await local.markPending('notes', '7')
+      await local.clearPending('notes', '7', sent)
+      expect([...(await local.getPending('notes')).keys()]).toEqual(['7'])
+      expect((await local.getPending('tags')).size).toBe(0)
     })
   })
 
@@ -280,7 +248,7 @@ describe('useLocalData', () => {
       const col: Collection = {
         id: 1,
         name: 'Favorites',
-        books: [10, 20],
+        books: ['10', '20'],
         description: 'My favs',
         created: '2026-01-01',
       }
@@ -377,25 +345,6 @@ describe('useLocalData', () => {
         vi.setSystemTime(new Date('2026-03-01T00:00:01Z'))
         await local.addBookmark('b2', { track: 1, time: 0, note: '', ts: '' })
         expect(await local.bookmarkCount()).toBe(2)
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-
-    it('quoteCount returns 0 when empty', async () => {
-      const local = useLocalData()
-      expect(await local.quoteCount()).toBe(0)
-    })
-
-    it('quoteCount reflects added quotes', async () => {
-      vi.useFakeTimers()
-      vi.setSystemTime(new Date('2026-03-01T00:00:00Z'))
-      try {
-        const local = useLocalData()
-        await local.addQuote({ text: 'a', book: 'X', author: 'A', ts: '' })
-        vi.setSystemTime(new Date('2026-03-01T00:00:01Z'))
-        await local.addQuote({ text: 'b', book: 'Y', author: 'B', ts: '' })
-        expect(await local.quoteCount()).toBe(2)
       } finally {
         vi.useRealTimers()
       }
