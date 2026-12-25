@@ -392,6 +392,7 @@ def init_db():
 
         conn.commit()
         _migrate_password_column(conn)
+        _migrate_password_count(conn)
         _migrate_active_column(conn)
         _migrate_columns(conn)
         _migrate_categories(conn)
@@ -483,6 +484,14 @@ def _migrate_columns(conn: sqlite3.Connection):
     conn.execute("UPDATE user_changes SET rev = updated WHERE rev IS NULL")
     conn.execute("INSERT INTO server (id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM server)", (uuid.uuid4().hex,))
     conn.commit()
+
+
+def _migrate_password_count(conn: sqlite3.Connection):
+    """How many times the password was changed: a session from before the last change is over."""
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
+    if "passwords" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN passwords INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
 
 
 def _migrate_active_column(conn: sqlite3.Connection):
@@ -713,7 +722,7 @@ def update_user_password(email: str, password: str):
     """Update password hash for existing user."""
     pw_hash = _hash_password(password)
     conn = _get_conn()
-    conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (pw_hash, email))
+    conn.execute("UPDATE users SET password_hash = ?, passwords = passwords + 1 WHERE email = ?", (pw_hash, email))
     conn.commit()
 
 

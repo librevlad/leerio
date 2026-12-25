@@ -531,12 +531,14 @@ def update_profile(req: ProfileRequest, user: dict = Depends(get_current_user)):
 
 @app.put("/api/auth/password")
 @limiter.limit("5/minute")
-def change_password(request: Request, req: PasswordRequest, user: dict = Depends(get_current_user)):
+def change_password(request: Request, req: PasswordRequest, response: Response, user: dict = Depends(get_current_user)):
+    """The other devices are signed out, this one goes on."""
     if len(req.password) < 8 or len(req.password) > 128:
         raise HTTPException(400, "Password must be 8-128 characters")
     if not db.check_password(user["user_id"], req.current):
         raise HTTPException(400, "Wrong password")
     db.update_user_password(user["email"], req.password)
+    set_auth_cookie(response, user["user_id"], request)
     return {"ok": True}
 
 

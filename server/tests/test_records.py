@@ -307,6 +307,23 @@ def test_reset_password_signs_in(anon_client):
     assert answer["email"] == "listener@example.com" and answer["user_id"]
 
 
+def test_a_new_password_signs_the_other_devices_out(anon_client):
+    from server.auth import COOKIE_NAME, create_jwt
+
+    db.register_user("listener@example.com", "Імʼя", "old-password")
+    db.activate_user("listener@example.com")
+    user_id = db.get_user_by_email("listener@example.com")["user_id"]
+    other = {"Cookie": f"{COOKIE_NAME}={create_jwt(user_id)}"}
+    this = {"Cookie": f"{COOKIE_NAME}={create_jwt(user_id)}"}
+    assert anon_client.get("/api/auth/me", headers=other).status_code == 200
+    change = {"current": "old-password", "password": "new-password"}
+    answer = anon_client.put("/api/auth/password", json=change, headers=this)
+    this = {"Cookie": f"{COOKIE_NAME}={answer.cookies[COOKIE_NAME]}"}
+    anon_client.cookies.clear()
+    assert anon_client.get("/api/auth/me", headers=this).status_code == 200
+    assert anon_client.get("/api/auth/me", headers=other).status_code == 401
+
+
 def test_reset_code_is_checked_before_a_new_password(anon_client):
     from server import api
 
