@@ -50,6 +50,9 @@ export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as con
 /** Seconds: a place this close to the end of a chapter is its end */
 const CHAPTER_END = 0.5
 
+/** Seconds: a longer way along the seek bar may be an accident */
+const FAR_JUMP = 60
+
 const currentBook = ref<Book | null>(null)
 const tracks = ref<Track[]>([])
 const currentTrackIndex = ref(0)
@@ -1185,7 +1188,7 @@ async function playTrack(index: number, seekTo?: number) {
   await openTrack(index, seekTo ?? 0, true)
 }
 
-/** Without autoplay the chapter waits at its start: "end of chapter" on the sleep timer leaves the next one ready */
+/** Without autoplay the chapter waits at `seekTo`. A negative `seekTo` counts from the end of the chapter. */
 async function openTrack(index: number, seekTo: number, autoplay: boolean) {
   if (!currentBook.value) return
   const opId = ++playOpId
@@ -1200,7 +1203,8 @@ async function openTrack(index: number, seekTo: number, autoplay: boolean) {
   a.pause()
 
   // The old track's time stays on screen until the new one loads, but is never saved for it
-  pendingPosition = { bookId: currentBook.value.id, trackIndex: index, position: seekTo }
+  // Counted from the end, the place is not known until then: nothing is saved, the last saved place stays
+  pendingPosition = { bookId: currentBook.value.id, trackIndex: index, position: seekTo < 0 ? Infinity : seekTo }
   currentTrackIndex.value = index
   // Don't reset currentTime visually — keep old position until new track loads (AIMP-style)
   audioError.value = false
@@ -1218,34 +1222,38 @@ async function openTrack(index: number, seekTo: number, autoplay: boolean) {
 
   a.load()
 
-  // Seek after metadata loads if requested, THEN play
-  if (!autoplay) {
-    isLoading.value = false
-    isPlaying.value = false
-    pendingPosition = null
-    currentTime.value = 0
-    duration.value = tracks.value[index]?.duration ?? 0
-    savePosition()
-  } else if (seekTo > 0) {
-    const onLoaded = () => {
-      a.removeEventListener('loadedmetadata', onLoaded)
-      if (playOpId !== opId) return // stale — don't seek or play
-      // Played from its very end, audio replays the chapter
-      const place = a.duration > 0 ? Math.max(0, Math.min(seekTo, a.duration - CHAPTER_END)) : seekTo
-      a.currentTime = place
-      currentTime.value = place
-      playWithFocus(a, token).catch((e) => {
-        if (e instanceof DOMException && e.name === 'AbortError') return
-        if (playOpId === opId) toast.error(t('player.playbackError'))
-      })
-    }
-    a.addEventListener('loadedmetadata', onLoaded)
-  } else {
+  const start = () => {
     playWithFocus(a, token).catch((e) => {
       if (e instanceof DOMException && e.name === 'AbortError') return
       if (playOpId === opId) toast.error(t('player.playbackError'))
     })
   }
+  if (seekTo !== 0) {
+    // Seek after metadata loads, THEN play
+    const onLoaded = () => {
+      a.removeEventListener('loadedmetadata', onLoaded)
+      if (playOpId !== opId) return // stale — don't seek or play
+      // Played from its very end, audio replays the chapter
+      const length = Number.isFinite(a.duration) ? a.duration : 0
+      const chosen = seekTo < 0 ? length + seekTo : seekTo
+      const place = Math.max(0, length ? Math.min(chosen, length - CHAPTER_END) : chosen)
+      a.currentTime = place
+      currentTime.value = place
+      if (autoplay) return start()
+      pendingPosition = null
+      savePosition()
+    }
+    a.addEventListener('loadedmetadata', onLoaded)
+  } else if (autoplay) {
+    start()
+  } else {
+    isLoading.value = false
+    pendingPosition = null
+    currentTime.value = 0
+    duration.value = tracks.value[index]?.duration ?? 0
+    savePosition()
+  }
+  if (!autoplay) isPlaying.value = false
   updateMediaSession()
   preloadNextTrack()
 }
@@ -1340,13 +1348,19 @@ function togglePlay() {
   else pause()
 }
 
+/** At the end of the book the phone engine still wants to play: a seek alone would start it */
+function seekNative(time: number, index?: number) {
+  if (bookFinished.value) issueNative('pause')
+  issueNative('seek', time, index)
+}
+
 function seek(sec: number) {
   if (!isFinite(sec)) return
   manualPause = null
   if (nativeActive.value) {
-    const target = Math.max(0, Math.min(sec, duration.value || 0))
+    const target = Math.max(0, Math.min(sec, duration.value || Infinity))
     currentTime.value = target
-    issueNative('seek', target)
+    seekNative(target)
     return
   }
   const a = ensureAudio()
@@ -1363,6 +1377,7 @@ function startSeek() {
 }
 
 function endSeek(sec: number) {
+  if (Math.abs(sec - currentTime.value) > FAR_JUMP) offerReturn()
   seek(sec)
   // Always clear — even if seek throws, seeking must not stay locked
   isSeeking = false
@@ -1422,18 +1437,64 @@ function setPlaybackRate(rate: number) {
   updatePositionState()
 }
 
-function skipForward(seconds = 15) {
+/** The player moves as it is: what plays goes on, what is paused stays paused */
+function moveTo(index: number, time: number) {
+  if (index === currentTrackIndex.value) return seek(time)
+  manualPause = null
   if (nativeActive.value) {
-    if (currentTime.value + seconds >= (duration.value || Infinity) && hasNextTrack()) nextTrack()
-    else seek(currentTime.value + seconds)
+    if (index < nativePlaylistCount) seekNative(time, index)
+    else if (currentBook.value) void loadBook(currentBook.value, index, nativeRequested, time)
     return
   }
-  if (!audio || isLoading.value) return
-  const newTime = currentTime.value + seconds
-  if (newTime < (audio.duration || Infinity)) {
-    seek(newTime)
-  } else if (hasNextTrack()) {
-    nextTrack()
+  const playing = playbackIntent.allows(playbackIntent.token) && (isLoading.value || !ensureAudio().paused)
+  void openTrack(index, time, playing)
+}
+
+let returnToast: number | undefined
+
+/** Before a jump the listener may not have meant: a toast names the place being left and leads back to it */
+function offerReturn() {
+  const bookId = currentBook.value?.id
+  const { trackIndex, position } = pendingPosition ?? {
+    trackIndex: currentTrackIndex.value,
+    position: currentTime.value,
+  }
+  const track = tracks.value[trackIndex]
+  if (!bookId || !track) return
+  if (returnToast !== undefined) toast.remove(returnToast)
+  returnToast = toast.add(`${chapterTitle(track.filename, trackIndex)} · ${formatTime(position)}`, 'info', {
+    label: t('player.goBack'),
+    run: () => {
+      if (currentBook.value?.id === bookId) moveTo(trackIndex, position)
+    },
+  })
+}
+
+/** The listener chose a chapter, which plays from its start, or a bookmark at `time` */
+function jumpTo(index: number, time?: number) {
+  const sameChapter = index === currentTrackIndex.value
+  if (!sameChapter || Math.abs((time ?? 0) - currentTime.value) > FAR_JUMP) offerReturn()
+  if (sameChapter && time !== undefined) seek(time)
+  else void playTrack(index, time)
+}
+
+/** 0 while it is not known: files on the device tell their length when they are first opened */
+const lengthOf = (index: number) =>
+  (index === currentTrackIndex.value && duration.value) || tracks.value[index]?.duration || 0
+
+function skipForward(seconds = 15) {
+  if (!nativeActive.value && (!audio || isLoading.value)) return
+  let index = currentTrackIndex.value
+  let time = currentTime.value + seconds
+  let length = lengthOf(index)
+  if (hasNextTrack()) {
+    while (length > 0 && time >= length && index < tracks.value.length - 1) {
+      time -= length
+      length = lengthOf(++index)
+    }
+  }
+  if (nativeActive.value || !audio || !length || time < length) {
+    moveTo(index, time)
   } else {
     stopPlaybackIntent()
     audio.pause()
@@ -1443,18 +1504,20 @@ function skipForward(seconds = 15) {
 }
 
 function skipBackward(seconds = 15) {
-  if (nativeActive.value) {
-    if (currentTime.value - seconds < 0 && currentTrackIndex.value > 0) prevTrack()
-    else seek(Math.max(0, currentTime.value - seconds))
-    return
+  if (!nativeActive.value && (!audio || isLoading.value)) return
+  let index = currentTrackIndex.value
+  let time = currentTime.value - seconds
+  while (time < 0 && index > 0) {
+    const length = lengthOf(--index)
+    if (!length) {
+      // The audio element tells the length once the chapter loads; the phone engine takes only a place from the start
+      if (nativeActive.value) moveTo(currentTrackIndex.value, 0)
+      else moveTo(index, time)
+      return
+    }
+    time += length
   }
-  if (!audio || isLoading.value) return
-  const newTime = currentTime.value - seconds
-  if (newTime < 0 && currentTrackIndex.value > 0) {
-    playTrack(currentTrackIndex.value - 1)
-  } else {
-    seek(Math.max(0, newTime))
-  }
+  moveTo(index, Math.max(0, time))
 }
 
 function setSleepTimer(minutes: number | null) {
@@ -1675,6 +1738,7 @@ export function usePlayer() {
     // Actions
     loadBook,
     playTrack,
+    jumpTo,
     togglePlay,
     seek,
     startSeek,

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
+import { useBookmarks } from '../composables/useBookmarks'
+import { useLocalData } from '../composables/useLocalData'
 import i18n from '../i18n'
 import { clearAll } from '../test/idbMemory'
 import { ApiError } from '../utils/apiError'
@@ -269,6 +271,9 @@ describe('correcting a device book: cover and chapters', () => {
   it('chapters move with their files, and the player and the saved place follow', async () => {
     localStorage.setItem('leerio_pos_lb:c', JSON.stringify({ track_index: 0, position: 5 }))
     const w = await openPage('lb:c')
+    await useLocalData().addBookmark('lb:c', { track: 0, time: 5, note: '', ts: '' })
+    const { bookmarks, load } = useBookmarks(ref('lb:c'))
+    await load()
     await edit(w)
     expect(w.findAll('[data-testid="chapter"]').map((c) => c.text())).toEqual(['1Глава 3', '2Глава 1', '3Глава 2'])
     await w.get('button[aria-label="Опустить «Глава 3»"]').trigger('click')
@@ -282,6 +287,7 @@ describe('correcting a device book: cover and chapters', () => {
     ])
     expect(JSON.parse(localStorage.getItem('leerio_pos_lb:c')!)).toMatchObject({ track_index: 2, position: 5 })
     expect(player.reorderTracks).toHaveBeenCalledWith('lb:c', [1, 2, 0])
+    expect(bookmarks.value.map((b) => b.track)).toEqual([2])
     expect(w.find('form').exists()).toBe(false)
   })
 

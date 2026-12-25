@@ -27,7 +27,7 @@ import { useDownloads } from '../composables/useDownloads'
 import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
 import { isServerBook, useLocalData } from '../composables/useLocalData'
-import { isCatalogBook } from '../composables/useBookmarks'
+import { bookmarksChanged, isCatalogBook } from '../composables/useBookmarks'
 import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
 import { useFileScanner } from '../composables/useFileScanner'
@@ -221,6 +221,7 @@ async function saveEdit(title: string, author: string, changes: LocalBookChanges
     }
     if (changes.order) {
       player.reorderTracks(id, changes.order)
+      bookmarksChanged()
       chaptersVersion.value++
     }
     showEdit.value = false

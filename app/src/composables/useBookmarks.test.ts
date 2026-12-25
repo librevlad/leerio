@@ -73,6 +73,21 @@ describe('bookmarks of a book', () => {
     expect(seen(b.bookmarks.value)).toEqual([[1, 5, '']])
   })
 
+  it('a change made on one screen shows on another', async () => {
+    const [player, memory] = [await open('lb:x'), await open('lb:x')]
+    await memory.add(1, 5, 'a')
+    await vi.waitFor(() => expect(seen(player.bookmarks.value)).toEqual([[1, 5, 'a']]))
+    await memory.remove(memory.bookmarks.value[0]!)
+    await vi.waitFor(() => expect(player.bookmarks.value).toEqual([]))
+  })
+
+  it('a sync shows what it brought', async () => {
+    const b = await open()
+    await api.addBookmark(b.id, 2, 7, 'from the tablet')
+    await reconcileBookmarks(local)
+    await vi.waitFor(() => expect(seen(b.bookmarks.value)).toEqual([[2, 7, 'from the tablet']]))
+  })
+
   it('keeps books of the phone away from the server', async () => {
     const b = await open('fs:Book')
     await b.add(0, 10)

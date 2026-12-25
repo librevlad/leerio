@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, nextTick, watch } from 'vue'
 
 const props = defineProps<{ open: boolean; label: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -10,10 +10,6 @@ let previousFocus: HTMLElement | null = null
 let pullStart = 0
 function endPull(e: TouchEvent) {
   if ((e.changedTouches[0]?.clientY ?? 0) - pullStart > 60) emit('close')
-}
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open) emit('close')
 }
 
 watch(
@@ -29,12 +25,6 @@ watch(
     }
   },
 )
-
-onMounted(() => document.addEventListener('keydown', handleKeydown))
-
-onUnmounted(() => {
-  document.removeEventListener('keydown', handleKeydown)
-})
 </script>
 
 <template>

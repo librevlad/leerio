@@ -1658,6 +1658,64 @@ describe('the end of a chapter and of the book', () => {
     expect(saved('1')).toMatchObject({ track_index: 2, position: 90, finished: true })
   })
 
+  describe('a skip over the edge of a chapter', () => {
+    const place = (p: ReturnType<typeof usePlayer>) => [p.currentTrackIndex.value, mockAudio.currentTime]
+    async function skipped(skip: () => void, duration = 90) {
+      mockAudio.play.mockClear()
+      skip()
+      await vi.advanceTimersByTimeAsync(0)
+      chapterLoads(duration)
+    }
+
+    it('back leads to the end of the previous chapter, playing', async () => {
+      const p = await playing('1', 1, 5)
+      await skipped(() => p.skipBackward(15))
+      expect(place(p)).toEqual([0, 80])
+      expect(mockAudio.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('forward carries the rest into the next chapter', async () => {
+      const p = await playing('1', 0, 80)
+      await skipped(() => p.skipForward(30))
+      expect(place(p)).toEqual([1, 20])
+      expect(mockAudio.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('a paused player stays paused and keeps the new place', async () => {
+      const p = await playing('1', 1, 5)
+      p.togglePlay()
+      mockAudio._emit('pause')
+      await skipped(() => p.skipBackward(15))
+      expect(place(p)).toEqual([0, 80])
+      expect(saved('1')).toMatchObject({ track_index: 0, position: 80 })
+      await skipped(() => p.skipForward(30))
+      expect(place(p)).toEqual([1, 20])
+      expect([mockAudio.play.mock.calls.length, p.isPlaying.value]).toEqual([0, false])
+      p.togglePlay()
+      expect(mockAudio.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('passes a chapter shorter than the skip', async () => {
+      localBook.value = { tracks: chapters([90, 5, 90]) }
+      const p = await playing('lb:x', 2, 2)
+      await skipped(() => p.skipBackward(15))
+      expect(place(p)).toEqual([0, 82])
+    })
+
+    it('counts from the end of a chapter whose length was not known, and saves nothing until it is', async () => {
+      localBook.value = { tracks: chapters([0, 0]) }
+      const p = await playing('lb:x', 1, 5)
+      await skipped(() => {
+        p.skipBackward(15)
+        window.dispatchEvent(new Event('beforeunload'))
+        expect(saved('lb:x')).toMatchObject({ track_index: 1, position: 5 })
+      }, 60)
+      expect(place(p)).toEqual([0, 50])
+      mockAudio._emit('playing')
+      expect(saved('lb:x')).toMatchObject({ track_index: 0, position: 50 })
+    })
+  })
+
   it('the length of the book is shown only when every chapter has one', async () => {
     localBook.value = { tracks: chapters([0, 0]) }
     const p = await playing('lb:x', 0, 2)

@@ -48,7 +48,7 @@ const colorMap: Record<string, string> = {
         "
         @click="remove(toast.id)"
       >
-        <p class="m-0 text-[13px] font-medium text-(--t1)">{{ toast.message }}</p>
+        <p class="m-0 min-w-0 text-[13px] font-medium break-words text-(--t1)">{{ toast.message }}</p>
         <button
           v-if="toast.action"
           class="-my-2 ml-auto min-h-11 shrink-0 cursor-pointer border-0 bg-transparent px-2 text-[13px] font-bold text-(--accent)"

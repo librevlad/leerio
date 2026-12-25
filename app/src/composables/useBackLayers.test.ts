@@ -61,7 +61,7 @@ describe('Back closes what is on top before it leaves the page', () => {
     wrapper.unmount()
     // This "page" is gone: its listeners must not answer for the next one
     for (const [type, fn, options] of add.mock.calls)
-      if (type === 'popstate') window.removeEventListener(type, fn, options)
+      if (type === 'popstate' || type === 'keydown') window.removeEventListener(type, fn, options)
     add.mockRestore()
   })
 
@@ -77,6 +77,23 @@ describe('Back closes what is on top before it leaves the page', () => {
     expect([player.value, sheet.value, at().shown]).toEqual([false, false, '/book'])
     await back()
     expect(at()).toMatchObject({ path: '/library', shown: '/library' })
+  })
+
+  it('Esc closes one at a time, and never the page', async () => {
+    player.value = true
+    await settled()
+    sheet.value = true
+    await settled()
+    const esc = async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await settled()
+      return [player.value, sheet.value, at().shown]
+    }
+    expect(await esc()).toEqual([true, false, '/book'])
+    expect(await esc()).toEqual([false, false, '/book'])
+    expect(await esc()).toEqual([false, false, '/book'])
+    await back()
+    expect(at().shown).toBe('/library')
   })
 
   it('closed by a button, it leaves no entry behind', async () => {

@@ -15,6 +15,14 @@ import { useNetwork } from './useNetwork'
 /** The server stores positions rounded; two marks this close are the same mark */
 const SAME_SPOT_SECONDS = 0.5
 
+/** Grows with every change: a list on another screen is read again */
+const version = ref(0)
+
+/** The bookmarks were changed in the storage itself */
+export function bookmarksChanged() {
+  version.value++
+}
+
 /** Only catalog books have statuses, progress and bookmarks on the server */
 export function isCatalogBook(bookId: string): boolean {
   return /^\d+$/.test(bookId)
@@ -47,6 +55,7 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
 
   /** What was changed here is on the screen by now; the server may know of another change of the same mark */
   async function changed(id: string) {
+    bookmarksChanged()
     await load()
     if (!isLoggedIn.value || !isOnline.value || !isCatalogBook(id)) return
     await reconcileBookmarks(local).catch(() => {}) // the next sync tries again
@@ -76,7 +85,7 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
     await changed(id)
   }
 
-  watch(bookId, load, { immediate: true })
+  watch([bookId, version], load, { immediate: true })
 
   return { bookmarks, load, add, setNote, remove }
 }
@@ -131,4 +140,5 @@ async function reconcile(local: ReturnType<typeof useLocalData>): Promise<void> 
     }
     await local.mergeBookmarks(bookId, before, [...after, ...rows.map(fromServer)])
   }
+  bookmarksChanged()
 }
