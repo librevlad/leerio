@@ -55,6 +55,22 @@ async def send_reset_code(to: str, code: str) -> bool:
     )
 
 
+async def send_email_change_code(to: str, code: str) -> bool:
+    """A code to the address that is to become the account's."""
+    if not RESEND_API_KEY:
+        return False
+    return await send_email(
+        to,
+        "Новый email в Leerio",
+        f"Код для смены email: {code}\n\nДействителен 15 минут.\n\nЕсли вы не меняли email в Leerio, проигнорируйте это письмо.",
+    )
+
+
+async def send_email_changed(to: str) -> bool:
+    """Tell the previous address that the account has left it."""
+    return await send_email(to, "Email в Leerio изменён", "У вашего аккаунта Leerio теперь другой email.")
+
+
 async def send_account_deletion_code(to: str, code: str) -> bool:
     """A deletion code must reach the account owner, not an unconfigured server log."""
     if not RESEND_API_KEY:

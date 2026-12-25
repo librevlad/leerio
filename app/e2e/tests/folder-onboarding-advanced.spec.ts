@@ -300,15 +300,15 @@ test.describe('Cloud upload paywall interaction', () => {
     await page.locator('button:has-text("Загрузить в облако")').click()
 
     // Paywall visible
-    await expect(page.getByRole('heading', { name: 'Вы собрали свою библиотеку' })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'Оплата сейчас недоступна' })).toBeVisible({ timeout: 5_000 })
 
-    // Close paywall via "Не сейчас" or close button
-    const closeBtn = page.locator('button:has-text("Не сейчас"), button:has-text("Not now")')
+    // Close paywall: Paddle has no keys here, so there is nothing to refuse
+    const closeBtn = page.locator('button:has-text("Закрыть")')
     await expect(closeBtn).toBeVisible()
     await closeBtn.click()
 
     // Paywall gone
-    await expect(page.getByRole('heading', { name: 'Вы собрали свою библиотеку' })).not.toBeVisible({ timeout: 3_000 })
+    await expect(page.getByRole('heading', { name: 'Оплата сейчас недоступна' })).not.toBeVisible({ timeout: 3_000 })
 
     // Page still shows book detail
     await expect(page.locator('h1:has-text("Paywall Close Test")')).toBeVisible()

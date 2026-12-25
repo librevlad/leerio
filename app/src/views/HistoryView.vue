@@ -22,6 +22,7 @@ import {
 } from '../components/shared/icons'
 import { useToast } from '../composables/useToast'
 import { errorText } from '../utils/errorText'
+import { timeOf } from '../utils/serverTime'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 
 const { t, locale } = useI18n()
@@ -44,6 +45,9 @@ const actions = computed(() => [
   { key: 'rated', label: t('history.filterRated') },
   { key: 'move', label: t('history.filterMoved') },
 ])
+/** Kinds of entries there are: a filter that finds nothing is not offered */
+const kinds = ref<string[]>([])
+const filters = computed(() => actions.value.filter((a) => !a.key || kinds.value.includes(a.key)))
 const actionLabel = (e: HistoryEntry) => actions.value.find((a) => a.key && a.key === e.action)?.label ?? e.action_label
 
 const actionIcon: Record<string, unknown> = {
@@ -78,6 +82,11 @@ const actionColor: Record<string, { bg: string; fg: string }> = {
 
 const fallbackColor = { bg: 'rgba(148, 163, 184, 0.1)', fg: '#94a3b8' }
 
+async function loadKinds() {
+  kinds.value = await api.getHistoryActions().catch(() => kinds.value)
+  if (actionFilter.value && !kinds.value.includes(actionFilter.value)) actionFilter.value = ''
+}
+
 async function loadHistory() {
   loading.value = true
   try {
@@ -98,6 +107,7 @@ async function remove(entry: HistoryEntry) {
   try {
     await api.deleteHistoryEntry(entry.id)
     entries.value = entries.value.filter((e) => e.id !== entry.id)
+    void loadKinds()
   } catch (e) {
     toast.error(errorText(e))
   }
@@ -108,14 +118,19 @@ async function clear() {
   try {
     await api.clearHistory()
     entries.value = []
+    kinds.value = []
+    actionFilter.value = ''
   } catch (e) {
     toast.error(errorText(e))
   }
 }
 
-const { refreshing, pullProgress } = usePullToRefresh(loadHistory)
+async function refresh() {
+  await Promise.all([loadHistory(), loadKinds()])
+}
+const { refreshing, pullProgress } = usePullToRefresh(refresh)
 
-onMounted(loadHistory)
+onMounted(refresh)
 let searchTimeout: ReturnType<typeof setTimeout> | null = null
 let mounted = true
 watch(search, () => {
@@ -135,7 +150,11 @@ const grouped = computed(() => {
   const groups: { date: string; entries: HistoryEntry[] }[] = []
   let currentDate = ''
   for (const e of entries.value) {
-    const d = new Date(e.ts).toLocaleDateString(locale.value, { day: 'numeric', month: 'long', year: 'numeric' })
+    const d = new Date(timeOf(e.ts)).toLocaleDateString(locale.value, {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    })
     if (d !== currentDate) {
       currentDate = d
       groups.push({ date: d, entries: [] })
@@ -146,7 +165,7 @@ const grouped = computed(() => {
 })
 
 function formatTime(ts: string): string {
-  return new Date(ts).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })
+  return new Date(timeOf(ts)).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })
 }
 </script>
 
@@ -172,7 +191,7 @@ function formatTime(ts: string): string {
     </div>
 
     <!-- Filters -->
-    <FilterChips v-model="actionFilter" class="fade-mask-r mb-6" :options="actions" />
+    <FilterChips v-if="filters.length > 2" v-model="actionFilter" class="fade-mask-r mb-6" :options="filters" />
 
     <!-- Loading -->
     <div v-if="loading" class="space-y-3">
@@ -252,7 +271,9 @@ function formatTime(ts: string): string {
       </div>
     </div>
 
-    <EmptyState v-else-if="error" :title="errorText(error)" :action-label="t('common.retry')" @action="loadHistory" />
+    <EmptyState v-else-if="error" :title="errorText(error)" :action-label="t('common.retry')" @action="refresh" />
+
+    <EmptyState v-else-if="search || actionFilter" :title="t('global.noResults')" />
 
     <EmptyState v-else :title="t('history.emptyTitle')" :description="t('history.emptyDesc')" />
   </div>

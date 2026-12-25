@@ -12,7 +12,9 @@ vi.mock('idb-keyval', () => import('./test/idbMemory'))
 const authLoading = ref(false)
 vi.mock('./composables/useAuth', () => ({ useAuth: () => ({ loading: authLoading, isLoggedIn: ref(false) }) }))
 const currentBook = ref<Book | null>(null)
-vi.mock('./composables/usePlayer', () => ({ usePlayer: () => ({ currentBook, isPlayerVisible: ref(false) }) }))
+vi.mock('./composables/usePlayer', () => ({
+  usePlayer: () => ({ currentBook, isPlayerVisible: ref(false), isFullscreen: ref(false) }),
+}))
 vi.mock('./composables/useDownloads', () => ({ useDownloads: () => ({ isNative: ref(false), init: vi.fn() }) }))
 vi.mock('./composables/useCategories', () => ({ useCategories: () => ({ load: vi.fn() }) }))
 vi.mock('./composables/useSync', () => ({ useSync: vi.fn() }))

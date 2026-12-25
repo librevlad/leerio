@@ -82,6 +82,14 @@ describe('useAuth', () => {
     })
   })
 
+  it('a changed email is known here at once and after a restart without a network', () => {
+    const { user, setEmail } = useAuth()
+    user.value = mockUser
+    setEmail('new@example.com')
+    expect(user.value).toEqual({ ...mockUser, email: 'new@example.com' })
+    expect(JSON.parse(localStorage.getItem('leerio_user')!).email).toBe('new@example.com')
+  })
+
   describe('checkAuth()', () => {
     it('fetches user and caches to localStorage on success', async () => {
       mockFetch({ ok: true, json: () => Promise.resolve(mockUser) })

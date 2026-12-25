@@ -14,6 +14,7 @@ import { useToast } from '../composables/useToast'
 import type { SessionStats } from '../types'
 import { IconEdit, IconTrash, IconDownload } from '../components/shared/icons'
 import EntryEditor from '../components/shared/EntryEditor.vue'
+import EmailForm from '../components/settings/EmailForm.vue'
 import PasswordForm from '../components/settings/PasswordForm.vue'
 import { useLocale } from '../composables/useLocale'
 import { errorText } from '../utils/errorText'
@@ -24,6 +25,7 @@ import { PLAYBACK_SPEEDS, usePlayer } from '../composables/usePlayer'
 import { nativeAvailable, nativeEnabled } from '../utils/nativePlayback'
 import { bookRate, saveBookRate } from '../utils/listeningPreferences'
 import { usePro } from '../composables/usePro'
+import { useWebPro } from '../composables/useWebPro'
 import { saveBackup, restoreBackup } from '../utils/backup'
 import { version } from '../../package.json'
 
@@ -90,6 +92,7 @@ const showShortcuts = ref(false)
 const hasKeyboard = !window.matchMedia('(pointer: coarse)').matches
 const showPaywall = ref(false)
 const pro = usePro()
+const webPro = useWebPro()
 
 const speeds = PLAYBACK_SPEEDS
 const usageAnalytics = ref(localStorage.getItem(STORAGE.USAGE_ANALYTICS) === 'true')
@@ -165,9 +168,16 @@ async function importBackup(event: Event) {
 }
 
 // Count-up animations for stats
-const totalHours = computed(() => (sessionStats.value ? sessionStats.value.total_hours : null))
+// To one decimal, as it is shown: less than that is nothing yet
+const totalHours = computed(() => (sessionStats.value ? Math.round(sessionStats.value.total_hours * 10) / 10 : null))
 const todayMin = computed(() => (sessionStats.value ? sessionStats.value.today_min : null))
 const streakCurrent = computed(() => streak.value.current)
+const hasStats = computed(() => !!(totalHours.value || todayMin.value || totalDone.value || streakCurrent.value))
+/** The server counts hours in UTC */
+const peakHour = computed(() => {
+  const utc = sessionStats.value?.peak_hour ?? null
+  return utc === null ? null : new Date(new Date().setUTCHours(utc)).getHours()
+})
 const animHours = useCountUp(totalHours, { duration: 800, decimals: 1 })
 const animToday = useCountUp(todayMin, { duration: 600 })
 const animStreak = useCountUp(streakCurrent, { duration: 500 })
@@ -198,6 +208,7 @@ onMounted(async () => {
   }
   statsLoading.value = false
   loadUserBooks().catch(() => {})
+  if (user.value && !dl.isNative.value) void webPro.load()
 })
 
 async function saveGoal() {
@@ -323,8 +334,8 @@ async function handleLogout() {
           <div class="skeleton mt-1 h-2.5 w-12 rounded" />
         </div>
       </div>
-      <div v-else-if="sessionStats" class="settings-stat-bar mt-4">
-        <div class="settings-stat-cell">
+      <div v-else-if="hasStats" class="settings-stat-bar mt-4">
+        <div v-if="totalHours" class="settings-stat-cell">
           <p class="settings-stat-num text-(--accent)">{{ animHours }}</p>
           <p class="settings-stat-label">{{ t('settings.unitH') }}</p>
         </div>
@@ -349,8 +360,8 @@ async function handleLogout() {
             >
           </p>
         </div>
-        <div v-if="sessionStats.peak_hour !== null" class="settings-stat-cell">
-          <p class="settings-stat-num gradient-text">{{ sessionStats.peak_hour }}:00</p>
+        <div v-if="totalHours && peakHour !== null" class="settings-stat-cell">
+          <p class="settings-stat-num gradient-text">{{ peakHour }}:00</p>
           <p class="settings-stat-label">{{ t('settings.statPeak') }}</p>
         </div>
       </div>
@@ -364,9 +375,9 @@ async function handleLogout() {
         <div>
           <p class="settings-group-label">{{ t('settings.playback') }}</p>
           <div class="settings-group">
-            <div class="settings-row flex-wrap md:flex-nowrap">
+            <div class="settings-row flex-wrap">
               <span class="settings-row-label shrink-0">{{ t('settings.defaultSpeed') }}</span>
-              <div class="flex flex-wrap gap-1.5 md:flex-nowrap">
+              <div class="flex flex-wrap gap-1.5">
                 <button
                   v-for="s in speeds"
                   :key="s"
@@ -436,7 +447,10 @@ async function handleLogout() {
             </button>
           </div>
           <div v-if="user" class="settings-group mt-4">
-            <PasswordForm v-if="user.has_password" />
+            <template v-if="user.has_password">
+              <EmailForm />
+              <PasswordForm />
+            </template>
             <button
               v-if="deletionStep === 'idle'"
               class="settings-row w-full text-red-400"
@@ -665,22 +679,26 @@ async function handleLogout() {
             </div>
             <div v-if="user.plan !== 'premium'" class="settings-row">
               <span class="settings-row-label">{{ t('settings.booksCount') }}</span>
-              <span class="text-[12px]" :class="userBooks.length >= 10 ? 'font-bold text-(--accent)' : 'text-(--t3)'"
-                >{{ userBooks.length }} / 10</span
+              <span
+                class="text-[12px]"
+                :class="
+                  userBooks.length >= (webPro.freeLimit.value ?? Infinity) ? 'font-bold text-(--accent)' : 'text-(--t3)'
+                "
+                >{{ [userBooks.length, webPro.freeLimit.value].filter((n) => n !== undefined).join(' / ') }}</span
               >
             </div>
-            <div v-if="user.plan !== 'premium'" class="settings-row">
+            <div v-if="user.plan === 'premium'" class="settings-row">
+              <span class="text-[12px] text-emerald-400">{{ t('settings.unlimitedBooks') }}</span>
+            </div>
+            <div v-else-if="webPro.canBuy.value" class="settings-row">
               <button
                 v-ripple
                 class="w-full rounded-lg py-2 text-[13px] font-semibold text-white"
                 style="background: var(--gradient-accent)"
                 @click="showPaywall = true"
               >
-                {{ t('paywall.upgrade') }}
+                {{ t('pro.upgrade') }}
               </button>
-            </div>
-            <div v-else class="settings-row">
-              <span class="text-[12px] text-emerald-400">{{ t('settings.unlimitedBooks') }}</span>
             </div>
           </div>
         </div>
@@ -693,9 +711,9 @@ async function handleLogout() {
               <span class="settings-row-label">{{ t('settings.aboutVersion') }}</span>
               <span class="text-[12px] text-(--t3)">{{ version }}</span>
             </div>
-            <div class="settings-row">
+            <div v-if="totalBooks" class="settings-row">
               <span class="settings-row-label">{{ t('settings.aboutBooks') }}</span>
-              <span class="text-[12px] text-(--t3)">{{ totalBooks ?? '—' }}</span>
+              <span class="text-[12px] text-(--t3)">{{ totalBooks }}</span>
             </div>
             <router-link to="/legal/dmca" class="settings-row no-underline hover:bg-(--card-hover)">
               <span class="settings-row-label">{{ t('dmca.title') }}</span>
@@ -787,6 +805,7 @@ async function handleLogout() {
   align-items: center;
   border-bottom: 1px solid var(--border);
   gap: 12px;
+  font-size: 13px;
 }
 
 .settings-row:last-child {
@@ -796,7 +815,6 @@ async function handleLogout() {
 .settings-row-label {
   min-width: 0;
   text-align: left;
-  font-size: 13px;
   color: var(--t1);
 }
 

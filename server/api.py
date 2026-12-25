@@ -56,7 +56,13 @@ from .core import (
     personal_audio_files,
     reading_velocity,
 )
-from .email import send_account_deletion_code, send_reset_code, send_verification_code
+from .email import (
+    send_account_deletion_code,
+    send_email_change_code,
+    send_email_changed,
+    send_reset_code,
+    send_verification_code,
+)
 from .ingest_api import router as ingest_router
 from .jarvis_api import router as jarvis_router
 from .payments import router as payments_router
@@ -360,9 +366,14 @@ class PasswordRequest(BaseModel):
     password: str
 
 
-class VerifyEmailRequest(BaseModel):
+class CodeRequest(BaseModel):
     email: str
     code: str
+
+
+class EmailChangeRequest(BaseModel):
+    email: str
+    password: str
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -549,6 +560,38 @@ def change_password(request: Request, req: PasswordRequest, user: dict = Depends
     return {"ok": True}
 
 
+def _email_change(user: dict) -> str:
+    """The type of the code: it confirms the new address for this account only."""
+    return f"email_change:{user['user_id']}"
+
+
+@app.post("/api/auth/email/code")
+@limiter.limit("3/minute")
+async def email_change_code(request: Request, body: EmailChangeRequest, user: dict = Depends(get_current_user)):
+    email = body.email.strip().lower()
+    if not _is_email(email):
+        raise HTTPException(422, "Invalid email format")
+    if not db.check_password(user["user_id"], body.password):
+        raise HTTPException(400, "Wrong password")
+    if db.get_user_by_email(email):
+        raise HTTPException(409, "Email already registered")
+    if not await send_email_change_code(email, db.create_verification_code(email, _email_change(user))):
+        raise HTTPException(503, "Email delivery unavailable")
+    return {"ok": True}
+
+
+@app.post("/api/auth/email/confirm")
+@limiter.limit("5/minute")
+async def email_change_confirm(request: Request, body: CodeRequest, user: dict = Depends(get_current_user)):
+    email = body.email.strip().lower()
+    if not db.verify_code(email, body.code, _email_change(user)):
+        raise HTTPException(400, "Invalid or expired code")
+    if not db.change_user_email(user["user_id"], email):
+        raise HTTPException(409, "Email already registered")
+    await send_email_changed(user["email"])
+    return {"email": email}
+
+
 @app.post("/api/telemetry")
 async def telemetry(request: Request):
     """Fire-and-forget telemetry. Logs events for analytics."""
@@ -619,6 +662,10 @@ def auth_logout():
     return response
 
 
+def _is_email(text: str) -> bool:
+    return len(text) <= 255 and re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", text) is not None
+
+
 @app.post("/api/auth/register")
 @limiter.limit("5/minute")
 async def auth_register(request: Request, body: RegisterRequest):
@@ -628,7 +675,7 @@ async def auth_register(request: Request, body: RegisterRequest):
 
     if not name or len(name) > 100:
         raise HTTPException(400, "Name is required (max 100 chars)")
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(email) > 255:
+    if not _is_email(email):
         raise HTTPException(400, "Invalid email format")
     if len(password) < 8 or len(password) > 128:
         raise HTTPException(400, "Password must be 8-128 characters")
@@ -649,7 +696,7 @@ async def auth_register(request: Request, body: RegisterRequest):
 
 @app.post("/api/auth/verify-email")
 @limiter.limit("10/minute")
-async def auth_verify_email(request: Request, body: VerifyEmailRequest, response: Response):
+async def auth_verify_email(request: Request, body: CodeRequest, response: Response):
     email = body.email.strip().lower()
     if not db.verify_code(email, body.code, "email_verify"):
         raise HTTPException(400, "Invalid or expired code")
@@ -671,6 +718,15 @@ async def auth_forgot_password(request: Request, body: ForgotPasswordRequest):
     if user and user.get("active", 1):
         code = db.create_verification_code(email, "password_reset")
         await send_reset_code(email, code)
+    return {"ok": True}
+
+
+@app.post("/api/auth/reset-password/check")
+@limiter.limit("5/minute")
+def auth_check_reset_code(request: Request, body: CodeRequest):
+    """Before a new password is asked for. The code stays good for the reset itself."""
+    if not db.verify_code(body.email.strip().lower(), body.code, "password_reset", use_up=False):
+        raise HTTPException(400, "Invalid or expired code")
     return {"ok": True}
 
 
@@ -1538,6 +1594,11 @@ def get_history(
         }
         for h in hist
     ]
+
+
+@app.get("/api/history/actions")
+def get_history_actions(user: dict = Depends(get_current_user)):
+    return db.get_user_history_actions(user["user_id"])
 
 
 @app.delete("/api/history")

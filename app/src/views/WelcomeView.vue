@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useBackLayer } from '../composables/useBackLayers'
 import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
 import { saveErrorText, useLocalBooks } from '../composables/useLocalBooks'
@@ -22,17 +23,18 @@ onMounted(() => track('onboarding_started'))
 
 const isNative = Capacitor.isNativePlatform()
 
+// The app offers every way to add books on the first step; the site goes on to picking the files
 const step = ref(1)
 const { files, add: addFiles, move: moveFile, remove: removeFile } = useChapterFiles(isAudioFile)
 const uploading = ref(false)
 
-function next() {
-  if (step.value < 3) step.value++
-}
+const bookTitle = computed(() => (files.value[0] ? guessBookMeta(files.value[0]).title : ''))
 
-function prev() {
-  if (step.value > 1) step.value--
+const goTo = (to: 1 | 2 | 3) => () => {
+  step.value = to
 }
+useBackLayer(() => step.value > 1, goTo(1))
+useBackLayer(() => step.value > 2, goTo(2))
 
 function handleFileInput(e: Event) {
   const input = e.target as HTMLInputElement
@@ -83,7 +85,7 @@ async function finish() {
 
   track('onboarding_completed', { files: files.value.length })
   localStorage.setItem(STORAGE.ONBOARDED, '1')
-  router.push(first || isNative ? '/my-library' : '/library')
+  router.push(first ? '/my-library' : '/library')
 }
 </script>
 
@@ -97,7 +99,7 @@ async function finish() {
 
     <div class="relative w-full max-w-md">
       <!-- Progress dots -->
-      <div class="mb-8 flex justify-center gap-2">
+      <div v-if="!isNative" class="mb-8 flex justify-center gap-2">
         <div
           v-for="i in 3"
           :key="i"
@@ -116,8 +118,8 @@ async function finish() {
             🎧
           </div>
           <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.title') }}</h1>
-          <div class="mt-8 space-y-2 text-left">
-            <button v-if="isNative" class="btn btn-primary w-full justify-start gap-3 py-3" @click="scanDevice">
+          <div v-if="isNative" class="mt-8 space-y-2 text-left">
+            <button class="btn btn-primary w-full justify-start gap-3 py-3" @click="scanDevice">
               <IconFolder :size="20" />
               {{ t('welcome.scanDevice') }}
             </button>
@@ -125,20 +127,16 @@ async function finish() {
               <IconUpload :size="20" />
               {{ t('welcome.chooseFiles') }}
             </button>
-            <button
-              v-if="isNative"
-              class="btn btn-ghost w-full justify-start gap-3 py-3"
-              @click="openFirstAction('/narrate')"
-            >
+            <button class="btn btn-ghost w-full justify-start gap-3 py-3" @click="openFirstAction('/narrate')">
               <IconMicrophone :size="20" />
               {{ t('welcome.narrateNow') }}
             </button>
           </div>
+          <button v-else class="btn btn-primary mt-8 w-full justify-center py-3 text-[15px]" @click="goTo(2)()">
+            {{ t('welcome.continue') }}
+          </button>
           <button class="mt-3 min-h-11 px-4 text-[13px] text-(--t2)" @click="openFirstAction('/my-library')">
             {{ t('welcome.skip') }}
-          </button>
-          <button class="block min-h-11 w-full text-[12px] text-(--t3)" @click="next">
-            {{ t('welcome.continue') }}
           </button>
         </div>
 
@@ -148,41 +146,23 @@ async function finish() {
             {{ t('welcome.addBooksTitle') }}
           </h1>
 
-          <!-- Scan device (APK only) -->
-          <button
-            v-if="isNative"
-            v-ripple
-            class="mb-2.5 flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-left text-white"
-            style="background: var(--gradient-accent)"
-            @click="scanDevice"
-          >
-            <span class="text-[22px]">📱</span>
-            <div class="text-[14px] font-semibold">{{ t('welcome.scanDevice') }}</div>
-          </button>
-
           <!-- Choose files -->
           <button
             v-ripple
-            class="mb-2.5 flex w-full items-center gap-3 rounded-xl border px-4 py-3.5 text-left"
-            :class="isNative ? 'border-white/[0.08] bg-white/[0.05]' : ''"
-            :style="!isNative ? 'background: var(--gradient-accent); color: white' : ''"
+            class="mb-2.5 flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-left text-white"
+            style="background: var(--gradient-accent)"
             @click="($refs.fileInput as HTMLInputElement)?.click()"
           >
             <input ref="fileInput" type="file" :accept="AUDIO_ACCEPT" multiple hidden @change="handleFileInput" />
             <span class="text-[22px]">📄</span>
             <div>
-              <div class="text-[14px] font-semibold" :class="isNative ? 'text-(--t1)' : ''">
-                {{ t('welcome.chooseFiles') }}
-              </div>
-              <div class="mt-0.5 text-[11px]" :class="isNative ? 'text-(--t3)' : 'opacity-80'">
-                {{ AUDIO_FORMATS }}
-              </div>
+              <div class="text-[14px] font-semibold">{{ t('welcome.chooseFiles') }}</div>
+              <div class="mt-0.5 text-[11px] opacity-80">{{ AUDIO_FORMATS }}</div>
             </div>
           </button>
 
-          <!-- Choose folder (web only — webkitdirectory not supported in APK WebView) -->
+          <!-- Choose folder -->
           <button
-            v-if="!isNative"
             v-ripple
             class="mb-4 flex w-full items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.05] px-4 py-3.5 text-left"
             @click="pickFolder"
@@ -203,31 +183,37 @@ async function finish() {
             v-if="files.length"
             v-ripple
             class="btn btn-primary mt-2 w-full justify-center py-3 text-[15px]"
-            @click="next"
+            @click="goTo(3)()"
           >
             {{ t('welcome.continue') }}
           </button>
 
           <div class="mt-3 flex justify-center gap-4">
-            <button class="min-h-11 px-3 text-[12px] text-(--t3) hover:text-(--t2)" @click="prev">
+            <button class="min-h-11 px-3 text-[12px] text-(--t3) hover:text-(--t2)" @click="goTo(1)()">
               {{ t('common.back') }}
             </button>
-            <button class="min-h-11 px-3 text-[12px] text-(--t3) hover:text-(--t2)" @click="next">
-              {{ t('welcome.skip') }} →
+            <button
+              v-if="!files.length"
+              class="min-h-11 px-3 text-[12px] text-(--t3) hover:text-(--t2)"
+              @click="finish"
+            >
+              {{ t('welcome.skip') }}
             </button>
           </div>
         </div>
 
-        <!-- Step 3: Done -->
+        <!-- Step 3: the book to be added -->
         <div v-else key="step3" class="text-center">
           <div
             class="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-2xl text-[40px]"
             style="background: var(--accent-soft)"
           >
-            ✨
+            📖
           </div>
-          <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.doneTitle') }}</h1>
-          <p v-if="files.length" class="mt-2 text-[13px] text-(--accent)">
+          <h1 class="line-clamp-3 text-[22px] font-extrabold tracking-tight break-words text-(--t1)">
+            {{ bookTitle }}
+          </h1>
+          <p class="mt-2 text-[13px] text-(--accent)">
             {{ t('welcome.filesReady', { n: files.length }) }}
           </p>
           <button
@@ -238,7 +224,7 @@ async function finish() {
           >
             {{ uploading ? t('upload.addingLocal') : t('welcome.start') }}
           </button>
-          <button class="mt-2 min-h-11 w-full text-center text-[12px] text-(--t3) hover:text-(--t2)" @click="prev">
+          <button class="mt-2 min-h-11 w-full text-center text-[12px] text-(--t3) hover:text-(--t2)" @click="goTo(2)()">
             {{ t('common.back') }}
           </button>
         </div>

@@ -77,7 +77,7 @@ async def paddle_webhook(request: Request):
     # Extract customer email from event
     customer = event_data.get("customer", {})
     email = customer.get("email", "")
-    paddle_customer_id = customer.get("id", "")
+    paddle_customer_id = customer.get("id") or event_data.get("customer_id", "")
 
     if not email:
         # Try custom_data passthrough
@@ -91,38 +91,50 @@ async def paddle_webhook(request: Request):
         if status == "active":
             _activate_premium(email, paddle_customer_id)
         elif status in ("canceled", "past_due", "paused"):
-            _deactivate_premium(email)
+            _deactivate_premium(email, paddle_customer_id)
     elif event_type == "subscription.canceled":
-        _deactivate_premium(email)
+        _deactivate_premium(email, paddle_customer_id)
 
     return JSONResponse({"ok": True})
 
 
+def _subscriber(email: str, paddle_customer_id: str) -> str | None:
+    """The account's id. Paddle keeps the email of the purchase, which the account may have changed since."""
+    row = (
+        db._get_conn()
+        .execute(
+            """SELECT user_id FROM users WHERE (paddle_customer_id = ?1 AND ?1 <> '') OR (email = ?2 AND ?2 <> '')
+               ORDER BY paddle_customer_id = ?1 AND ?1 <> '' DESC LIMIT 1""",
+            (paddle_customer_id, email),
+        )
+        .fetchone()
+    )
+    return row["user_id"] if row else None
+
+
 def _activate_premium(email: str, paddle_customer_id: str = ""):
     """Set user plan to premium."""
-    if not email:
-        logger.warning("Cannot activate: no email")
+    user_id = _subscriber(email, paddle_customer_id)
+    if not user_id:
+        logger.warning("Premium activation: no account for customer %s", paddle_customer_id)
         return
     conn = db._get_conn()
-    cursor = conn.execute(
-        "UPDATE users SET plan = 'premium', paddle_customer_id = ? WHERE email = ?",
-        (paddle_customer_id, email),
+    conn.execute(
+        "UPDATE users SET plan = 'premium', paddle_customer_id = ? WHERE user_id = ?", (paddle_customer_id, user_id)
     )
     conn.commit()
-    if cursor.rowcount == 0:
-        logger.warning("Premium activation: no user found for email %s", email)
-    else:
-        logger.info("Premium activated for %s", email)
+    logger.info("Premium activated for %s", user_id)
 
 
-def _deactivate_premium(email: str):
+def _deactivate_premium(email: str, paddle_customer_id: str = ""):
     """Set user plan back to free."""
-    if not email:
+    user_id = _subscriber(email, paddle_customer_id)
+    if not user_id:
         return
     conn = db._get_conn()
-    conn.execute("UPDATE users SET plan = 'free' WHERE email = ?", (email,))
+    conn.execute("UPDATE users SET plan = 'free' WHERE user_id = ?", (user_id,))
     conn.commit()
-    logger.info("Premium deactivated for %s", email)
+    logger.info("Premium deactivated for %s", user_id)
 
 
 @router.get("/plan")

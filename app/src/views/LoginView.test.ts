@@ -4,15 +4,24 @@ import i18n from '../i18n'
 import { ApiError } from '../utils/apiError'
 import LoginView from './LoginView.vue'
 
-const auth = vi.hoisted(() => ({ loginWithPassword: vi.fn() }))
+const auth = vi.hoisted(() => ({
+  loginWithPassword: vi.fn(),
+  forgotPassword: vi.fn(async () => {}),
+  resetPassword: vi.fn(),
+  continueTo: vi.fn(),
+}))
+const api = vi.hoisted(() => ({ checkResetCode: vi.fn() }))
+vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 vi.mock('../composables/useAuth', () => ({ useAuth: () => auth }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
 // The template's /logo.png is a file of public/, which the test runner cannot load
 vi.mock('/logo.png', () => ({ default: '/logo.png' }))
 
+const open = () => mount(LoginView, { global: { plugins: [i18n], mocks: { $router: { back: vi.fn() } } } })
+
 async function signIn(reject: unknown) {
   auth.loginWithPassword.mockRejectedValueOnce(reject)
-  const w = mount(LoginView, { global: { plugins: [i18n], mocks: { $router: { back: vi.fn() } } } })
+  const w = open()
   await w.find('input[type="email"]').setValue('me@example.com')
   await w.find('input[type="password"]').setValue('secret123')
   await w.find('form').trigger('submit')
@@ -20,14 +29,78 @@ async function signIn(reject: unknown) {
   return w
 }
 
-describe('LoginView: what a failed sign-in says', () => {
-  beforeEach(() => {
-    auth.loginWithPassword.mockReset()
-    i18n.global.locale.value = 'ru'
-    // Google's script is already "loaded": the view does not reach for the network
-    window.google = { accounts: { id: { initialize: vi.fn(), renderButton: vi.fn() } } }
+beforeEach(() => {
+  vi.clearAllMocks()
+  i18n.global.locale.value = 'ru'
+  // Google's script is already "loaded": the view does not reach for the network
+  window.google = { accounts: { id: { initialize: vi.fn(), renderButton: vi.fn() } } }
+})
+
+it('there is one way to a new account', () => {
+  const ways = open()
+    .findAll('button')
+    .filter((b) => b.text() === 'Создать аккаунт')
+  expect(ways).toHaveLength(1)
+})
+
+it('the button of Google is still there after a look at the lost password', async () => {
+  const w = open()
+  const google = w.get('#google-signin-btn').element
+  const press = (text: string) => button(w, text).trigger('click')
+  await press('Забыли пароль?')
+  await press('Назад к входу')
+  expect(w.get('#google-signin-btn').element).toBe(google)
+})
+
+const button = (w: ReturnType<typeof open>, text: string) => w.findAll('button').find((b) => b.text() === text)!
+
+describe('LoginView: a forgotten password', () => {
+  async function toCode() {
+    const w = open()
+    await button(w, 'Забыли пароль?').trigger('click')
+    await w.get('input[type="email"]').setValue('me@example.com')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    const enter = async (code: string) => {
+      await w.get('input[name="code"]').setValue(code)
+      await w.get('form').trigger('submit')
+      await flushPromises()
+    }
+    return { w, enter }
+  }
+
+  it('a wrong code is named before a new password is asked for', async () => {
+    const { w, enter } = await toCode()
+    api.checkResetCode.mockRejectedValueOnce(new ApiError(400, 'Invalid or expired code'))
+    await enter('000000')
+    expect(w.text()).toContain('Код неверный или устарел')
+    expect(w.find('input[name="new-password"]').exists()).toBe(false)
+    api.checkResetCode.mockResolvedValueOnce({ ok: true })
+    await enter('123456')
+    expect(api.checkResetCode).toHaveBeenLastCalledWith('me@example.com', '123456')
+    expect(w.text()).not.toContain('Код неверный')
+    expect(w.find('input[name="new-password"]').exists()).toBe(true)
   })
 
+  it('a code that expired meanwhile is entered again, the new password stays', async () => {
+    const { w, enter } = await toCode()
+    api.checkResetCode.mockResolvedValue({ ok: true })
+    await enter('123456')
+    await w.get('input[name="new-password"]').setValue('password-2')
+    await w.get('input[name="confirm-password"]').setValue('password-2')
+    auth.resetPassword.mockRejectedValueOnce(new ApiError(400, 'Invalid or expired code'))
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(w.text()).toContain('Код неверный или устарел')
+    await enter('654321')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(auth.resetPassword).toHaveBeenLastCalledWith('me@example.com', '654321', 'password-2')
+    expect(auth.continueTo).toHaveBeenCalled()
+  })
+})
+
+describe('LoginView: what a failed sign-in says', () => {
   it('no server: a plain sentence, not "Failed to fetch"', async () => {
     const w = await signIn(new TypeError('Failed to fetch'))
     expect(w.text()).toContain('Нет связи с сервером Leerio')
