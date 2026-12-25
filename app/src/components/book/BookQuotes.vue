@@ -62,7 +62,7 @@ function add() {
         </div>
       </li>
     </ul>
-    <form class="px-3 pt-2" @submit.prevent="add">
+    <form v-if="editingId === null" class="px-3 pt-2" @submit.prevent="add">
       <textarea
         v-model="draft"
         rows="3"

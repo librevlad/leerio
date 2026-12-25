@@ -3,6 +3,7 @@ import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, coverUrl } from '../api'
 import type { HistoryEntry } from '../types'
+import FilterChips from '../components/shared/FilterChips.vue'
 import SearchInput from '../components/shared/SearchInput.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
 import PullIndicator from '../components/shared/PullIndicator.vue'
@@ -33,18 +34,17 @@ const actionFilter = ref('')
 const coverErrors = reactive(new Set<string>())
 
 const actions = computed(() => [
-  { value: '', label: t('history.filterAll') },
-  { value: 'inbox', label: t('history.filterAdded') },
-  { value: 'listen', label: t('history.filterListening') },
-  { value: 'phone', label: t('history.filterPhone') },
-  { value: 'done', label: t('history.filterDone') },
-  { value: 'pause', label: t('history.filterPaused') },
-  { value: 'reject', label: t('history.filterRejected') },
-  { value: 'rated', label: t('history.filterRated') },
-  { value: 'move', label: t('history.filterMoved') },
+  { key: '', label: t('history.filterAll') },
+  { key: 'inbox', label: t('history.filterAdded') },
+  { key: 'listen', label: t('history.filterListening') },
+  { key: 'phone', label: t('history.filterPhone') },
+  { key: 'done', label: t('history.filterDone') },
+  { key: 'pause', label: t('history.filterPaused') },
+  { key: 'reject', label: t('history.filterRejected') },
+  { key: 'rated', label: t('history.filterRated') },
+  { key: 'move', label: t('history.filterMoved') },
 ])
-const actionLabel = (e: HistoryEntry) =>
-  actions.value.find((a) => a.value && a.value === e.action)?.label ?? e.action_label
+const actionLabel = (e: HistoryEntry) => actions.value.find((a) => a.key && a.key === e.action)?.label ?? e.action_label
 
 const actionIcon: Record<string, unknown> = {
   inbox: IconInbox,
@@ -172,21 +172,7 @@ function formatTime(ts: string): string {
     </div>
 
     <!-- Filters -->
-    <div class="scrollbar-hide fade-mask-r mb-6 flex gap-2 overflow-x-auto pb-0.5">
-      <button
-        v-for="a in actions"
-        :key="a.value"
-        class="min-h-11 flex-shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors"
-        :class="
-          actionFilter === a.value
-            ? 'border-white/10 bg-white/[0.08] text-(--t1)'
-            : 'border-transparent bg-transparent text-(--t3) hover:bg-white/5 hover:text-(--t2)'
-        "
-        @click="actionFilter = a.value"
-      >
-        {{ a.label }}
-      </button>
-    </div>
+    <FilterChips v-model="actionFilter" class="fade-mask-r mb-6" :options="actions" />
 
     <!-- Loading -->
     <div v-if="loading" class="space-y-3">

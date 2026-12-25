@@ -10,6 +10,11 @@ export const test = base.extend<Fixtures>({
     const fn = async (name: string) => {
       const project = testInfo.project.name
       const filePath = path.join('e2e', 'screenshots', `${project}--${name}.png`)
+      await page.waitForFunction(() =>
+        document
+          .getAnimations()
+          .every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity),
+      )
       await page.screenshot({ path: filePath, fullPage: false })
     }
     await use(fn)

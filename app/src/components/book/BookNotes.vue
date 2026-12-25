@@ -32,7 +32,7 @@ onBeforeUnmount(() => {
       :aria-label="t('memory.note')"
     />
     <div class="mt-2 flex items-center">
-      <button class="btn btn-primary min-h-11" @click="emit('close')">{{ t('common.save') }}</button>
+      <button class="btn btn-primary min-h-11" @click="emit('close')">{{ t('common.done') }}</button>
       <button
         v-if="note"
         class="ml-auto min-h-11 cursor-pointer border-0 bg-transparent px-2 text-[13px] text-red-400"

@@ -177,7 +177,6 @@ export default {
     takeOut: 'Remove from the collection',
     bookRemoved: 'Removed from the collection',
     deleted: 'Collection deleted',
-    done: 'Done',
   },
   myLibrary: {
     cloudHint: 'Upload to the cloud',
@@ -390,7 +389,7 @@ export default {
     addedToLibrary: 'Added to library',
     addToLibrary: 'Add to library',
     addError: 'Failed to add',
-    delete: 'Delete',
+    deleteBook: 'Delete the book',
     confirmDelete: 'Remove book from library? Progress and bookmarks will be lost.',
     deleted: 'Book removed',
     languageLabel: 'Language',
@@ -536,6 +535,7 @@ export default {
     carModeForward30: 'Forward 30 sec',
   },
   common: {
+    done: 'Done',
     undo: 'Undo',
     cancel: 'Cancel',
     save: 'Save',
@@ -647,6 +647,9 @@ export default {
     entry: 'entry | entries',
   },
   memory: {
+    bookmarks: 'Bookmarks',
+    notes: 'Notes',
+    quotes: 'Quotes',
     title: 'Memory',
     search: 'Search saved thoughts',
     loading: 'Loading…',

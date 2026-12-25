@@ -10,6 +10,7 @@ import { collectMemory, searchMemory, type MemoryEntry } from '../utils/memory'
 import { shareListening } from '../utils/shareListening'
 import { useToast } from '../composables/useToast'
 import type { Bookmark, Quote } from '../types'
+import FilterChips from '../components/shared/FilterChips.vue'
 import EntryEditor from '../components/shared/EntryEditor.vue'
 import { IconEdit } from '../components/shared/icons'
 
@@ -21,7 +22,22 @@ const { books, loadSeen, loadCatalog } = useKnownBooks()
 const query = ref('')
 const loading = ref(true)
 const failed = ref(false)
-const matches = computed(() => searchMemory(entries.value, query.value))
+const chosenKind = ref<MemoryEntry['kind'] | 'all'>('all')
+const kinds = computed(() => {
+  const present = (['bookmark', 'note', 'quote'] as const).filter((kind) => entries.value.some((e) => e.kind === kind))
+  if (present.length < 2) return []
+  return [
+    { key: 'all' as const, label: t('myLibrary.filterAll') },
+    ...present.map((kind) => ({ key: kind, label: t('memory.' + kind + 's') })),
+  ]
+})
+const kind = computed(() => (kinds.value.some(({ key }) => key === chosenKind.value) ? chosenKind.value : 'all'))
+const matches = computed(() =>
+  searchMemory(
+    entries.value.filter((e) => kind.value === 'all' || e.kind === kind.value),
+    query.value,
+  ),
+)
 const visible = ref(100)
 
 const collected = ref<Awaited<ReturnType<typeof readMemoryData>>>()
@@ -131,6 +147,13 @@ async function share(entry: MemoryEntry) {
       :aria-label="t('memory.search')"
       @input="visible = 100"
     />
+    <FilterChips
+      v-if="kinds.length"
+      class="mt-3"
+      :options="kinds"
+      :model-value="kind"
+      @update:model-value="((chosenKind = $event), (visible = 100))"
+    />
     <p v-if="loading" class="mt-5 text-(--t3)">{{ t('memory.loading') }}</p>
     <div v-else-if="failed" class="mt-5">
       <p>{{ t('common.loadError') }}</p>
@@ -156,6 +179,7 @@ async function share(entry: MemoryEntry) {
         </p>
         <EntryEditor
           v-if="editing === entry.id"
+          class="pt-1"
           :text="entry.text"
           :label="t('memory.' + entry.kind)"
           @save="save(entry, $event)"

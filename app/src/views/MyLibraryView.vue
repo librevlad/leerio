@@ -18,6 +18,7 @@ import { titleInitial } from '@/utils/format'
 import { matchesQuery } from '@/utils/search'
 import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload } from '@/components/shared/icons'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
+import FilterChips from '@/components/shared/FilterChips.vue'
 import SearchInput from '@/components/shared/SearchInput.vue'
 import AddBookFab from '@/components/library/AddBookFab.vue'
 import type { TTSJob, UserBook } from '@/types'
@@ -232,7 +233,8 @@ const sourceCounts = computed<Record<string, number>>(() => ({
 }))
 const visibleFilters = computed(() => {
   const present = filters.filter((f) => f.key !== 'all' && (sourceCounts.value[f.key] ?? 0) > 0)
-  return present.length > 1 ? [filters[0]!, ...present] : []
+  if (present.length < 2) return []
+  return [filters[0]!, ...present].map((f) => ({ key: f.key, label: t(f.labelKey), hint: f.titleKey && t(f.titleKey) }))
 })
 
 onMounted(async () => {
@@ -386,39 +388,15 @@ async function uploadToCloud(item: UnifiedItem) {
     </div>
 
     <!-- Filter tabs (only when sources are mixed) -->
-    <div v-if="visibleFilters.length" class="scrollbar-hide mb-5 flex gap-2 overflow-x-auto">
-      <button
-        v-for="f in visibleFilters"
-        :key="f.key"
-        class="min-h-11 flex-shrink-0 cursor-pointer rounded-full border px-4 text-[12px] font-medium transition-colors"
-        :class="
-          activeFilter === f.key
-            ? 'border-white/10 bg-white/[0.08] text-(--t1)'
-            : 'border-transparent text-(--t3) hover:bg-white/5 hover:text-(--t2)'
-        "
-        :title="f.titleKey ? t(f.titleKey) : undefined"
-        @click="activeFilter = f.key"
-      >
-        {{ t(f.labelKey) }}
-      </button>
-    </div>
+    <FilterChips v-if="visibleFilters.length" v-model="activeFilter" class="mb-5" :options="visibleFilters" />
 
-    <div v-if="tags.length" class="scrollbar-hide mb-5 flex gap-2 overflow-x-auto">
-      <button
-        v-for="tag in tags"
-        :key="tag"
-        class="min-h-11 shrink-0 cursor-pointer rounded-full border px-4 text-[12px] font-medium transition-colors"
-        :class="
-          activeTag === tag
-            ? 'border-(--accent)/20 bg-(--accent-soft) text-(--accent)'
-            : 'border-white/[0.08] bg-transparent text-(--t2) hover:bg-white/5'
-        "
-        :aria-pressed="activeTag === tag"
-        @click="chosenTag = activeTag === tag ? '' : tag"
-      >
-        {{ tag }}
-      </button>
-    </div>
+    <FilterChips
+      v-if="tags.length"
+      class="mb-5"
+      :options="tags.map((tag) => ({ key: tag, label: tag }))"
+      :model-value="activeTag"
+      @update:model-value="chosenTag = $event === activeTag ? '' : $event"
+    />
 
     <!-- Loading (server list only — device books render immediately) -->
     <div v-if="ubLoading && items.length === 0" class="space-y-1">

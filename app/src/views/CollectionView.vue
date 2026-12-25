@@ -109,7 +109,7 @@ async function remove() {
         @cancel="editing = false"
         @remove="remove"
       />
-      <div v-else class="mt-2 flex items-start gap-2">
+      <div v-else class="mt-2 flex items-center gap-2">
         <h1 class="page-title min-w-0 flex-1 break-words">{{ collection.name }}</h1>
         <button
           class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--t3) hover:bg-white/10 hover:text-(--t1)"
@@ -161,7 +161,7 @@ async function remove() {
       <CheckList :items="choice" :placeholder="t('library.search')" @toggle="toggle" />
       <div class="px-3 pt-3">
         <button class="btn btn-primary min-h-11 w-full justify-center" @click="picking = false">
-          {{ t('collections.done') }}
+          {{ t('common.done') }}
         </button>
       </div>
     </BottomSheet>

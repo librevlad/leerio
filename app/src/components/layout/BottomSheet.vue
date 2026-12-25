@@ -64,7 +64,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Content -->
-          <div class="safe-bottom px-2 pb-4">
+          <div class="px-2 pb-[calc(1rem+var(--safe-bottom))]">
             <slot />
           </div>
         </div>

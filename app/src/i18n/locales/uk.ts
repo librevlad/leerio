@@ -177,7 +177,6 @@ export default {
     takeOut: 'Прибрати з колекції',
     bookRemoved: 'Прибрано з колекції',
     deleted: 'Колекцію видалено',
-    done: 'Готово',
   },
   myLibrary: {
     cloudHint: 'Завантажити в хмару',
@@ -390,7 +389,7 @@ export default {
     addedToLibrary: 'Додано до бібліотеки',
     addToLibrary: 'До бібліотеки',
     addError: 'Не вдалося додати',
-    delete: 'Видалити',
+    deleteBook: 'Видалити книгу',
     confirmDelete: 'Видалити книгу з бібліотеки? Прогрес та закладки будуть втрачені.',
     deleted: 'Книгу видалено',
     languageLabel: 'Мова',
@@ -536,6 +535,7 @@ export default {
     carModeForward30: 'Вперед 30 сек',
   },
   common: {
+    done: 'Готово',
     undo: 'Повернути',
     cancel: 'Скасувати',
     save: 'Зберегти',
@@ -647,6 +647,9 @@ export default {
     entry: 'запис | записи | записів',
   },
   memory: {
+    bookmarks: 'Закладки',
+    notes: 'Нотатки',
+    quotes: 'Цитати',
     title: 'Пам’ять книг',
     search: 'Знайти збережену думку',
     loading: 'Завантаження…',

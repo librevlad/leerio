@@ -23,7 +23,7 @@ test('rating, note, quote, tag and collection of a book', async ({ page, takeScr
   await page.getByTestId('open-note').click()
   await sheet.getByRole('textbox').fill('Слухати взимку, біля вікна')
   await takeScreenshot('records-2-note')
-  await sheet.getByRole('button', { name: 'Сохранить' }).click()
+  await sheet.getByRole('button', { name: 'Готово' }).click()
   await expect(page.getByTestId('open-note')).toContainText('біля вікна')
 
   await page.getByTestId('open-quotes').click()

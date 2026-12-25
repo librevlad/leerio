@@ -135,7 +135,7 @@ describe('actions of the book on a phone', () => {
     api.getBook.mockResolvedValueOnce(catalog)
     const w = await openPage('7')
     expect(phoneButton(w, 'Скачать')).toBeDefined()
-    expect(phoneButton(w, 'Удалить')).toBeUndefined()
+    expect(w.find('[data-testid="edit-book"]').exists()).toBe(false)
     await phoneButton(w, 'В библиотеку')!.trigger('click')
     await flushPromises()
     expect(api.setBookStatus).toHaveBeenCalledWith('7', 'want_to_read')
@@ -143,9 +143,8 @@ describe('actions of the book on a phone', () => {
     expect(lit(w)).toEqual(['Хочу прочесть'])
   })
 
-  it('an own book can be deleted, a book that is already on the device is not downloaded', async () => {
+  it('a book that is already on the device is not downloaded', async () => {
     const w = await openPage('lb:b')
-    expect(phoneButton(w, 'Удалить')).toBeDefined()
     expect(phoneButton(w, 'Скачать')).toBeUndefined()
     expect(phoneButton(w, 'В библиотеку')).toBeUndefined()
     expect(phoneButton(await openPage('fs:a'), 'Скачать')).toBeUndefined()
@@ -231,7 +230,8 @@ describe('deleting a book', () => {
     current.value = { id: playing }
     api.getBook.mockResolvedValueOnce({ ...meta, id: '7', is_owned: true })
     const w = await openPage('7')
-    const remove = w.findAll('button').find((b) => b.text() === i18n.global.t('book.delete'))!
+    await w.get('[data-testid="edit-book"]').trigger('click')
+    const remove = w.findAll('button').find((b) => b.text() === 'Удалить книгу')!
     await remove.trigger('click')
     await flushPromises()
     expect(toast.success).toHaveBeenCalled()

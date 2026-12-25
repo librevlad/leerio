@@ -12,7 +12,6 @@ import BookRecords from '../components/book/BookRecords.vue'
 import {
   IconArrowLeft,
   IconEdit,
-  IconTrash,
   IconBookmark,
   IconPlay,
   IconPause,
@@ -379,8 +378,10 @@ watch(() => route.params.id, loadBook)
         :title="book.title"
         :author="book.author"
         :busy="savingEdit"
+        :removable="canDelete"
         @close="showEdit = false"
         @save="saveEdit"
+        @remove="deleteBook"
       />
       <!-- Desktop: sidebar layout / Mobile: stacked -->
       <div class="flex flex-col gap-5 lg:flex-row lg:gap-8">
@@ -461,7 +462,7 @@ watch(() => route.params.id, loadBook)
             {{ identifying ? t('book.editionWorking') : t('book.editionSync') }}
           </button>
 
-          <div v-if="canDownload || canAdd || canDelete" class="mt-2 flex flex-wrap gap-2">
+          <div v-if="canDownload || canAdd" class="mt-2 flex flex-wrap gap-2">
             <BookDownload v-if="canDownload" :book="book" />
             <button
               v-if="canAdd"
@@ -470,14 +471,6 @@ watch(() => route.params.id, loadBook)
             >
               <IconBookmark :size="16" />
               {{ t('book.addToLibrary') }}
-            </button>
-            <button
-              v-if="canDelete"
-              class="btn btn-danger min-h-11 grow justify-center whitespace-nowrap"
-              @click="deleteBook"
-            >
-              <IconTrash :size="16" />
-              {{ t('book.delete') }}
             </button>
           </div>
 
