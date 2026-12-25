@@ -141,6 +141,8 @@ def test_a_collection_keeps_the_books_that_are_here(client, device):
     kept = device.save("collections", "c", {**COLLECTION, "books": [2, 99, 1]})["value"]
     assert kept["books"] == [1]
     assert device.of("collections")["c"] == kept
+    again = device.read().write("collections", "c", {**COLLECTION, "books": [2, 99, 1]})
+    assert again["rev"] == device.seen["records"]["collections"]["c"]["rev"]
 
 
 def test_a_rating_lives_in_the_history(client, device):

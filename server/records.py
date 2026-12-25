@@ -7,6 +7,7 @@ write a record, so no device replaces what it has not seen.
 """
 
 import sqlite3
+from collections.abc import Iterable
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
@@ -29,6 +30,9 @@ class Write(BaseModel):
 
 class Moved(Exception):
     """Written for another server's database, not this one."""
+
+
+ALL_KINDS = ("statuses", "notes", "tags", "ratings", "progress", "bookmarks", "quotes", "collections", "settings")
 
 
 # ── Reading ───────────────────────────────────────────────────────
@@ -65,6 +69,8 @@ def _values(conn: sqlite3.Connection, user_id: str, kind: str, key: str | None =
     if kind == "quotes":
         quotes = rows("SELECT * FROM user_quotes WHERE user_id = ?", "uid", "id")
         return {r["uid"]: {"value": _quote(r), "updated": r["ts"]} for r in quotes}
+    if kind == "settings":
+        return {}
     collections = rows("SELECT * FROM user_collections WHERE user_id = ?", "uid", "id").fetchall()
     return {r["uid"]: {"value": _collection(conn, r), "updated": r["updated"]} for r in collections}
 
@@ -93,17 +99,19 @@ def _collection(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     }
 
 
-def read(user_id: str) -> dict:
-    """Everything as it is at one moment:
+def read(user_id: str, kinds: Iterable[str] = ALL_KINDS) -> dict:
+    """The records of `kinds` as they are at one moment:
     {server, now, records: {kind: {key: {value, rev, updated, deleted, history, trimmed}}}, places: {book: time}}
 
     No `value` — deleted, or the usual settings; no `rev` — written by an earlier version; `history` holds the versions
     before `rev`, oldest first, `trimmed` says that there were more. `now` is by the same clock as the versions."""
     with db.reading() as conn:
-        records = {kind: _values(conn, user_id, kind) for kind in _KINDS}
+        records = {kind: _values(conn, user_id, kind) for kind in ALL_KINDS if kind in kinds}
         settings = conn.execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,)).fetchone()
         for change in conn.execute("SELECT * FROM user_changes WHERE user_id = ?", (user_id,)):
             kind = change["kind"]
+            if kind not in kinds:
+                continue
             record = records.setdefault(kind, {}).setdefault(change["key"], {})
             record |= {"rev": change["rev"], "updated": change["updated"], "deleted": bool(change["deleted"])}
             if kind not in db.WITHOUT_HISTORY:
@@ -111,7 +119,7 @@ def read(user_id: str) -> dict:
                 record["trimmed"] = len(record["history"]) == db.HISTORY_LENGTH
             if kind == "progress":
                 record["deleted"] = "value" not in record
-            if kind == "settings" and settings:
+            elif kind == "settings" and settings:
                 record["value"] = {key: settings[key] for key in ("yearly_goal", "playback_speed")}
         places = conn.execute("SELECT book_id, updated FROM user_playback WHERE user_id = ?", (user_id,))
         return {
@@ -251,7 +259,7 @@ class Bookmark(BaseModel):
 
 
 class Quote(BaseModel):
-    text: str = Field(min_length=1, max_length=10000)
+    text: str = Field(min_length=1, max_length=100_000)
     book: str
     author: str = ""
     book_id: int | None = None
@@ -316,6 +324,10 @@ _KINDS = {
 _LISTS = {"bookmarks", "quotes", "collections"}
 
 
+def _value(conn: sqlite3.Connection, user_id: str, write: Write) -> Any:
+    return _values(conn, user_id, write.kind, write.key).get(write.key, {}).get("value")
+
+
 def _write(conn: sqlite3.Connection, user_id: str, write: Write) -> dict:
     if write.kind not in _KINDS:
         return {"refused": True}
@@ -332,10 +344,14 @@ def _write(conn: sqlite3.Connection, user_id: str, write: Write) -> dict:
         # Gone from the catalog while the phone was offline
         if book is not None and not _has_book(conn, user_id, book):
             return {"refused": True}
+    before = _value(conn, user_id, write)
     put(conn, user_id, write.key, value)
-    kept = _values(conn, user_id, write.kind, write.key).get(write.key)
+    kept = _value(conn, user_id, write)
+    # A device tells of a book in a collection again until this server has it: that alone is no change
+    if write.expected and kept == before:
+        return {"rev": write.expected, "value": kept}
     rev = db.note_change(conn, user_id, write.kind, write.key, deleted=kept is None, mark=write.mark)
-    return {"rev": rev, "value": kept and kept["value"]}
+    return {"rev": rev, "value": kept}
 
 
 def write(user_id: str, server: str, writes: list[Write]) -> list[dict]:

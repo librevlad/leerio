@@ -12,13 +12,6 @@ export interface User {
 
 export type BookStatusValue = 'want_to_read' | 'reading' | 'paused' | 'done' | 'rejected'
 
-export interface BookStatusEntry {
-  status: BookStatusValue | null
-  updated?: string
-}
-
-export type BookStatusMap = Record<string, BookStatusEntry>
-
 // ── Book types ──────────────────────────────────────────────────────────────
 
 export interface Book {
@@ -185,16 +178,19 @@ export interface PlaybackPosition {
 
 // ── Bookmark types ─────────────────────────────────────────────────────────
 
+/** A version of a record, as the server names it: the time and a mark. Earlier versions of the app kept the time, ms */
+export type Version = string | number
+
 /** How a record kept here stands with the server */
 export interface Synced<Content = unknown> {
   /** The content as both sides last had it */
   base?: Content
-  /** When the server had written that, ms by its clock: what is older there comes from an old copy of its database */
-  seen?: number
-  /** When it had written the values before that one, oldest first */
-  past?: number[]
-  /** Sent, `from` being here at the time, and whether the server has it is not known yet */
-  sent?: { value?: Content; from?: Content }
+  /** The server's version of that: what is there now came after it, or from an old copy of the database */
+  seen?: Version
+  /** The versions before that one, oldest first */
+  past?: Version[]
+  /** Sent under this mark, `from` being here at the time, and whether the server has it is not known yet */
+  sent?: { mark: string; value?: Content; from?: Content }
   /** When it was changed here, ms */
   at?: number
 }
@@ -202,10 +198,8 @@ export interface Synced<Content = unknown> {
 /** An entry of a list kept both here and on the server */
 export interface SyncedEntry<Content = unknown> extends Synced<Content> {
   id: number
-  /** The same on every device and server; absent in entries of earlier versions the server has not named yet */
+  /** The same on every device and server; absent in entries of earlier versions that were never sent */
   uid?: string
-  /** Row id on the server; absent until the entry has been sent */
-  serverId?: number
   /** Deleted here, waiting for the server to confirm */
   deleted?: boolean
 }
@@ -216,17 +210,6 @@ export interface Bookmark extends SyncedEntry<string> {
   time: number
   note: string
   ts: string
-}
-
-export interface ServerBookmark {
-  id: number
-  uid?: string
-  book_id: number
-  track_index: number
-  position: number
-  note: string
-  created_at: string
-  updated?: string
 }
 
 // ── Other types ─────────────────────────────────────────────────────────────
@@ -250,17 +233,6 @@ export interface Quote extends SyncedEntry<string> {
   bookId?: string
 }
 
-export interface ServerQuote {
-  id: number
-  uid?: string
-  text: string
-  book: string
-  author: string
-  ts: string
-  book_id: number | null
-  updated?: string
-}
-
 /** Books of the catalog only: the server does not know those kept on the device */
 export interface CollectionContent {
   name: string
@@ -275,23 +247,43 @@ export interface Collection extends SyncedEntry<CollectionContent> {
   created: string
 }
 
-export interface ServerCollection {
-  id: number
-  uid?: string
-  name: string
-  books: number[]
-  description: string
-  created_at: string
-  updated: string | null
-}
-
-/** When the server last wrote or deleted a record */
-export interface ServerChange {
-  updated: string
-  deleted: boolean
-  /** The times of the writes before that one, oldest first; `trimmed` — the oldest ones may be missing */
+/** A record as the server has it; no `value` — deleted, no `rev` — written by an earlier version */
+export interface ServerRecord<T = unknown> {
+  value?: T
+  rev?: string
+  updated?: string | null
+  deleted?: boolean
+  /** The versions before `rev`, oldest first; `trimmed` — the oldest ones may be missing */
   history?: string[]
   trimmed?: boolean
+}
+
+/** Everything the server keeps about books, as it is at one moment */
+export interface ServerRecords {
+  /** The name of its database: another one knows none of the versions */
+  server: string
+  now: string
+  records: Record<string, Record<string, ServerRecord>>
+  /** Book → when its place was saved */
+  places: Record<string, string>
+}
+
+export interface RecordWrite {
+  kind: string
+  key: string
+  /** The version it takes the place of; null — there is none */
+  expected: string | null
+  mark: string
+  /** null deletes */
+  value: unknown
+}
+
+/** `conflict`: another version is there by now. `refused`: there can be no such record on the server */
+export interface WriteAnswer {
+  rev?: string
+  value?: unknown
+  conflict?: boolean
+  refused?: boolean
 }
 
 export interface SessionStats {

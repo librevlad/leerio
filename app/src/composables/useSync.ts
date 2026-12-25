@@ -4,8 +4,9 @@ import { useAuth } from './useAuth'
 import { isServerBook, useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
 import { useOfflineQueue } from './useOfflineQueue'
-import { getChanges, sides, syncRecords } from './useRecords'
+import { readServer, sides, syncRecords, takeFormerRequests } from './useRecords'
 import { api } from '../api'
+import type { ServerRecord } from '../types'
 import { STORAGE } from '../constants/storage'
 import { saveBookRate } from '../utils/listeningPreferences'
 import { merge, mergeValue, same } from '../utils/merge'
@@ -47,6 +48,7 @@ export function useSync() {
 async function syncAll() {
   // What was changed offline goes first: the server's older values would otherwise come back over it
   const queue = useOfflineQueue()
+  await takeFormerRequests()
   await queue.replay()
 
   const results = await Promise.allSettled([
@@ -65,37 +67,34 @@ interface Settings {
   yearly_goal: number
   playback_speed: number
 }
+const USUAL_SETTINGS: Settings = { yearly_goal: 24, playback_speed: 1 }
 const settingsOf = ({ yearly_goal, playback_speed }: Settings): Settings => ({ yearly_goal, playback_speed })
 
 async function syncSettings() {
   const local = useLocalData()
-  const there = settingsOf(await api.getUserSettings())
-  const { known, of } = (await getChanges())('settings')
+  // Where no one has chosen anything, there is no record
+  const there = (await readServer(['settings'])).records.settings?.[''] as ServerRecord<Settings> | undefined
   const here = await local.getSettings()
   const row = (await local.getSyncRow<Settings>('settings', '')) ?? {}
-  const change = of['']
-  // Where no one has chosen anything, the server answers with the usual settings
-  const { base, theirs } = sides(row, known && !change ? undefined : { value: there }, change, known)
+  const { base, theirs } = sides(row, there)
   const settings =
     merge({ base, mine: here && settingsOf(here), theirs }, (mine, theirs) => {
       const one = (key: keyof Settings) =>
         mergeValue({ base: base?.[key], mine: mine[key], theirs: theirs[key] }, false)!
       return { yearly_goal: one('yearly_goal'), playback_speed: one('playback_speed') }
-    }) ?? there
-  const changed = !same(settings, there)
+    }) ?? USUAL_SETTINGS
+  const changed = !same(settings, there?.value ?? USUAL_SETTINGS)
   if (changed) await api.updateUserSettings(settings)
   await local.setSettings(settings)
-  const seen = changed ? undefined : timeOf(change?.updated) || undefined
-  await local.setSyncRow('settings', '', { base: settings, seen })
+  await local.setSyncRow('settings', '', { base: settings, seen: changed ? undefined : there?.rev })
   if (!localStorage.getItem(STORAGE.PLAYBACK_RATE)) saveBookRate(undefined, settings.playback_speed)
 }
 
 /** Places in books this server does not have, or has as they were before. The newer ones there are taken by the player. */
 async function syncPlaces() {
-  const { known, of } = (await getChanges())('places')
-  if (!known) return
+  const { places } = await readServer(['places'])
   for (const [bookId, place] of Object.entries(await useLocalData().getPositions())) {
-    if (!isServerBook(bookId) || timeOf(place.updated) <= timeOf(of[bookId]?.updated)) continue
+    if (!isServerBook(bookId) || timeOf(place.updated) <= timeOf(places[bookId])) continue
     await api
       .setPlaybackPosition(bookId, place.track_index, place.position, place.filename, place.updated!)
       .catch(() => {}) // the next sync tries again

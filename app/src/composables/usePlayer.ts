@@ -7,7 +7,8 @@ import { timeOf } from '../utils/serverTime'
 import { ownDataInPlace } from '../utils/sessionAccount'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving } from './useAccountData'
-import { isServerBook, useLocalData } from './useLocalData'
+import { isCatalogBook, isServerBook, useLocalData } from './useLocalData'
+import { syncRecords } from './useRecords'
 import { useBookStatus } from './useBookStatus'
 import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
@@ -83,6 +84,7 @@ const { track: trackEvent, trackFirstAudio } = useTracking()
 let audio: HTMLAudioElement | null = null
 let activeEdition: string | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+const sentProgress = new Map<string, number>()
 const pendingServerSaves = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>()
 let isSeeking = false
 let activeSessionBook: string | null = null
@@ -569,7 +571,10 @@ function savePosition() {
   const send = () => {
     if (!auth.isLoggedIn.value || auth.user?.value?.user_id !== account) return
     api.setPlaybackPosition(remoteId, trackIdx, pos, filename, snapshot.updated).catch(() => {})
-    if (pct > 0 && !bookId.startsWith('ub:') && !bookId.startsWith('fs:')) api.setProgress(bookId, pct).catch(() => {})
+    if (pct > 0 && isCatalogBook(bookId) && sentProgress.get(key) !== pct) {
+      sentProgress.set(key, pct)
+      void syncRecords(['progress'])
+    }
   }
   const queued = pendingServerSaves.get(key)
   if (queued) {

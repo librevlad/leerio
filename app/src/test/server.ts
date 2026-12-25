@@ -1,181 +1,157 @@
-/** The server's side of the records, as server/db.py keeps them: names of entries, times of changes, answers */
+/** The server's side of the records, as server/records.py keeps them: versions, and writes over a known one only */
 import { vi } from 'vitest'
-import type { ServerBookmark, ServerChange, ServerCollection, ServerQuote } from '../types'
+import type { Book, RecordWrite, ServerRecord, ServerRecords, WriteAnswer } from '../types'
 
-interface Records {
-  statuses: Record<string, { status: string; updated: string }>
-  notes: Record<string, string>
-  tags: Record<string, string[]>
-  ratings: Record<string, { rating: number; updated: string }>
-  progress: Record<string, { pct: number }>
-  quotes: ServerQuote[]
-  collections: ServerCollection[]
-  bookmarks: ServerBookmark[]
-  changes: Record<string, Record<string, ServerChange>>
-  lastId: number
-  /** Books it does not have: null for any */
-  books: number[] | null
+type Kind = 'statuses' | 'notes' | 'tags' | 'ratings' | 'progress'
+type List = 'quotes' | 'collections' | 'bookmarks'
+type Records = Record<Kind | List, Record<string, ServerRecord>>
+
+interface QuoteRow {
+  text: string
+  book: string
+  author: string
+  book_id: number | null
+  ts: string
+}
+interface CollectionRow {
+  name: string
+  description: string
+  books: number[]
+  ts: string
+}
+interface BookmarkRow {
+  book_id: number
+  track: number
+  time: number
+  note: string
+  ts: string
+}
+type Row<L extends List> = L extends 'quotes' ? QuoteRow : L extends 'collections' ? CollectionRow : BookmarkRow
+type Entry<L extends List> = Row<L> & { uid: string }
+
+const ROW: { [L in List]: Row<L> } = {
+  quotes: { text: '', book: '', author: '', book_id: null, ts: '2026-12-24' },
+  collections: { name: '', description: '', books: [], ts: '2026-12-24' },
+  bookmarks: { book_id: 7, track: 0, time: 0, note: '', ts: '2026-12-24' },
 }
 
-const empty = (): Records => ({
-  statuses: {},
-  notes: {},
-  tags: {},
-  ratings: {},
-  progress: {},
-  quotes: [],
-  collections: [],
-  bookmarks: [],
-  changes: {},
-  lastId: 0,
-  books: null,
+const empty = () => ({
+  name: `server ${Math.random()}`,
+  records: {
+    statuses: {},
+    notes: {},
+    tags: {},
+    ratings: {},
+    progress: {},
+    quotes: {},
+    collections: {},
+    bookmarks: {},
+  } as Records,
+  places: {} as Record<string, string>,
 })
 
-type Entry = { id: number; uid?: string }
-type Kind = keyof Omit<Records, 'lastId' | 'changes' | 'books'>
+const known = (value: unknown) => (Array.isArray(value) && !value.length ? undefined : value || undefined)
 
 export function fakeServer() {
-  const data = empty()
-  /** An earlier version: no names, no times of changes */
-  const version = { old: false }
+  let state = empty()
+  const settings = {
+    /** Books it does not have: null for any */
+    books: null as number[] | null,
+    catalog: [] as Partial<Book>[],
+  }
 
   let last = 0
+  let made = 0
   /** Each write a little later than the one before, as it is on a real one; written as SQLite does */
   function now(minutes = 0) {
     last = Math.max(last + 1, Date.now())
     return new Date(last + minutes * 60_000).toISOString().replace('T', ' ').replace('Z', '')
   }
-  function changed(kind: Kind, key: string, deleted = false, minutes = 0) {
-    const before = data.changes[kind]?.[key]
+  function write(kind: Kind | List, key: string, value: unknown, mark = `other${made++}`, minutes = 0) {
+    const before = state.records[kind][key]
     const written = now(minutes)
-    const updated = before && before.updated > written ? before.updated : written
-    const history = before ? [...(before.history ?? []), before.updated].slice(-20) : []
-    ;(data.changes[kind] ??= {})[key] = {
+    const updated = before?.updated && before.updated > written ? before.updated : written
+    const history = before?.rev ? [...(before.history ?? []), before.rev].slice(-20) : []
+    const record: ServerRecord = {
+      ...(value !== undefined && { value: structuredClone(value) }),
+      rev: `${updated}~${mark}`,
       updated,
-      deleted,
+      deleted: value === undefined,
       ...(kind !== 'progress' && { history, trimmed: history.length === 20 }),
     }
-    return updated
-  }
-  const answer = (updated: string) => (version.old ? { ok: true } : { ok: true, updated })
-
-  /** Written on another device of the same person; `minutes` from now */
-  function put(kind: 'statuses' | 'notes' | 'tags' | 'ratings' | 'progress', id: string, value: unknown, minutes = 0) {
-    const updated = changed(kind, id, !value || (Array.isArray(value) && !value.length), minutes)
-    const rows = data[kind] as Record<string, unknown>
-    if (data.changes[kind]![id]!.deleted) delete rows[id]
-    else if (kind === 'statuses') rows[id] = { status: value, updated }
-    else if (kind === 'ratings') rows[id] = { rating: value, updated }
-    else rows[id] = kind === 'progress' ? { pct: value } : value
-    return answer(updated)
+    state.records[kind][key] = record
+    return record
   }
 
-  type List = 'quotes' | 'collections' | 'bookmarks'
-  function find(list: List, id: number): Entry {
-    const row = (data[list] as Entry[]).find((r) => r.id === id)
-    if (!row) throw new Error('404')
-    return row
+  function take({ kind, key, expected, value, mark }: RecordWrite): WriteAnswer {
+    const list = kind as Kind | List
+    if ((state.records[list][key]?.rev ?? null) !== expected) return { conflict: true }
+    let kept = value ?? undefined
+    if (kind === 'collections' && kept) {
+      const { books, ...rest } = kept as CollectionRow
+      kept = { ...rest, books: books.filter((id) => !settings.books || settings.books.includes(id)) }
+    }
+    const before = state.records[list][key]
+    const isSame = expected && JSON.stringify(before?.value) === JSON.stringify(kept)
+    const { rev } = isSame ? before! : write(list, key, kept, mark)
+    return { rev, value: structuredClone(kept ?? null) }
   }
-  function add<T extends object>(list: List, uid: string | undefined, content: T): T & Entry {
-    const rows = data[list] as Entry[]
-    const known = uid && !version.old && rows.find((r) => r.uid === uid)
-    if (known) return structuredClone(known) as T & Entry
-    const id = ++data.lastId
-    const row: Entry = version.old ? { id, ...content } : { id, uid: uid ?? `${id} made`, ...content }
-    rows.push(row)
-    const updated = row.uid && changed(list, row.uid)
-    return structuredClone(version.old ? row : { ...row, updated }) as T & Entry
-  }
-  function change(list: List, id: number, content: object, minutes = 0) {
-    const row = find(list, id)
-    Object.assign(row, content)
-    return answer(changed(list, row.uid ?? '', false, minutes))
-  }
-  function remove(list: List, id: number) {
-    const row = find(list, id)
-    const rows = data[list] as Entry[]
-    rows.splice(rows.indexOf(row), 1)
-    return answer(changed(list, row.uid ?? '', true))
-  }
-  const known = (books: number[]) => books.filter((id) => !data.books || data.books.includes(id))
+
+  const values = <T>(kind: Kind) =>
+    Object.fromEntries(
+      Object.entries(state.records[kind]).flatMap(([key, { value }]) => (value === undefined ? [] : [[key, value]])),
+    ) as Record<string, T>
+  const rows = <L extends List>(list: L): Entry<L>[] =>
+    Object.entries(state.records[list]).flatMap(([uid, { value }]) =>
+      value === undefined ? [] : [{ ...(value as Row<L>), uid }],
+    )
 
   const api = {
-    getChanges: vi.fn(async () => {
-      if (version.old) throw new (await import('../utils/apiError')).ApiError(404, 'Not Found')
-      return { now: now(), changes: structuredClone(data.changes) }
+    getRecords: vi.fn(async (kinds: string[]): Promise<ServerRecords> => {
+      const records = Object.fromEntries(Object.entries(state.records).filter(([kind]) => kinds.includes(kind)))
+      return structuredClone({ server: state.name, now: now(), records, places: state.places })
     }),
-    getAllBookStatuses: vi.fn(async () => structuredClone(data.statuses)),
-    setBookStatus: vi.fn(async (id: string, status: string) => put('statuses', id, status)),
-    removeBookStatus: vi.fn(async (id: string) => put('statuses', id, '')),
-    getAllNotesMap: vi.fn(async () => ({ ...data.notes })),
-    setNote: vi.fn(async (id: string, text: string) => put('notes', id, text)),
-    deleteNote: vi.fn(async (id: string) => put('notes', id, '')),
-    getAllTagsMap: vi.fn(async () => structuredClone(data.tags)),
-    setTags: vi.fn(async (id: string, tags: string[]) => put('tags', id, tags)),
-    getAllRatingsMap: vi.fn(async () => structuredClone(data.ratings)),
-    setRating: vi.fn(async (id: string, rating: number) => put('ratings', id, rating)),
-    getAllProgress: vi.fn(async () => structuredClone(data.progress)),
-    setProgress: vi.fn(async (id: string, pct: number) => {
-      data.progress[id] = { pct }
-      return answer(changed('progress', id))
+    writeRecords: vi.fn(async ({ server, writes }: { server: string; writes: RecordWrite[] }) => {
+      if (server !== state.name) throw new Error('409')
+      return writes.map(take)
     }),
-    getQuotes: vi.fn(async () => structuredClone(data.quotes)),
-    addQuote: vi.fn(async ({ uid, ...quote }: Omit<ServerQuote, 'id' | 'ts'>) =>
-      add('quotes', uid, { ...quote, ts: '2026-12-24' }),
-    ),
-    updateQuote: vi.fn(async (id: number, text: string) => change('quotes', id, { text })),
-    deleteQuote: vi.fn(async (id: number) => remove('quotes', id)),
-    getCollections: vi.fn(async () => structuredClone(data.collections)),
-    createCollection: vi.fn(async (name: string, books: number[], description: string, uid?: string) => {
-      const row = add('collections', uid, {
-        name,
-        books: known(books),
-        description,
-        created_at: '2026-12-24',
-        updated: now(),
-      })
-      return version.old ? { ok: true, id: row.id } : row
-    }),
-    updateCollection: vi.fn(async (id: number, name: string, books: number[], description: string) => {
-      const row = find('collections', id) as ServerCollection
-      const next = { name, books: known(books), description }
-      if (JSON.stringify(next) !== JSON.stringify({ name: row.name, books: row.books, description: row.description })) {
-        change('collections', id, next)
-      }
-      return version.old
-        ? { ok: true }
-        : { ...structuredClone(row), updated: data.changes.collections![row.uid!]!.updated }
-    }),
-    deleteCollection: vi.fn(async (id: number) => remove('collections', id)),
-    getAllBookmarksMap: vi.fn(async () => {
-      const map: Record<string, ServerBookmark[]> = {}
-      for (const row of data.bookmarks) (map[row.book_id] ??= []).push({ ...row })
-      return map
-    }),
-    addBookmark: vi.fn(async (bookId: string, track: number, time: number, note: string, uid?: string) =>
-      add('bookmarks', uid, {
-        book_id: +bookId,
-        track_index: track,
-        position: time,
-        note,
-        created_at: '2026-12-24',
-      }),
-    ),
-    updateBookmark: vi.fn(async (id: number, note: string) => change('bookmarks', id, { note })),
-    removeBookmark: vi.fn(async (id: number) => remove('bookmarks', id)),
+    getFreshBooks: vi.fn(async () => structuredClone(settings.catalog) as Book[]),
   }
 
   return {
-    data,
     api,
-    version,
-    put,
-    add,
-    change,
-    remove,
-    reset: () => void Object.assign(data, empty(), { lastId: data.lastId }),
+    settings,
+    /** What it has, without versions */
+    get data() {
+      return {
+        statuses: values<string>('statuses'),
+        notes: values<string>('notes'),
+        tags: values<string[]>('tags'),
+        ratings: values<number>('ratings'),
+        progress: values<number>('progress'),
+        quotes: rows('quotes'),
+        collections: rows('collections'),
+        bookmarks: rows('bookmarks'),
+      }
+    },
+    /** Written on another device of the same person, over what is there; `minutes` from now */
+    put: (kind: Kind, id: string, value: unknown, minutes = 0) => void write(kind, id, known(value), undefined, minutes),
+    add<L extends List>(list: L, content: Partial<Row<L>>, uid = `added${made++}`) {
+      write(list, uid, { ...ROW[list], ...content })
+      return uid
+    },
+    change<L extends List>(list: L, { uid }: { uid: string }, patch: Partial<Row<L>>, minutes = 0) {
+      write(list, uid, { ...(state.records[list][uid]!.value as object), ...patch }, undefined, minutes)
+    },
+    remove: (list: List, { uid }: { uid: string }) => void write(list, uid, undefined),
+    /** Kept since before it had versions */
+    keep(kind: Kind | List, key: string, value: unknown) {
+      state.records[kind][key] = { value, updated: '2026-01-01 00:00:00' }
+    },
+    /** Another one in its place, with nothing in it */
+    reset: () => void (state = empty()),
     /** A copy of the database to put back later */
-    copy: () => structuredClone(data),
-    putBack: (copy: Records) => void Object.assign(data, structuredClone(copy)),
+    copy: () => structuredClone(state),
+    putBack: (copy: ReturnType<typeof empty>) => void (state = structuredClone(copy)),
   }
 }

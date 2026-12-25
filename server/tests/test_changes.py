@@ -83,7 +83,7 @@ def test_names_given_to_old_entries_are_the_same_in_every_copy(tmp_path, monkeyp
 def test_settings_chosen_earlier_are_told_from_the_usual_ones(client, device):  # noqa: F811
     client.get("/api/user/settings")
     db.init_db()
-    assert "settings" not in device.read().seen["records"]
+    assert not device.read().seen["records"]["settings"]
     client.put("/api/user/settings", json={"yearly_goal": 50})
     conn = db._get_conn()
     conn.execute("DELETE FROM user_changes")

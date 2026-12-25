@@ -1637,8 +1637,8 @@ class RecordsRequest(BaseModel):
 
 
 @app.get("/api/user/records")
-def get_records(user: dict = Depends(get_current_user)):
-    return records.read(user["user_id"])
+def get_records(kinds: list[str] = Query(records.ALL_KINDS), user: dict = Depends(get_current_user)):
+    return records.read(user["user_id"], kinds)
 
 
 @app.post("/api/user/records")
