@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createWebHistory } from 'vue-router'
 import i18n from '../../i18n'
 import { installBackLayers } from '../../composables/useBackLayers'
+import { useLocalData } from '../../composables/useLocalData'
 import { usePlayer } from '../../composables/usePlayer'
 import { useToast } from '../../composables/useToast'
 import FullscreenPlayer from './FullscreenPlayer.vue'
@@ -63,6 +64,7 @@ beforeEach(async () => {
   player.currentTrackIndex.value = 1
   player.currentTime.value = 30
   player.duration.value = 60
+  player.isLoading.value = false
   player.isPlayerVisible.value = true
   await router.push('/')
   await router.push('/library')
@@ -152,6 +154,36 @@ describe('fullscreen player', () => {
       .action!.run()
     expect(player.currentTrackIndex.value).toBe(1)
     await w.get('[data-testid="toggle-tracks"]').trigger('click')
+  })
+
+  it('several presses on the bookmark make one; deleted, the place can be marked again', async () => {
+    const marks = async () => (await useLocalData().getBookmarks(book.id)).map((b) => [b.track, b.time])
+    const press = async () => {
+      void phone('add-bookmark').trigger('click')
+      await phone('add-bookmark').trigger('click')
+      await settled()
+      await phone('add-bookmark').trigger('click')
+      await settled()
+    }
+    await press()
+    expect(await marks()).toEqual([[1, 30]])
+    await w.get('[data-testid="open-bookmarks"]').trigger('click')
+    await w.get('button[aria-label="Изменить закладку"]').trigger('click')
+    const remove = w.findAll('button').find((b) => b.text() === 'Удалить')!
+    await remove.trigger('click')
+    await settled()
+    expect(await marks()).toEqual([])
+    await press()
+    expect(await marks()).toEqual([[1, 30]])
+  })
+
+  it('the button for sharing is labelled with one word', () => {
+    expect(w.get('button[title]').attributes()).toMatchObject({ title: 'Поделиться', 'aria-label': 'Поделиться' })
+  })
+
+  it('a long author stays in the left panel', () => {
+    const author = w.findAll('p span.truncate')
+    expect(author.map((el) => el.element.parentElement!.classList.contains('flex'))).toEqual([true, true])
   })
 
   it("shows the book's own cover", () => {

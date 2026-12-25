@@ -7,7 +7,7 @@ import { useToast } from '../../composables/useToast'
 import { bookCover } from '../../utils/bookCover'
 import { trackDisplayName } from '../../utils/format'
 import { useBackLayer } from '../../composables/useBackLayers'
-import { useBookmarks } from '../../composables/useBookmarks'
+import { useBookmarkHere } from '../../composables/useBookmarkHere'
 import type { Bookmark } from '../../types'
 import { shareListening } from '../../utils/shareListening'
 import BottomSheet from '../layout/BottomSheet.vue'
@@ -28,6 +28,7 @@ import {
   IconSpeed,
   IconMoon,
   IconBookmark,
+  IconBookmarkFilled,
   IconBookmarks,
   IconPlus,
   IconVolume,
@@ -69,7 +70,7 @@ const {
   skipForward,
   skipBackward,
   setVolume,
-  playTrack,
+  jumpTo,
   closeFullscreen,
   formatTime,
 } = usePlayer()
@@ -94,7 +95,7 @@ useBackLayer(() => isFullscreen.value && !!currentBook.value, closeFullscreen)
 useBackLayer(() => menu.value !== null, closeMenu)
 useBackLayer(() => showBookmarks.value, closeBookmarks)
 
-const { bookmarks, add, setNote, remove } = useBookmarks(computed(() => currentBook.value?.id))
+const { bookmarks, justMarked, add, addHere, setNote, remove } = useBookmarkHere()
 
 async function saveBookmarkChange(change: () => Promise<void>, done?: string, undo?: () => void) {
   try {
@@ -116,11 +117,7 @@ function deleteBookmark(bm: Bookmark) {
 const editBookmark = (bm: Bookmark, note: string) => saveBookmarkChange(() => setNote(bm, note))
 
 function seekToBookmark(bm: Bookmark) {
-  if (bm.track !== currentTrackIndex.value) {
-    playTrack(bm.track, bm.time)
-  } else {
-    endSeek(bm.time)
-  }
+  jumpTo(bm.track, bm.time)
   closeBookmarks()
 }
 
@@ -196,8 +193,6 @@ const sleepLabel = computed(() => {
   return sleepTimer.value === 0 ? t('player.endOfTrack') : t('player.sleepMin', { n: sleepTimer.value })
 })
 
-const bookmarkPop = ref(false)
-
 async function shareBookmark(bm?: Bookmark) {
   const book = currentBook.value
   if (!book) return
@@ -212,12 +207,6 @@ async function shareBookmark(bm?: Bookmark) {
   } catch {
     toast.error(t('player.shareError'))
   }
-}
-
-async function addBookmark() {
-  await saveBookmarkChange(() => add(currentTrackIndex.value, currentTime.value), t('player.bookmarkAdded'))
-  bookmarkPop.value = true
-  setTimeout(() => (bookmarkPop.value = false), 400)
 }
 
 let swipeStartY = 0
@@ -343,11 +332,11 @@ function onSwipeEnd(e: TouchEvent) {
           <!-- Book info -->
           <div class="z-[1] w-full max-w-[420px] text-center">
             <p class="font-display truncate text-[20px] font-bold text-(--t1)">{{ currentBook.title }}</p>
-            <p class="mt-1 text-[13px] text-(--t3)">
+            <p class="mt-1 flex items-center justify-center gap-2 text-[13px] text-(--t3)">
               <span class="truncate">{{ currentBook.author }}</span>
               <span
                 v-if="playingOffline"
-                class="ml-2 inline-block h-2 w-2 rounded-full bg-emerald-400"
+                class="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
                 style="box-shadow: 0 0 6px rgba(52, 211, 153, 0.5)"
               />
             </p>
@@ -457,15 +446,20 @@ function onSwipeEnd(e: TouchEvent) {
               class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border-0 text-(--t3) transition-colors hover:text-(--t2)"
               style="background: rgba(255, 255, 255, 0.04)"
               :aria-label="t('player.addBookmark')"
-              @click="addBookmark"
+              :disabled="isLoading"
+              @click="addHere"
             >
-              <IconBookmark :size="16" :class="{ 'icon-pop': bookmarkPop }" />
+              <component
+                :is="justMarked ? IconBookmarkFilled : IconBookmark"
+                :size="16"
+                :class="{ 'icon-pop text-(--accent)': justMarked }"
+              />
             </button>
             <button
               class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border-0 text-[12px] text-(--t3) transition-colors"
               style="background: rgba(255, 255, 255, 0.04)"
-              :aria-label="t('player.sharePosition')"
-              :title="t('player.sharePosition')"
+              :aria-label="t('book.share')"
+              :title="t('book.share')"
               @click="shareBookmark()"
             >
               ↗
@@ -667,7 +661,9 @@ function onSwipeEnd(e: TouchEvent) {
                 </p>
                 <p class="mt-1 flex items-center justify-center gap-2 text-[13px] text-(--t3)">
                   <span class="truncate">{{ currentBook.author }}</span>
-                  <span v-if="tracks.length > 1" class="shrink-0">· {{ trackLabel }}</span>
+                  <span v-if="tracks.length > 1" class="shrink-0">
+                    <template v-if="currentBook.author">· </template>{{ trackLabel }}
+                  </span>
                   <span
                     v-if="playingOffline"
                     class="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
@@ -774,9 +770,14 @@ function onSwipeEnd(e: TouchEvent) {
               class="flex min-h-11 min-w-16 cursor-pointer flex-col items-center justify-center gap-0.5 border-0 bg-transparent px-2 text-(--t2) transition-colors hover:text-(--t1)"
               :aria-label="t('player.addBookmark')"
               data-testid="add-bookmark"
-              @click="addBookmark"
+              :disabled="isLoading"
+              @click="addHere"
             >
-              <IconBookmark :size="18" :class="{ 'icon-pop': bookmarkPop }" />
+              <component
+                :is="justMarked ? IconBookmarkFilled : IconBookmark"
+                :size="18"
+                :class="{ 'icon-pop text-(--accent)': justMarked }"
+              />
               <span class="text-[10px] font-semibold">{{ t('player.bookmarkLabel') }}</span>
             </button>
             <button
@@ -811,7 +812,8 @@ function onSwipeEnd(e: TouchEvent) {
           <button
             class="btn btn-ghost min-h-11 tabular-nums"
             :aria-label="t('player.addBookmark')"
-            @click="addBookmark"
+            :disabled="isLoading"
+            @click="addHere"
           >
             <IconPlus :size="16" />
             {{ formatTime(currentTime) }}

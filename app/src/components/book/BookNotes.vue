@@ -1,23 +1,60 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { mergeText } from '../../utils/merge'
 
-/** Leaving saves what was typed: a note is never lost to a stray tap */
-const props = defineProps<{ note: string }>()
+/** Typed text saves itself: a note is not lost to a stray tap, a closed app or a sign-out in another window */
+const props = defineProps<{ note: string; draft?: string }>()
 const emit = defineEmits<{ save: [note: string]; close: [] }>()
 const { t } = useI18n()
 
-const text = ref(props.note)
-const vFocus = { mounted: (el: HTMLElement) => props.note || el.focus() }
+const PAUSE_MS = 800
+
+const text = ref(props.draft ?? props.note)
+const vFocus = { mounted: (el: HTMLElement) => text.value || el.focus() }
+
+let saved = props.note
+const own = new Set([saved])
+function save() {
+  const note = text.value.trim()
+  if (note === saved) return
+  saved = note
+  own.add(note)
+  emit('save', note)
+}
+
+/** An emptied field may be a new beginning: the note is deleted when the editor closes */
+const saveTyped = () => text.value.trim() && save()
+
+let pause: ReturnType<typeof setTimeout> | undefined
+watch(text, () => {
+  clearTimeout(pause)
+  pause = setTimeout(saveTyped, PAUSE_MS)
+})
+
+// Changed on another device while it is open here
+watch(
+  () => props.note,
+  (theirs) => {
+    if (own.has(theirs)) return
+    text.value = mergeText({ base: saved, mine: text.value.trim(), theirs }) ?? ''
+    saved = theirs
+    own.add(theirs)
+  },
+)
 
 function remove() {
   text.value = ''
   emit('close')
 }
 
+const onHide = () => document.visibilityState === 'hidden' && saveTyped()
+onMounted(() => document.addEventListener('visibilitychange', onHide))
 onBeforeUnmount(() => {
-  const note = text.value.trim()
-  if (note !== props.note) emit('save', note)
+  document.removeEventListener('visibilitychange', onHide)
+  clearTimeout(pause)
+  if (props.draft !== undefined) emit('save', text.value.trim())
+  else save()
 })
 </script>
 

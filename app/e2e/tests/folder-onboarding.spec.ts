@@ -56,7 +56,7 @@ test.describe('Onboarding Step 2', () => {
     await page.locator('button:has-text("Продолжить")').click()
 
     // Step 2 visible
-    await expect(page.locator('text=Добавь свои книги')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('text=Добавьте свои книги')).toBeVisible({ timeout: 5_000 })
 
     // Files and folder buttons visible
     await expect(page.locator('button:has-text("Выбрать файлы")')).toBeVisible()
@@ -72,30 +72,39 @@ test.describe('Onboarding Step 2', () => {
   test('skip onboarding navigates to library', async ({ page }) => {
     await page.goto('/welcome')
     await page.locator('button:has-text("Продолжить")').click()
-    await expect(page.locator('text=Добавь свои книги')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('text=Добавьте свои книги')).toBeVisible({ timeout: 5_000 })
 
     // Click skip
     await page.locator('button:has-text("Пропустить")').click()
 
-    // Step 3
-    await expect(page.getByRole('heading', { name: 'Библиотека готова' })).toBeVisible({
-      timeout: 5_000,
-    })
+    await expect(page).toHaveURL(/\/library/, { timeout: 5_000 })
   })
 
   test('back button returns to step 1', async ({ page }) => {
     await page.goto('/welcome')
     await page.locator('button:has-text("Продолжить")').click()
-    await expect(page.locator('text=Добавь свои книги')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('text=Добавьте свои книги')).toBeVisible({ timeout: 5_000 })
 
     await page.locator('button:has-text("Назад")').click()
-    await expect(page.locator('text=Твоя аудиобиблиотека')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('text=Ваши аудиокниги в одном месте')).toBeVisible({ timeout: 5_000 })
+  })
+
+  test('the browser "Back" on the last step returns to the picked files', async ({ page }) => {
+    await page.goto('/welcome')
+    await page.locator('button:has-text("Продолжить")').click()
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles({ name: 'Чехов - Рассказы.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('x') })
+    await page.locator('button:has-text("Продолжить")').click()
+    await expect(page.getByRole('heading', { name: 'Рассказы' })).toBeVisible({ timeout: 5_000 })
+    await page.goBack()
+    await expect(page.locator('text=Чехов - Рассказы.mp3')).toBeVisible({ timeout: 5_000 })
   })
 
   test('files button primary on web (accent style)', async ({ page }) => {
     await page.goto('/welcome')
     await page.locator('button:has-text("Продолжить")').click()
-    await expect(page.locator('text=Добавь свои книги')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('text=Добавьте свои книги')).toBeVisible({ timeout: 5_000 })
 
     // On web, files button should have accent gradient (inline style)
     const filesBtn = page.locator('button:has-text("Выбрать файлы")')
@@ -282,7 +291,7 @@ test.describe('fs: Book Detail', () => {
     await page.locator('button:has-text("Загрузить в облако")').click()
 
     // Paywall modal should appear
-    await expect(page.getByRole('heading', { name: 'Вы собрали свою библиотеку' })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'Оплата сейчас недоступна' })).toBeVisible({ timeout: 5_000 })
   })
 
   test('synced fs: book shows "In cloud" badge', async ({ page }) => {

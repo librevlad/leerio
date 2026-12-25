@@ -2,14 +2,17 @@
  * Anna signs out, Boris signs in on the same device: real screens and a real IndexedDB, with a
  * stand-in for the server that keeps the two accounts apart and records every write.
  */
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { test, expect } from '../fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
 type Write = { account: string; what: string }
 
-async function twoAccounts(page: Page): Promise<Write[]> {
+const BOOK = { id: '7', title: 'Кобзар', author: 'Шевченко', category: 'Поезія', folder: '', reader: '', path: '' }
+
+/** `notes` of each account: given to two pages, they are two devices with one server */
+async function twoAccounts(page: Page, notes: Record<string, string> = {}): Promise<Write[]> {
   const writes: Write[] = []
   let session: string | null = null
   await page.route('**/api/**', async (route) => {
@@ -27,7 +30,14 @@ async function twoAccounts(page: Page): Promise<Write[]> {
       return reply({ user_id: session, email: `${session}@example.com`, name: session, role: 'user', plan: 'free' })
     }
     if (request.method() !== 'GET') writes.push({ account: session, what: `${request.method()} ${path}` })
-    const lists = ['/books', '/user/books', '/collections', '/quotes', '/user/tts']
+    if (path === '/books/7/notes') {
+      notes[session] = request.method() === 'DELETE' ? '' : (request.postDataJSON() as { text: string }).text
+      return reply({ ok: true })
+    }
+    if (path === '/user/notes/all') return reply(notes[session] ? { '7': notes[session] } : {})
+    if (path === '/books/7') return reply({ ...BOOK, progress: 0, tags: [], note: '', mp3_count: 0 })
+    if (path === '/books/7/tracks') return reply({ book_id: '7', count: 0, tracks: [] })
+    const lists = ['/categories', '/books/7/similar', '/books', '/user/books', '/collections', '/quotes', '/user/tts']
     return reply(lists.includes(path) ? [] : {})
   })
   return writes
@@ -124,4 +134,55 @@ test('a second window follows when the person changes in the first', async ({ pa
   await reopened
   await page.waitForLoadState('networkidle')
   expect(writes.filter((w) => w.account === 'boris' && w.what.includes('/7'))).toEqual([])
+})
+
+/** Opens the book and its note */
+async function openNote(page: Page) {
+  await page.goto('/book/7')
+  await page.getByTestId('open-note').click()
+  return page.getByRole('dialog').getByRole('textbox')
+}
+
+async function writeNote(page: Page, text: string) {
+  await (await openNote(page)).fill(text)
+  await page.getByRole('dialog').getByRole('button', { name: 'Готово' }).click()
+  await expect(page.getByTestId('open-note')).toContainText(text)
+}
+
+test('a guest signs in: their note joins the one of the account', async ({ page }) => {
+  const notes: Record<string, string> = { anna: 'Заметка Анны' }
+  await twoAccounts(page, notes)
+  await page.addInitScript(() => localStorage.setItem('leerio_onboarded', '1'))
+  // A guest keeps notes about the books they have opened
+  await page.route('**/api/books/7', (route) =>
+    route.fulfill({ json: { ...BOOK, progress: 0, tags: [], note: '', mp3_count: 0 } }),
+  )
+  await writeNote(page, 'Заметка гостя')
+  await signIn(page, 'anna')
+  await expect.poll(() => notes.anna).toBe('Заметка Анны\n\nЗаметка гостя')
+  await expect(await openNote(page)).toHaveValue('Заметка Анны\n\nЗаметка гостя')
+})
+
+test('a note changed on two devices keeps both texts', async ({ page, browser }) => {
+  const notes: Record<string, string> = { anna: 'Начало' }
+  const second = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage()
+  for (const device of [page, second]) {
+    await twoAccounts(device, notes)
+    await device.addInitScript(() => localStorage.setItem('leerio_onboarded', '1'))
+    await signIn(device, 'anna')
+    await expect(await openNote(device)).toHaveValue('Начало')
+  }
+
+  const noAnswer = (route: Route) => route.abort()
+  await page.route('**/api/**', noAnswer)
+  await page.getByRole('dialog').getByRole('textbox').fill('Без связи')
+  await page.getByRole('dialog').getByRole('button', { name: 'Готово' }).click()
+  await second.getByRole('dialog').getByRole('textbox').fill('С телефона')
+  await second.getByRole('dialog').getByRole('button', { name: 'Готово' }).click()
+  await expect.poll(() => notes.anna).toBe('С телефона')
+
+  await page.unroute('**/api/**', noAnswer)
+  await page.reload()
+  await expect.poll(() => notes.anna).toBe('С телефона\n\nБез связи')
+  await second.context().close()
 })

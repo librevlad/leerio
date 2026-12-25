@@ -2,10 +2,13 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { useBackLayer } from '../composables/useBackLayers'
 import { useBooks } from '../composables/useBooks'
 import BookCard from '../components/shared/BookCard.vue'
+import { IconWifiOff } from '../components/shared/icons'
 import EmptyState from '../components/shared/EmptyState.vue'
 import PullIndicator from '../components/shared/PullIndicator.vue'
+import { useNetwork } from '../composables/useNetwork'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
 import { errorText } from '../utils/errorText'
 import { matchesQuery } from '../utils/search'
@@ -21,9 +24,15 @@ const search = ref((route.query.q as string) || '')
 const category = ref((route.query.category as string) || '')
 const statusFilter = ref<BookStatusValue | ''>((route.query.status as BookStatusValue) || '')
 const showStatusMenu = ref(false)
+useBackLayer(
+  () => showStatusMenu.value,
+  () => (showStatusMenu.value = false),
+)
 
 const PAGE_SIZE = 40
-const visibleCount = ref(PAGE_SIZE)
+/** Kept with the page's place in the history: "Back" finds as many books as were shown */
+const visibleCount = ref<number>(history.state?.shown ?? PAGE_SIZE)
+watch(visibleCount, (shown) => history.replaceState({ ...history.state, shown }, ''))
 /** What is searched for: spaces alone are nothing */
 const query = computed(() => search.value.trim())
 
@@ -37,7 +46,9 @@ const categoryCounts = computed(() => {
 
 const hasActiveFilters = computed(() => query.value !== '' || category.value !== '' || statusFilter.value !== '')
 
+const { onReconnect, saidByBar } = useNetwork()
 onMounted(load)
+onReconnect(() => void load())
 
 function syncQuery() {
   const params: Record<string, string> = {}
@@ -226,7 +237,7 @@ watch(loadMoreRef, (el) => {
     </div>
 
     <!-- Loading skeletons -->
-    <div v-if="loading" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <div v-if="loading && !books.length" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       <div v-for="i in 8" :key="i">
         <div class="skeleton h-28 rounded-t-xl rounded-b-none" />
         <div class="skeleton h-44 rounded-t-none rounded-b-xl border-t-0" />
@@ -258,7 +269,13 @@ watch(loadMoreRef, (el) => {
       </div>
     </div>
 
-    <EmptyState v-else-if="error" :title="errorText(error)" :action-label="t('common.retry')" @action="load" />
+    <EmptyState
+      v-else-if="error"
+      :icon="IconWifiOff"
+      :title="saidByBar() ? undefined : errorText(error)"
+      :action-label="t('common.retry')"
+      @action="load"
+    />
 
     <EmptyState
       v-else

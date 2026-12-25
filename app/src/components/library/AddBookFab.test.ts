@@ -36,19 +36,24 @@ afterEach(() => push.mockClear())
 
 it('APK without the server: files of the device can be added, nothing explains itself', async () => {
   const { texts, choose } = await menu()
-  expect(texts).toEqual([
-    'Найти книги на устройстве',
-    'Выбрать файлы',
-    'Озвучить книгуEPUB, FB2, TXT, DOCX или Markdown',
-  ])
+  expect(texts).toEqual(['Найти книги на устройстве', 'Выбрать файлы', 'Озвучить книгу'])
   await choose('Выбрать файлы')
   expect(push).toHaveBeenCalledWith('/upload?tab=local')
 })
 
-it('the entry that names ZIP leads to the tab that takes it', async () => {
+it('the web: names only, and the server entry leads to its own tab', async () => {
   Object.assign(env, { native: false, server: true })
   const { texts, choose } = await menu()
-  expect(texts[0]).toContain('ZIP')
-  await choose('ZIP')
+  expect(texts).toEqual(['Загрузить на сервер', 'Выбрать файлы', 'YouTube', 'Озвучить текст'])
+  await choose('Загрузить на сервер')
   expect(push).toHaveBeenCalledWith('/upload?tab=upload')
+})
+
+it('Back closes the menu, not the page', async () => {
+  const w = mount(AddBookFab, { global: { plugins: [i18n], stubs: { teleport: true } } })
+  await w.get('button[aria-label="Добавить книгу"]').trigger('click')
+  const before = location.href
+  history.back()
+  await vi.waitFor(() => expect(w.find('[role="menu"]').exists()).toBe(false))
+  expect(location.href).toBe(before)
 })

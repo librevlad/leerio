@@ -3,11 +3,12 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Capacitor } from '@capacitor/core'
+import { useBackLayer } from '../../composables/useBackLayers'
 import { usePlayer } from '../../composables/usePlayer'
 import { useAuth } from '../../composables/useAuth'
 import { useNarration } from '../../composables/useNarration'
 import { useCloud } from '../../composables/useCloud'
-import { UPLOAD_FORMATS } from '../../utils/audioFiles'
+import { aboveButton, buttonBottom } from '../../utils/floating'
 import { IconPlus } from '../shared/icons'
 
 const router = useRouter()
@@ -24,9 +25,6 @@ const narration = useNarration()
 const cloud = useCloud()
 const bookInput = ref<HTMLInputElement | null>(null)
 
-// Above the bottom nav (+ mini player) and the system navigation bar
-const bottomOffset = () => `calc(${isPlayerVisible.value ? '130px' : '80px'} + var(--safe-bottom))`
-
 function toggle() {
   isOpen.value = !isOpen.value
 }
@@ -34,6 +32,7 @@ function toggle() {
 function close() {
   isOpen.value = false
 }
+useBackLayer(() => isOpen.value, close)
 
 function scanDevice() {
   close()
@@ -105,7 +104,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         role="menu"
         :aria-label="t('fab.menuLabel')"
         class="fixed right-4 z-50 w-[248px] rounded-2xl p-1.5 shadow-2xl"
-        :style="{ bottom: `calc(${bottomOffset()} + 60px)` }"
+        :style="{ bottom: aboveButton(isPlayerVisible) }"
         style="background: var(--card-solid)"
       >
         <!-- Scan (APK only) -->
@@ -145,10 +144,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           @click="openUpload"
         >
           <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06] text-[16px]">📄</div>
-          <div>
-            <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.files') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ UPLOAD_FORMATS }}</div>
-          </div>
+          <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.files') }}</div>
         </button>
 
         <!-- Files kept on the device: needs no server -->
@@ -177,10 +173,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           >
             🎥
           </div>
-          <div>
-            <div class="text-[13px] font-semibold text-(--t1)">YouTube</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.youtube') }}</div>
-          </div>
+          <div class="text-[13px] font-semibold text-(--t1)">YouTube</div>
         </button>
 
         <!-- Narration on the phone (APK) -->
@@ -191,10 +184,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           @click="narrateBook"
         >
           <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06] text-[16px]">🎙</div>
-          <div>
-            <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.narrate') }}</div>
-            <div class="text-[10px] text-(--t3)">{{ t('fab.narrateHint') }}</div>
-          </div>
+          <div class="text-[13px] font-semibold text-(--t1)">{{ t('fab.narrate') }}</div>
         </button>
 
         <!-- TTS (server; the APK narrates on the phone instead) -->
@@ -220,7 +210,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
       class="fixed right-4 z-50 flex h-[52px] w-[52px] items-center justify-center rounded-full text-white shadow-lg transition-transform duration-200"
       :class="isOpen ? 'rotate-45' : ''"
       :style="{
-        bottom: bottomOffset(),
+        bottom: buttonBottom(isPlayerVisible),
         background: 'var(--gradient-accent)',
         boxShadow: '0 4px 12px rgba(249,115,22,0.4)',
       }"

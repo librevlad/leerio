@@ -415,6 +415,7 @@ def _migrate_columns(conn: sqlite3.Connection):
     for table, column, kind in (
         ("user_quotes", "book_id", "INTEGER"),
         ("user_history", "hidden", "INTEGER DEFAULT 0"),
+        ("user_collections", "updated", "TEXT"),
     ):
         if column not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -457,9 +458,12 @@ def _ensure_seed_user(conn: sqlite3.Connection):
     if not ADMIN_EMAIL:
         return
     pw_hash = _hash_password(ADMIN_PASSWORD) if ADMIN_PASSWORD else None
-    row = conn.execute("SELECT password_hash FROM users WHERE email = ?", (ADMIN_EMAIL,)).fetchone()
+    user_id = hashlib.sha256(ADMIN_EMAIL.encode()).hexdigest()[:16]
+    # By id too: the admin may have changed the address since
+    row = conn.execute(
+        "SELECT user_id, password_hash FROM users WHERE email = ? OR user_id = ?", (ADMIN_EMAIL, user_id)
+    ).fetchone()
     if not row:
-        user_id = hashlib.sha256(ADMIN_EMAIL.encode()).hexdigest()[:16]
         conn.execute(
             "INSERT INTO users (user_id, email, name, password_hash, role) VALUES (?, ?, ?, ?, ?)",
             (user_id, ADMIN_EMAIL, ADMIN_NAME or ADMIN_EMAIL.split("@")[0], pw_hash, "admin"),
@@ -467,7 +471,7 @@ def _ensure_seed_user(conn: sqlite3.Connection):
         conn.commit()
         logger.info("Admin user created")
     elif pw_hash and not row["password_hash"]:
-        conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (pw_hash, ADMIN_EMAIL))
+        conn.execute("UPDATE users SET password_hash = ? WHERE user_id = ?", (pw_hash, row["user_id"]))
         conn.commit()
         logger.info("Admin user password set")
 
@@ -598,8 +602,8 @@ def create_verification_code(email: str, code_type: str) -> str:
     return code
 
 
-def verify_code(email: str, code: str, code_type: str) -> bool:
-    """Check code validity. Increments attempts on failure. Returns True if valid."""
+def verify_code(email: str, code: str, code_type: str, use_up: bool = True) -> bool:
+    """Check a code; a wrong one costs an attempt. A right one works once, unless it is only being checked."""
     conn = _get_conn()
     with conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -616,7 +620,8 @@ def verify_code(email: str, code: str, code_type: str) -> bool:
                 (email, code_type),
             )
             return False
-        conn.execute("DELETE FROM verification_codes WHERE email = ? AND type = ?", (email, code_type))
+        if use_up:
+            conn.execute("DELETE FROM verification_codes WHERE email = ? AND type = ?", (email, code_type))
         return True
 
 
@@ -646,6 +651,17 @@ def rename_user(user_id: str, name: str):
     conn = _get_conn()
     conn.execute("UPDATE users SET name = ? WHERE user_id = ?", (name, user_id))
     conn.commit()
+
+
+def change_user_email(user_id: str, email: str) -> bool:
+    """False when another account has this address."""
+    conn = _get_conn()
+    try:
+        with conn:
+            conn.execute("UPDATE users SET email = ? WHERE user_id = ?", (email, user_id))
+    except sqlite3.IntegrityError:
+        return False
+    return True
 
 
 def check_password(user_id: str, password: str) -> bool:
@@ -995,6 +1011,8 @@ def delete_owned_book(book_id: int, owner_user_id: str) -> bool:
     conn.execute("DELETE FROM user_tags WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM user_book_status WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM collection_books WHERE book_id = ?", (book_id,))
+    # A quote is the listener's own text: it stays under the book's name
+    conn.execute("UPDATE user_quotes SET book_id = NULL WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM tracks WHERE book_id = ?", (book_id,))
     conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
     conn.commit()
@@ -1123,6 +1141,19 @@ def set_user_progress(user_id: str, book_id: int, percent: int):
         (user_id, book_id, percent),
     )
     conn.commit()
+
+
+def progress_from_place(user_id: str, book_id: int):
+    """A book no longer marked as finished shows how far it was listened to."""
+    tracks = (
+        _get_conn().execute("SELECT idx, duration FROM tracks WHERE book_id = ? ORDER BY idx", (book_id,)).fetchall()
+    )
+    total = sum(t["duration"] or 0 for t in tracks)
+    place = get_user_playback(user_id, book_id)
+    heard = 0.0
+    if place:
+        heard = sum(t["duration"] or 0 for t in tracks[: place["track_index"]]) + place["position"]
+    set_user_progress(user_id, book_id, min(100, round(heard / total * 100)) if total else 0)
 
 
 def get_all_user_progress(user_id: str) -> dict:
@@ -1261,6 +1292,14 @@ def get_user_history(
     params.append(limit)
     rows = conn.execute(f"SELECT * FROM user_history{where} ORDER BY ts DESC LIMIT ?", params).fetchall()
     return [dict(r) for r in rows]
+
+
+def get_user_history_actions(user_id: str) -> list[str]:
+    """Kinds of entries this history has."""
+    rows = _get_conn().execute(
+        "SELECT DISTINCT action FROM user_history WHERE user_id = ? AND hidden = 0 ORDER BY action", (user_id,)
+    )
+    return [row["action"] for row in rows]
 
 
 def delete_user_history(user_id: str, entry_id: int | None = None):
@@ -1493,7 +1532,7 @@ def get_session_stats(user_id: str, days: int = 7) -> dict:
            GROUP BY hour ORDER BY cnt DESC LIMIT 1""",
         (user_id,),
     ).fetchone()
-    peak_hour = peak_row["hour"] if peak_row else 0
+    peak_hour = peak_row["hour"] if peak_row else None
 
     return {
         "total_hours": total_hours,
@@ -1589,7 +1628,7 @@ def create_user_collection(user_id: str, name: str, book_ids: list[int] | None =
     """Create a collection and return its id."""
     conn = _get_conn()
     cur = conn.execute(
-        "INSERT INTO user_collections (user_id, name, description) VALUES (?, ?, ?)",
+        "INSERT INTO user_collections (user_id, name, description, updated) VALUES (?, ?, ?, datetime('now'))",
         (user_id, name, description),
     )
     coll_id = cur.lastrowid
@@ -1610,7 +1649,7 @@ def _put_collection_books(conn: sqlite3.Connection, collection_id: int, book_ids
 def update_user_collection(user_id: str, collection_id: int, name: str, book_ids: list[int], description: str) -> bool:
     conn = _get_conn()
     cur = conn.execute(
-        "UPDATE user_collections SET name = ?, description = ? WHERE id = ? AND user_id = ?",
+        "UPDATE user_collections SET name = ?, description = ?, updated = datetime('now') WHERE id = ? AND user_id = ?",
         (name, description, collection_id, user_id),
     )
     if not cur.rowcount:
@@ -1673,14 +1712,14 @@ def get_user_rating(user_id: str, book_id: int) -> int:
     return row["rating"] if row else 0
 
 
-def get_all_user_ratings_map(user_id: str) -> dict[int, int]:
-    """Return {book_id: rating}: as in get_user_rating, the latest one counts."""
+def get_all_user_ratings_map(user_id: str) -> dict[int, dict]:
+    """Return {book_id: {rating, updated}}: as in get_user_rating, the latest one counts."""
     rows = _get_conn().execute(
-        "SELECT book_id, rating FROM user_history WHERE user_id = ? AND book_id IS NOT NULL"
+        "SELECT book_id, rating, ts FROM user_history WHERE user_id = ? AND book_id IS NOT NULL"
         " AND action IN ('rated', 'done') AND rating > 0 ORDER BY ts",
         (user_id,),
     )
-    return {r["book_id"]: r["rating"] for r in rows}
+    return {r["book_id"]: {"rating": r["rating"], "updated": r["ts"]} for r in rows}
 
 
 def set_user_rating(user_id: str, book_id: int, rating: int) -> None:

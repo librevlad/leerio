@@ -120,12 +120,18 @@ export const claimAccountData = (account: string): Promise<boolean> => alone(() 
 /** The same, by the server's answer to "who is signed in" */
 export const confirmAccountData = (account: string): Promise<boolean> => alone(() => claim(account, true))
 
-/** A change of hands the app was killed in the middle of */
-export async function finishInterruptedSwitch(): Promise<void> {
-  if (localStorage.getItem(STORAGE.DATA_SWITCH) === null) return
-  await alone(async () => {
+/** A change of hands the app was killed in the middle of. Returns true when the data was replaced. */
+export async function finishInterruptedSwitch(): Promise<boolean> {
+  return alone(async () => {
     const unfinished = localStorage.getItem(STORAGE.DATA_SWITCH)
     if (unfinished !== null) await finishSwitch(unfinished)
+    // Before anything is changed here: what was put aside would come back as it was then
+    const owner = sessionAccount()
+    if (owner && !replacedElsewhere()) {
+      await bringBack(owner)
+      await deleteAccountStash(owner)
+    }
+    return unfinished !== null
   })
 }
 

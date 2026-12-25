@@ -5,11 +5,11 @@ import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
 import { useTracking } from '@/composables/useTelemetry'
 import { usePlayer } from '@/composables/usePlayer'
-import { useChapterFiles } from '@/composables/useChapterFiles'
+import { useChapterFiles, useGuessedMeta } from '@/composables/useChapterFiles'
 import { api, apiUrl } from '@/api'
 import { ApiError } from '@/utils/apiError'
 import { errorText } from '@/utils/errorText'
-import { UPLOAD_ACCEPT, UPLOAD_FORMATS, guessBookMeta, isUploadable } from '@/utils/audioFiles'
+import { UPLOAD_ACCEPT, UPLOAD_FORMATS, chapterFileNames, filePath, isUploadable } from '@/utils/audioFiles'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import PaywallModal from '@/components/shared/PaywallModal.vue'
 import FileList from './FileList.vue'
@@ -27,6 +27,7 @@ const uploadTitle = ref('')
 const uploadAuthor = ref('')
 const uploadReader = ref('')
 const { files: uploadFiles, add: addFiles, move: moveFile, remove: removeFile } = useChapterFiles(isUploadable)
+useGuessedMeta(uploadFiles, uploadTitle, uploadAuthor)
 const uploadCover = ref<File | null>(null)
 const uploading = ref(false)
 const uploadProgress = ref(0)
@@ -42,25 +43,15 @@ const entered = computed(
 )
 watch([entered, uploaded], () => (dirty.value = entered.value && !uploaded.value), { flush: 'sync' })
 
-function addAudioFiles(files: FileList) {
-  addFiles(files)
-  const first = uploadFiles.value[0]
-  if (uploadTitle.value || !first) return
-  const meta = guessBookMeta(first)
-  uploadTitle.value = meta.title
-  uploadAuthor.value ||= meta.author
-}
-
 function onFilesChange(e: Event) {
   const input = e.target as HTMLInputElement
-  if (input.files) addAudioFiles(input.files)
+  addFiles(input.files ?? [])
   input.value = ''
 }
 
 function onDrop(e: DragEvent) {
   dragOver.value = false
-  if (!e.dataTransfer?.files) return
-  addAudioFiles(e.dataTransfer.files)
+  addFiles(e.dataTransfer?.files ?? [])
 }
 
 function onCoverChange(e: Event) {
@@ -80,9 +71,8 @@ async function handleUpload() {
     formData.append('title', uploadTitle.value.trim())
     formData.append('author', uploadAuthor.value.trim())
     formData.append('reader', uploadReader.value.trim())
-    for (const f of uploadFiles.value) {
-      formData.append('files', f)
-    }
+    const names = chapterFileNames(uploadFiles.value.map(filePath))
+    uploadFiles.value.forEach((file, i) => formData.append('files', file, names[i]))
     if (uploadCover.value) {
       formData.append('cover', uploadCover.value)
     }
@@ -118,12 +108,12 @@ async function handleUpload() {
       try {
         const book = await api.getBook(uploadResult.id)
         await player.loadBook(book, undefined, true)
-        router.push(`/book/${uploadResult.id}`)
+        router.replace(`/book/${uploadResult.id}`)
       } catch {
-        router.push('/my-library')
+        router.replace('/my-library')
       }
     } else {
-      router.push('/my-library')
+      router.replace('/my-library')
     }
   } catch (e: unknown) {
     track('upload_failed', { reason: e instanceof Error ? e.message : 'unknown' })
@@ -238,6 +228,6 @@ async function handleUpload() {
     </button>
     <ProgressBar v-if="uploading" :percent="uploadProgress" height="h-1" class="mt-2" />
 
-    <PaywallModal :open="showPaywall" @close="showPaywall = false" />
+    <PaywallModal :open="showPaywall" reason="books" @close="showPaywall = false" />
   </div>
 </template>

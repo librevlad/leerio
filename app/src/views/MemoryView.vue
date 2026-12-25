@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { readMemoryData } from '../composables/useLocalData'
+import { readMemoryData, useLocalData } from '../composables/useLocalData'
 import { isCatalogBook, useBookmarks } from '../composables/useBookmarks'
+import { useFileScanner } from '../composables/useFileScanner'
 import { useKnownBooks } from '../composables/useKnownBooks'
+import { useLocalBooks } from '../composables/useLocalBooks'
 import { usePlayer } from '../composables/usePlayer'
 import { useRecords } from '../composables/useRecords'
+import { trackDisplayName } from '../utils/format'
 import { collectMemory, searchMemory, type MemoryEntry } from '../utils/memory'
 import { shareListening } from '../utils/shareListening'
 import { useToast } from '../composables/useToast'
-import type { Bookmark, Quote } from '../types'
+import type { Bookmark, Quote, Track } from '../types'
 import FilterChips from '../components/shared/FilterChips.vue'
 import EntryEditor from '../components/shared/EntryEditor.vue'
+import LongText from '../components/shared/LongText.vue'
 import { IconEdit } from '../components/shared/icons'
 
 const { t } = useI18n()
@@ -43,9 +47,32 @@ const visible = ref(100)
 const collected = ref<Awaited<ReturnType<typeof readMemoryData>>>()
 const entries = computed(() => (collected.value ? collectMemory(collected.value, [...books.value.values()]) : []))
 
+// ── Names of the chapters ──
+const { getTrackMeta } = useLocalData()
+const { getLocalBook } = useLocalBooks()
+const { getFsBook } = useFileScanner()
+const tracks = ref(new Map<string, Pick<Track, 'filename'>[]>())
+
+async function tracksOf(bookId: string) {
+  return (
+    (getLocalBook(bookId) ?? getFsBook(bookId))?.tracks ?? (await getTrackMeta(bookId).catch(() => undefined)) ?? []
+  )
+}
+
+async function loadTracks() {
+  const marked = new Set(entries.value.flatMap((e) => (e.bookId && e.track !== undefined ? [e.bookId] : [])))
+  tracks.value = new Map(await Promise.all([...marked].map(async (id) => [id, await tracksOf(id)] as const)))
+}
+
+function chapterName({ bookId, track }: MemoryEntry): string {
+  if (track === undefined) return ''
+  return trackDisplayName(tracks.value.get(bookId!)?.[track]?.filename ?? '', track, t)
+}
+
 async function refresh() {
   try {
     ;[collected.value] = await Promise.all([readMemoryData(), loadSeen()])
+    await loadTracks()
     failed.value = false
   } catch {
     failed.value = true
@@ -63,9 +90,9 @@ const markedBook = ref<string>()
 const bookmarks = useBookmarks(markedBook)
 
 async function change(action: () => Promise<unknown>, undo?: () => Promise<unknown>) {
-  editing.value = ''
   try {
     await action()
+    editing.value = ''
     await refresh()
     if (undo) toast.success(t('memory.deleted'), { label: t('common.undo'), run: () => void change(undo) })
   } catch {
@@ -126,7 +153,7 @@ async function share(entry: MemoryEntry) {
     await shareListening({
       title: entry.title || t('memory.unknownBook'),
       author: entry.author,
-      chapter: entry.track === undefined ? '' : t('memory.chapter', { n: entry.track + 1 }),
+      chapter: chapterName(entry),
       seconds: entry.seconds,
       note: entry.text,
     })
@@ -174,8 +201,8 @@ async function share(entry: MemoryEntry) {
         </router-link>
         <p v-else class="font-semibold text-(--t1)">{{ entry.title || t('memory.unknownBook') }}</p>
         <p v-if="entry.author" class="text-[12px] text-(--t3)">{{ entry.author }}</p>
-        <p v-if="entry.track !== undefined" class="text-[12px] text-(--t3)">
-          {{ t('memory.chapter', { n: entry.track + 1 }) }} · {{ player.formatTime(entry.seconds ?? 0) }}
+        <p v-if="entry.track !== undefined" class="text-[12px] break-words text-(--t3)">
+          {{ chapterName(entry) }} · {{ player.formatTime(entry.seconds ?? 0) }}
         </p>
         <EntryEditor
           v-if="editing === entry.id"
@@ -186,7 +213,7 @@ async function share(entry: MemoryEntry) {
           @cancel="editing = ''"
           @remove="remove(entry)"
         />
-        <p v-else-if="entry.text" class="text-[14px] break-words whitespace-pre-wrap text-(--t2)">{{ entry.text }}</p>
+        <LongText v-else-if="entry.text" class="text-[14px] text-(--t2)" :text="entry.text" />
         <div v-if="editing !== entry.id" class="flex flex-wrap gap-2">
           <button v-if="canPlay(entry)" class="btn btn-primary min-h-11 text-[12px]" @click="playMoment(entry)">
             {{ t('memory.playMoment') }}

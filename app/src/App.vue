@@ -6,7 +6,6 @@ import AppSidebar from './components/layout/AppSidebar.vue'
 import BottomNav from './components/layout/BottomNav.vue'
 import AppToast from './components/layout/AppToast.vue'
 import MiniPlayer from './components/player/MiniPlayer.vue'
-import ScrollToTop from './components/shared/ScrollToTop.vue'
 import FullscreenPlayer from './components/player/FullscreenPlayer.vue'
 import { usePlayer } from './composables/usePlayer'
 import { useDownloads } from './composables/useDownloads'
@@ -25,6 +24,7 @@ import { STORAGE } from './constants/storage'
 import { ApiError } from './utils/apiError'
 import { deviceBook } from './utils/deviceBook'
 import { errorText } from './utils/errorText'
+import { pageEntered } from './utils/pageScroll'
 import { breaksScreen, isActionError } from './utils/screenError'
 import { nativeEnabled } from './utils/nativePlayback'
 import type { Book } from './types'
@@ -262,7 +262,7 @@ onUnmounted(() => {
       :class="[sidebarCollapsed ? 'md:ml-16' : 'md:ml-60']"
     >
       <!-- Offline banner (web: the library comes from the server). The app plays books from the phone
-           and narrates offline — "only downloaded books" would be false there -->
+           and narrates offline -->
       <transition name="offline-bar">
         <div
           v-if="!isOnline && !downloads.isNative.value"
@@ -291,6 +291,9 @@ onUnmounted(() => {
           {{ t('common.offlineMsg') }}
         </div>
       </transition>
+
+      <!-- The page starts below the offline bar -->
+      <div v-if="!isOnline && !downloads.isNative.value" class="h-7" />
 
       <!-- APK install banner (mobile web only) -->
       <div
@@ -323,18 +326,17 @@ onUnmounted(() => {
         :class="isPlayerVisible ? 'mobile-bottom-pad-player' : 'mobile-bottom-pad'"
       >
         <router-view v-slot="{ Component }">
-          <transition name="page" mode="out-in">
+          <transition name="page" mode="out-in" @enter="pageEntered">
             <component :is="Component" />
           </transition>
         </router-view>
       </div>
     </main>
-    <MiniPlayer />
+    <MiniPlayer :class="[sidebarCollapsed ? 'md:left-16' : 'md:left-60']" />
     <Teleport to="body">
       <FullscreenPlayer />
     </Teleport>
     <BottomNav />
-    <ScrollToTop />
     <AppToast />
   </div>
 </template>

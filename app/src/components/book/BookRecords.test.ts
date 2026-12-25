@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import { useLocalData } from '../../composables/useLocalData'
 import { useRecords } from '../../composables/useRecords'
 import i18n from '../../i18n'
-import { clearAll } from '../../test/idbMemory'
+import { clearAll, storage } from '../../test/idbMemory'
 import type { Book } from '../../types'
 import BookRecords from './BookRecords.vue'
 
@@ -62,6 +62,38 @@ describe('what a listener keeps about a book', () => {
     expect(await local.getRecord('notes', 'lb:1')).toBeUndefined()
     await undo()
     expect(tile('note').text()).toContain('Дума')
+  })
+
+  it('a note is saved while it is being typed; what another device adds meanwhile stays', async () => {
+    const saved = () => local.getRecord('notes', 'lb:1')
+    vi.useFakeTimers()
+    try {
+      await press(tile('note'))
+      await w.get('textarea').setValue('Перша')
+      await vi.advanceTimersByTimeAsync(800)
+      expect(await saved()).toBe('Перша')
+
+      // The window is closed or another one signs out: there is no pause to wait for
+      await w.get('textarea').setValue('Перша думка')
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await saved()).toBe('Перша думка')
+
+      await records.saveBookRecord('notes', 'lb:1', 'З телефона\n\nПерша думка')
+      await vi.advanceTimersByTimeAsync(0)
+      const field = w.get('textarea').element as HTMLTextAreaElement
+      expect(field.value).toBe('З телефона\n\nПерша думка')
+
+      // Emptied to begin anew, it is not deleted yet
+      await w.get('textarea').setValue('')
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(await saved()).toBe('З телефона\n\nПерша думка')
+      expect(toast.success).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
   })
 
   it('quotes: added, corrected, deleted and brought back; other books keep theirs', async () => {
@@ -125,5 +157,53 @@ describe('what a listener keeps about a book', () => {
     expect(toast.error).toHaveBeenCalledWith('Не удалось сохранить')
     localStorage.removeItem('leerio_data_switch')
     expect(await local.getRecord('ratings', 'lb:1')).toBeUndefined()
+  })
+
+  it('what was typed stays in the field when it cannot be saved', async () => {
+    const full = () => {
+      throw new DOMException('full', 'QuotaExceededError')
+    }
+    storage.beforeWrite = full
+    await press(tile('quotes'))
+    await w.get('textarea').setValue('Реве та стогне')
+    await press(w.get('form'), 'submit')
+    expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('Реве та стогне')
+    await press(w.get('.bg-black\\/50'))
+
+    await press(tile('note'))
+    await w.get('textarea').setValue('Дума')
+    await press(button('Готово'))
+    expect(toast.error).toHaveBeenCalledTimes(2)
+    storage.beforeWrite = undefined
+    await press(tile('note'))
+    expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('Дума')
+    await press(button('Готово'))
+    expect(await local.getRecord('notes', 'lb:1')).toBe('Дума')
+  })
+
+  it('a changed quote stays in its field when it cannot be saved', async () => {
+    await records.addQuote({ text: 'Реве', book: 'Кобзар', author: 'Шевченко', ts: '', bookId: 'lb:1' })
+    await flushPromises()
+    await press(tile('quotes'))
+    await press(button('Изменить'))
+    await w.get('textarea').setValue('Реве та стогне')
+    storage.beforeWrite = () => Promise.reject(new Error('full'))
+    await press(w.get('[data-testid="quote"] form'), 'submit')
+    storage.beforeWrite = undefined
+    expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('Реве та стогне')
+  })
+
+  it('the last tick of a tag taken off can be brought back; the others are no event', async () => {
+    await records.saveBookRecord('tags', '7', ['зима'])
+    await records.saveBookRecord('tags', 'lb:1', ['дорога', 'зима'])
+    await flushPromises()
+    await press(tile('tags'))
+    const tag = (name: string) => w.findAll('[role="checkbox"]').find((c) => c.text() === name)!
+    await press(tag('зима'))
+    expect(toast.success).not.toHaveBeenCalled()
+    await press(tag('дорога'))
+    expect(tag('дорога')).toBeUndefined()
+    await undo()
+    expect(await local.getRecord('tags', 'lb:1')).toEqual(['дорога'])
   })
 })

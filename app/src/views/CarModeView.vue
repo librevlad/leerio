@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usePlayer } from '../composables/usePlayer'
@@ -14,8 +14,7 @@ import {
   IconSkipForward,
 } from '../components/shared/icons'
 import AppToast from '../components/layout/AppToast.vue'
-import { useBookmarks } from '../composables/useBookmarks'
-import { useToast } from '../composables/useToast'
+import { useBookmarkHere } from '../composables/useBookmarkHere'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -26,7 +25,6 @@ const {
   currentTrackIndex,
   currentTime,
   duration,
-  playbackRate,
   bookFinished,
   formatTime,
   isPlaying,
@@ -38,42 +36,15 @@ const {
   skipForward,
   skipBackward,
 } = usePlayer()
-const { add } = useBookmarks(computed(() => currentBook.value?.id))
-const toast = useToast()
-
-/** Seconds of listening within which another press means the same bookmark */
-const SAME_SPOT = 3
-let marked: { book: string; track: number; time: number } | null = null
-const justMarked = ref(false)
-let markTimer: ReturnType<typeof setTimeout> | undefined
-onUnmounted(() => clearTimeout(markTimer))
-
-function showMarked() {
-  justMarked.value = true
-  clearTimeout(markTimer)
-  markTimer = setTimeout(() => (justMarked.value = false), 2000)
-}
-
-async function addBookmark() {
-  if (!currentBook.value || isLoading.value) return
-  const spot = { book: currentBook.value.id, track: currentTrackIndex.value, time: currentTime.value }
-  const sameChapter = marked?.book === spot.book && marked.track === spot.track
-  if (sameChapter && Math.abs(spot.time - marked!.time) < SAME_SPOT * playbackRate.value) return showMarked()
-  marked = spot
-  try {
-    await add(spot.track, spot.time)
-    showMarked()
-    toast.success(t('player.bookmarkAdded'))
-  } catch {
-    marked = null
-    toast.error(t('player.bookmarkError'))
-  }
-}
+const { justMarked, addHere } = useBookmarkHere()
 
 const chapterName = computed(() => {
   if (!currentTrack.value) return ''
   return trackDisplayName(currentTrack.value.filename, currentTrackIndex.value, t)
 })
+
+// Opened by its address, with nothing to play
+if (!currentBook.value) void router.replace('/my-library')
 
 function exit() {
   router.back()
@@ -82,11 +53,11 @@ function exit() {
 
 <template>
   <div
-    class="fixed inset-0 z-[200] flex flex-col select-none"
+    class="safe-x fixed inset-0 z-[200] flex flex-col select-none"
     style="background: #0b0b0f; color: #fff; -webkit-user-select: none; user-select: none"
   >
     <!-- Top: Book title + chapter + exit button -->
-    <div class="safe-top flex items-start justify-between px-6 pt-6 pb-2">
+    <div class="flex items-start justify-between px-6 pt-[calc(1.5rem+var(--safe-top))] pb-2">
       <div class="min-w-0 flex-1 pr-4">
         <p class="truncate text-[20px] font-bold text-white/90">
           {{ currentBook?.title ?? '' }}
@@ -100,7 +71,7 @@ function exit() {
         :class="justMarked ? 'text-(--accent)' : ''"
         :aria-label="t('player.addBookmark')"
         :disabled="!currentBook || isLoading"
-        @click="addBookmark"
+        @click="addHere"
       >
         <component :is="justMarked ? IconBookmarkFilled : IconBookmark" :size="22" />
       </button>
@@ -178,7 +149,7 @@ function exit() {
     </div>
 
     <!-- Bottom: Simple progress bar -->
-    <div class="safe-bottom px-6 pt-2 pb-8">
+    <div class="px-6 pt-2 pb-[calc(2rem+var(--safe-bottom))]">
       <div class="h-[6px] w-full rounded-full" style="background: rgba(255, 255, 255, 0.08)">
         <div
           class="h-full rounded-full transition-all duration-500"

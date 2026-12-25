@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useBookStatus } from '../../composables/useBookStatus'
 import { useToast } from '../../composables/useToast'
@@ -26,6 +26,17 @@ const statuses = computed<{ value: BookStatusValue; label: string }[]>(() => [
   { value: 'rejected', label: t('book.actionRejected') },
 ])
 
+/** The chosen one may stand past the edge of a phone */
+const row = ref<HTMLElement>()
+watch(
+  [row, () => props.bookStatus],
+  () => {
+    const chosen = row.value?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (row.value && chosen) row.value.scrollLeft = chosen.offsetLeft - (row.value.clientWidth - chosen.offsetWidth) / 2
+  },
+  { flush: 'post' },
+)
+
 async function change(status: BookStatusValue | undefined) {
   if (loading.value) return
   loading.value = true
@@ -41,7 +52,7 @@ async function change(status: BookStatusValue | undefined) {
 </script>
 
 <template>
-  <div class="scrollbar-hide fade-mask-r flex items-center gap-2 overflow-x-auto">
+  <div ref="row" class="scrollbar-hide fade-mask-r relative flex items-center gap-2 overflow-x-auto">
     <button
       v-for="s in statuses"
       :key="s.value"

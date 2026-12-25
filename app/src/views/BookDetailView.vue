@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { api, coverUrl } from '../api'
+import { api } from '../api'
 import { formatSizeMB, formatRemaining as _formatRemaining, titleInitial } from '../utils/format'
 import type { Book, BookStatusValue } from '../types'
 import BookActions from '../components/book/BookActions.vue'
@@ -24,16 +24,19 @@ import EditBookDialog from '../components/book/EditBookDialog.vue'
 import PaywallModal from '../components/shared/PaywallModal.vue'
 import { usePlayer, resumePosition, takeRemotePosition } from '../composables/usePlayer'
 import { useDownloads } from '../composables/useDownloads'
+import { useNetwork } from '../composables/useNetwork'
 import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
 import { isServerBook, useLocalData } from '../composables/useLocalData'
-import { isCatalogBook } from '../composables/useBookmarks'
+import { bookmarksChanged, isCatalogBook } from '../composables/useBookmarks'
+import { useDeleteBook } from '../composables/useDeleteBook'
 import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
 import { useFileScanner } from '../composables/useFileScanner'
-import { saveErrorText, useLocalBooks, type LocalBookChanges } from '../composables/useLocalBooks'
+import { chapterOrder, saveErrorText, useLocalBooks, type LocalBookChanges } from '../composables/useLocalBooks'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { ApiError } from '../utils/apiError'
+import { bookCover } from '../utils/bookCover'
 import { deviceBook } from '../utils/deviceBook'
 import { errorText } from '../utils/errorText'
 import { identifyEdition } from '../utils/audioEdition'
@@ -48,10 +51,12 @@ const coverError = ref(false)
 const player = usePlayer()
 const dl = useDownloads()
 const { isLoggedIn, user } = useAuth()
+const { saidByBar } = useNetwork()
 const { gradient: catGradient } = useCategories()
 const local = useLocalData()
 const { withStatus, saveStatus } = useBookStatus()
 const toast = useToast()
+const { deleteBook: deleteOwnBook } = useDeleteBook()
 const { getFsBook, markSynced, setEdition, editFsBook } = useFileScanner()
 const { getLocalBook, editLocalBook } = useLocalBooks()
 
@@ -98,8 +103,7 @@ const coverSrc = computed(() => {
   if (!book.value) return ''
   const id = book.value.id
   if (id.startsWith('lb:') || id.startsWith('fs:')) return deviceCover.value
-  if (id.startsWith('ub:')) return ''
-  return book.value.has_cover ? coverUrl(id) : ''
+  return bookCover(book.value)
 })
 
 const isUserBook = computed(() => !!book.value?.id?.startsWith('ub:'))
@@ -108,8 +112,7 @@ const canAdd = computed(
   () => isLoggedIn.value && !!book.value && isCatalogBook(book.value.id) && !book.value.book_status && !isOwned.value,
 )
 const canDownload = computed(() => dl.isNative.value && !!book.value?.mp3_count && isServerBook(book.value.id))
-const canDelete = computed(() => isOwned.value || isUserBook.value || isLbBook.value)
-const canEdit = computed(() => canDelete.value || isFsBook.value)
+const isOwn = computed(() => isOwned.value || isUserBook.value || isLbBook.value || isFsBook.value)
 
 let loadGeneration = 0
 async function loadBook() {
@@ -140,8 +143,8 @@ async function loadBook() {
     document.title = `${shown.title} — Leerio`
   } catch (e) {
     if (gen !== loadGeneration) return
-    toast.error(errorText(e))
-    router.push('/library')
+    if (!saidByBar()) toast.error(errorText(e))
+    router.replace('/library')
   } finally {
     if (gen === loadGeneration) loading.value = false
   }
@@ -177,24 +180,9 @@ async function addToLibrary() {
 }
 
 async function deleteBook() {
-  if (!book.value || !confirm(t('book.confirmDelete'))) return
-  try {
-    const id = book.value.id
-    if (id.startsWith('lb:')) {
-      const { removeLocalBook } = useLocalBooks()
-      await removeLocalBook(id)
-    } else if (id.startsWith('ub:')) {
-      const slug = id.split(':').slice(2).join(':')
-      await api.deleteUserBook(slug)
-    } else {
-      await api.deleteOwnedBook(id)
-    }
-    if (isCurrentBook.value) player.closePlayer()
-    toast.success(t('book.deleted'))
-    router.push('/my-library')
-  } catch (e) {
-    toast.error(errorText(e))
-  }
+  if (!book.value || !(await deleteOwnBook(book.value))) return
+  showEdit.value = false
+  router.replace('/my-library')
 }
 
 const showEdit = ref(false)
@@ -208,7 +196,10 @@ async function saveEdit(title: string, author: string, changes: LocalBookChanges
   const id = current.id
   savingEdit.value = true
   try {
-    if (id.startsWith('fs:')) editFsBook(id, title, author, changes.coverDataUrl)
+    const order = changes.chapters && chapterOrder(changes.chapters)
+    // The chapter that plays is removed: there is nothing left to go on with
+    if (order && isCurrentBook.value && !order.includes(player.currentTrackIndex.value)) player.closePlayer()
+    if (id.startsWith('fs:')) editFsBook(id, title, author, changes)
     else if (id.startsWith('lb:')) await editLocalBook(id, title, author, changes)
     else if (id.startsWith('ub:')) await api.updateUserBook(id.split(':').slice(2).join(':'), title, author)
     else await api.updateOwnedBook(id, title, author)
@@ -219,8 +210,11 @@ async function saveEdit(title: string, author: string, changes: LocalBookChanges
       deviceCover.value = changes.coverDataUrl
       coverError.value = false
     }
-    if (changes.order) {
-      player.reorderTracks(id, changes.order)
+    if (order) {
+      const tracks = (getLocalBook(id) ?? getFsBook(id))!.tracks
+      player.reorderTracks(id, order, tracks)
+      book.value.mp3_count = tracks.length
+      bookmarksChanged()
       chaptersVersion.value++
     }
     showEdit.value = false
@@ -350,7 +344,7 @@ watch(() => route.params.id, loadBook)
         <span class="font-medium">{{ book?.category || t('book.back') }}</span>
       </button>
       <button
-        v-if="canEdit && !loading"
+        v-if="isOwn && !loading"
         class="ml-auto flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border-0 bg-transparent px-3 py-2.5 text-[13px] font-medium text-(--t3) transition-all hover:bg-white/5 hover:text-(--t1)"
         data-testid="edit-book"
         @click="showEdit = true"
@@ -379,7 +373,6 @@ watch(() => route.params.id, loadBook)
         :title="book.title"
         :author="book.author"
         :busy="savingEdit"
-        :removable="canDelete"
         @close="showEdit = false"
         @save="saveEdit"
         @remove="deleteBook"
@@ -436,7 +429,7 @@ watch(() => route.params.id, loadBook)
           >
             <div class="flex items-center justify-between text-[12px]">
               <span class="font-semibold text-(--t1)">{{ book.progress }}%</span>
-              <span v-if="book.duration_hours" class="text-(--t3)">
+              <span v-if="book.duration_hours && book.progress < 100" class="text-(--t3)">
                 {{ formatRemaining(book.duration_hours, book.progress) }} {{ t('common.remaining') }}
               </span>
             </div>

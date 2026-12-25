@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Book } from '../../types'
-import { coverUrl } from '../../api'
+import { bookCover } from '../../utils/bookCover'
 import { useCategories } from '../../composables/useCategories'
 import { usePlayer } from '../../composables/usePlayer'
 import CategoryBadge from './CategoryBadge.vue'
@@ -26,7 +26,8 @@ const isPlaying = computed(() => player.currentBook.value?.id === props.book.id)
 const downloaded = computed(() => dl.isNative.value && dl.isBookDownloaded(props.book.id))
 const coverLoaded = ref(false)
 const coverError = ref(false)
-const hasCover = computed(() => (props.book.has_cover || props.coverSrc) && !coverError.value)
+const cover = computed(() => props.coverSrc || bookCover(props.book))
+const hasCover = computed(() => !!cover.value && !coverError.value)
 
 const coverPattern = 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.1) 0%, transparent 50%)'
 </script>
@@ -41,7 +42,7 @@ const coverPattern = 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.1) 0
     <div class="relative h-28 overflow-hidden" :style="{ background: catGradient(book.category) }">
       <img
         v-if="hasCover"
-        :src="coverSrc || coverUrl(book.id)"
+        :src="cover"
         :alt="book.author ? `${book.title} — ${book.author}` : book.title"
         class="absolute inset-0 h-full w-full object-cover transition-opacity duration-300"
         :class="coverLoaded ? 'opacity-100 blur-[1px] brightness-75' : 'opacity-0'"
@@ -59,7 +60,9 @@ const coverPattern = 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.1) 0
         <CategoryBadge :category="book.category" />
         <div class="flex items-center gap-1.5">
           <SourceBadge v-if="source" :source="source" />
-          <StatusBadge v-if="book.book_status" :book-status="book.book_status" />
+          <span v-if="book.book_status" class="flex rounded-md bg-(--card-solid)">
+            <StatusBadge :book-status="book.book_status" />
+          </span>
         </div>
       </div>
     </div>
@@ -73,7 +76,7 @@ const coverPattern = 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.1) 0
         >
           <img
             v-if="hasCover"
-            :src="coverSrc || coverUrl(book.id)"
+            :src="cover"
             :alt="book.author ? `${book.title} — ${book.author}` : book.title"
             class="h-full w-full object-cover"
             @error="coverError = true"

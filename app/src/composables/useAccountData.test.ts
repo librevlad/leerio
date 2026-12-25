@@ -111,7 +111,7 @@ async function annaListens() {
   const app = await openApp()
   await app.signIn('anna')
   await app.local.setProgress('7', 40)
-  await app.local.setBookStatus('7', 'reading')
+  await app.local.setRecord('statuses', '7', 'reading')
   await app.local.addBookmark('7', bookmark(2, 55, 'Аннина'))
   localStorage.setItem(
     'leerio_pos_7',
@@ -136,7 +136,7 @@ describe('two people on one device', () => {
     expect(accounts.boris).toEqual(empty())
     expect(await next.local.getAllProgress()).toEqual({ 'fs:Kobzar': 80 })
     expect(await next.local.getBookmarks('7')).toEqual([])
-    expect(await next.local.getAllBookStatuses()).toEqual({})
+    expect(await next.local.getRecords('statuses')).toEqual({})
     expect(await next.local.getKnownBooks()).toEqual([])
     expect(localStorage.getItem('leerio_pos_7')).toBeNull()
     expect(localStorage.getItem('leerio_cache_/dashboard')).toBeNull()
@@ -172,6 +172,56 @@ describe('two people on one device', () => {
     const push = vi.fn()
     next.auth.continueTo('/library', push)
     expect(push).not.toHaveBeenCalled() // reopened, not pushed: old screens hold Anna's books
+  })
+
+  it('the session has expired: the notes are put aside, and wait for their owner next to what a guest writes', async () => {
+    const app = await annaListens()
+    await app.local.setRecord('notes', '7', 'Аннина')
+    cookie = null
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    const expired = await openApp()
+    await expired.auth.checkAuth()
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(await expired.local.getRecords('notes')).toEqual({})
+    expect(await expired.local.getBookmarks('7')).toEqual([])
+
+    const reopened = await openApp()
+    await reopened.auth.checkAuth()
+    expect(reload).toHaveBeenCalledTimes(1)
+    await reopened.local.setRecord('notes', '7', 'Гостя')
+    await reopened.signIn('anna')
+    expect(await reopened.local.getRecord('notes', '7')).toBe('Аннина\n\nГостя')
+    reload.mockRestore()
+  })
+
+  it('what was put aside and not brought back in full comes back at the start, without a connection too', async () => {
+    const app = await annaListens()
+    const { set, createStore } = await import('../test/idbMemory')
+    const { clearAccountData, readAccountData, readAccountStash } = await import('./useLocalData')
+    await set('anna', await readAccountData(), createStore('leerio-account-stash'))
+    await clearAccountData()
+    void app
+    offline = true
+    const next = await openApp()
+    await next.auth.checkAuth()
+    expect(await next.local.getProgress('7')).toBe(40)
+    expect(await readAccountStash('anna')).toBeUndefined()
+  })
+
+  it('what was put aside before the server had it is not added a second time', async () => {
+    const app = await openApp()
+    await app.signIn('anna')
+    const { addAccountData, readAccountData } = await import('./useLocalData')
+    await app.local.addBookmark('7', bookmark(2, 55, 'Аннина'))
+    await app.local.setRecord('notes', '7', 'Первая')
+    await app.local.markChanged('notes', '7')
+    const aside = await readAccountData()
+    const [mark] = await app.local.getBookmarks('7')
+    await app.local.patchBookmark('7', mark!.id, { serverId: 5, base: 'Аннина' })
+    await app.local.setBase('notes', '7', 'Первая')
+    await addAccountData(aside)
+    expect(await app.local.getBookmarks('7')).toEqual([{ ...mark, serverId: 5, base: 'Аннина' }])
+    expect((await app.local.getSyncRows('notes')).get('7')).toEqual({ base: 'Первая' })
   })
 
   it('a replacement killed half-way is finished on the next sign-in', async () => {
@@ -284,7 +334,7 @@ describe('the ways one person could still reach the data of another', () => {
     answers.forEach((release) => release())
     await leaving
     expect(await app.local.getAllProgress()).toEqual({})
-    expect(await app.local.getAllBookStatuses()).toEqual({})
+    expect(await app.local.getRecords('statuses')).toEqual({})
     const next = await openApp()
     await next.signIn('boris')
     expect(accounts.boris).toEqual(empty())
@@ -505,6 +555,6 @@ describe('one person, two devices', () => {
     const back = await openApp()
     await back.signIn('anna')
     expect(accounts.anna!.status['7']!.status).toBe('done')
-    expect((await back.local.getBookStatus('7'))?.status).toBe('done')
+    expect(await back.local.getRecord('statuses', '7')).toBe('done')
   })
 })

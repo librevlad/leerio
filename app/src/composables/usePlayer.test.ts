@@ -12,7 +12,6 @@ vi.mock('../api', () => ({
     startSession: vi.fn().mockResolvedValue(undefined),
     stopSession: vi.fn().mockResolvedValue(undefined),
     getUserBookTracks: vi.fn(),
-    setBookStatus: vi.fn().mockResolvedValue(undefined),
   },
   audioUrl: vi.fn((_id: string, _idx: number) => 'http://test/audio.mp3'),
   coverUrl: vi.fn((id: string) => `http://test/books/${id}/cover`),
@@ -37,6 +36,7 @@ vi.mock('./useDownloads', () => ({
     isTrackDownloaded: () => false,
     getLocalAudioUrl: vi.fn(),
     meta: { value: { books: {} } },
+    coverOf: () => undefined,
   }),
 }))
 
@@ -52,7 +52,6 @@ const store = vi.hoisted(() => ({ statuses: {} as Record<string, string>, progre
 vi.mock('./useLocalData', () => ({
   isServerBook: (id: string) => /^(\d+$|ub:)/.test(id),
   useLocalData: () => ({
-    setBookStatus: async (id: string, status: string) => void (store.statuses[id] = status),
     setPosition: vi.fn().mockResolvedValue(undefined),
     getPosition: vi.fn().mockResolvedValue(undefined),
     setProgress: async (id: string, pct: number) => void (store.progress[id] = pct),
@@ -62,18 +61,19 @@ vi.mock('./useLocalData', () => ({
   }),
 }))
 
-vi.mock('./useNetwork', () => ({
-  useNetwork: () => ({
-    isOnline: { value: true },
-  }),
+vi.mock('./useBookStatus', () => ({
+  useBookStatus: () => ({ saveStatus: async (id: string, status: string) => void (store.statuses[id] = status) }),
 }))
+
+const outside = vi.hoisted(() => ({ isOnline: { value: true }, sayError: vi.fn() }))
+vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: outside.isOnline }) }))
 
 vi.mock('./useToast', () => ({
   useToast: () => ({
     toasts: { value: [] },
     add: vi.fn(),
     success: vi.fn(),
-    error: vi.fn(),
+    error: outside.sayError,
     info: vi.fn(),
     warning: vi.fn(),
   }),
@@ -866,7 +866,7 @@ describe('usePlayer', () => {
 
   // ── retryAudio ────────────────────────────────────────────────────────
   describe('retryAudio', () => {
-    it('clears audioError and calls load + play', () => {
+    it('clears audioError and calls load + play', async () => {
       const p = usePlayer()
       p.currentBook.value = {
         id: 'retry-test',
@@ -882,6 +882,8 @@ describe('usePlayer', () => {
       }
       p.audioError.value = true
 
+      p.tracks.value = [{ index: 0, filename: '01.mp3', path: '', duration: 60 }]
+      p.currentTime.value = 0
       mockAudio.load.mockClear()
       mockAudio.play.mockClear()
 
@@ -889,8 +891,42 @@ describe('usePlayer', () => {
 
       expect(p.audioError.value).toBe(false)
       expect(p.isLoading.value).toBe(true)
+      await vi.waitFor(() => expect(mockAudio.play).toHaveBeenCalled())
       expect(mockAudio.load).toHaveBeenCalled()
-      expect(mockAudio.play).toHaveBeenCalled()
+    })
+
+    it('a chapter opened without a connection says so once and plays after a retry', async () => {
+      const p = usePlayer()
+      p.currentBook.value = {
+        id: '7',
+        folder: '',
+        category: '',
+        author: '',
+        title: 'Кобзар',
+        reader: '',
+        path: '',
+        progress: 0,
+        tags: [],
+        note: '',
+      }
+      p.tracks.value = [
+        { index: 0, filename: '01.mp3', path: '', duration: 60 },
+        { index: 1, filename: '02.mp3', path: '', duration: 60 },
+      ]
+      outside.isOnline.value = false
+      outside.sayError.mockClear()
+      mockAudio.load.mockClear()
+      p.playTrack(1)
+      await vi.waitFor(() => expect(p.audioError.value).toBe(true))
+      expect(p.isLoading.value).toBe(false)
+      expect(mockAudio.load).not.toHaveBeenCalled()
+      expect(outside.sayError).toHaveBeenCalledTimes(1)
+
+      outside.isOnline.value = true
+      p.retryAudio()
+      await vi.waitFor(() => expect(mockAudio.load).toHaveBeenCalled())
+      expect(p.currentTrackIndex.value).toBe(1)
+      expect(p.audioError.value).toBe(false)
     })
 
     it('returns early when no book is loaded', () => {
@@ -1414,6 +1450,28 @@ describe('position across switches', () => {
     expect(saved('a')).toMatchObject({ track_index: 0, position: 40 })
   })
 
+  it('a chapter removed, one renamed and one added while a book plays: the same file goes on', () => {
+    const p = usePlayer()
+    p.currentBook.value = book('a', 'A')
+    p.tracks.value = threeTracks
+    p.currentTrackIndex.value = 2
+    p.currentTime.value = 40
+    p.isLoading.value = false
+    const next = [
+      threeTracks[1]!,
+      { ...threeTracks[2]!, filename: 'Епілог.mp3' },
+      { ...threeTracks[0]!, filename: 'new.mp3' },
+    ]
+    p.reorderTracks('a', [1, 2, -1], next)
+    expect(p.currentTrackIndex.value).toBe(1)
+    expect(p.tracks.value.map((t) => [t.index, t.filename])).toEqual([
+      [0, threeTracks[1]!.filename],
+      [1, 'Епілог.mp3'],
+      [2, 'new.mp3'],
+    ])
+    expect(saved('a')).toMatchObject({ track_index: 1, position: 40 })
+  })
+
   it('labels follow the book in the player; other books show where they were left', () => {
     const p = usePlayer()
     localStorage.setItem('leerio_pos_b', JSON.stringify({ track_index: 1, position: 12 }))
@@ -1439,6 +1497,17 @@ describe('position across switches', () => {
     answer(2, '2026-12-24T11:00:00+00:00')
     await takeRemotePosition('b')
     expect(label.value).toBe(2)
+  })
+
+  it('a book never opened stays so: the empty answer of the server is no place', async () => {
+    vi.mocked(api.getPlaybackPosition).mockResolvedValueOnce({
+      track_index: 0,
+      position: 0,
+      filename: '',
+      updated: null,
+    })
+    await takeRemotePosition('never')
+    expect(resumePosition('never')).toBeNull()
   })
 })
 
@@ -1497,7 +1566,6 @@ describe('the end of a chapter and of the book', () => {
     mockAudio.currentTime = 0
     mockAudio._setDuration(0)
     mockAudio.play.mockClear()
-    vi.mocked(api.setBookStatus).mockClear()
   })
   afterEach(() => vi.useRealTimers())
 
@@ -1554,20 +1622,19 @@ describe('the end of a chapter and of the book', () => {
     expect(p.sleepTimer.value).toBe(null)
   })
 
-  it('a book listened to the end is done here and on the server, and stays so', async () => {
+  it('a book listened to the end is done, and stays so', async () => {
     authState.loggedIn = true
     const p = await playing('1', 2, 80)
     await chapterEnds()
     expect(p.isPlaying.value).toBe(false)
     expect(store.statuses).toEqual({ '1': 'done' })
     expect(store.progress['1']).toBe(100)
-    expect(vi.mocked(api.setBookStatus).mock.calls).toEqual([['1', 'done']])
     expect(resumePosition('1')?.finished).toBe(true)
     p.closePlayer()
     expect(resumePosition('1')).toEqual({ trackIndex: 2, seekPos: 90, finished: true })
   })
 
-  it('a guest and a device book: done on the device, nothing is sent', async () => {
+  it('a guest and a device book: done as well', async () => {
     await playing('1', 2, 80)
     await chapterEnds()
     authState.loggedIn = true
@@ -1575,7 +1642,6 @@ describe('the end of a chapter and of the book', () => {
     await playing('lb:x', 1, 80)
     await chapterEnds()
     expect(store.statuses).toEqual({ '1': 'done', 'lb:x': 'done' })
-    expect(api.setBookStatus).not.toHaveBeenCalled()
   })
 
   it('Play on a finished book starts it over: in the player and after a restart', async () => {
@@ -1648,6 +1714,64 @@ describe('the end of a chapter and of the book', () => {
     expect(saved('1')).toMatchObject({ track_index: 2, position: 90, finished: true })
   })
 
+  describe('a skip over the edge of a chapter', () => {
+    const place = (p: ReturnType<typeof usePlayer>) => [p.currentTrackIndex.value, mockAudio.currentTime]
+    async function skipped(skip: () => void, duration = 90) {
+      mockAudio.play.mockClear()
+      skip()
+      await vi.advanceTimersByTimeAsync(0)
+      chapterLoads(duration)
+    }
+
+    it('back leads to the end of the previous chapter, playing', async () => {
+      const p = await playing('1', 1, 5)
+      await skipped(() => p.skipBackward(15))
+      expect(place(p)).toEqual([0, 80])
+      expect(mockAudio.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('forward carries the rest into the next chapter', async () => {
+      const p = await playing('1', 0, 80)
+      await skipped(() => p.skipForward(30))
+      expect(place(p)).toEqual([1, 20])
+      expect(mockAudio.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('a paused player stays paused and keeps the new place', async () => {
+      const p = await playing('1', 1, 5)
+      p.togglePlay()
+      mockAudio._emit('pause')
+      await skipped(() => p.skipBackward(15))
+      expect(place(p)).toEqual([0, 80])
+      expect(saved('1')).toMatchObject({ track_index: 0, position: 80 })
+      await skipped(() => p.skipForward(30))
+      expect(place(p)).toEqual([1, 20])
+      expect([mockAudio.play.mock.calls.length, p.isPlaying.value]).toEqual([0, false])
+      p.togglePlay()
+      expect(mockAudio.play).toHaveBeenCalledTimes(1)
+    })
+
+    it('passes a chapter shorter than the skip', async () => {
+      localBook.value = { tracks: chapters([90, 5, 90]) }
+      const p = await playing('lb:x', 2, 2)
+      await skipped(() => p.skipBackward(15))
+      expect(place(p)).toEqual([0, 82])
+    })
+
+    it('counts from the end of a chapter whose length was not known, and saves nothing until it is', async () => {
+      localBook.value = { tracks: chapters([0, 0]) }
+      const p = await playing('lb:x', 1, 5)
+      await skipped(() => {
+        p.skipBackward(15)
+        window.dispatchEvent(new Event('beforeunload'))
+        expect(saved('lb:x')).toMatchObject({ track_index: 1, position: 5 })
+      }, 60)
+      expect(place(p)).toEqual([0, 50])
+      mockAudio._emit('playing')
+      expect(saved('lb:x')).toMatchObject({ track_index: 0, position: 50 })
+    })
+  })
+
   it('the length of the book is shown only when every chapter has one', async () => {
     localBook.value = { tracks: chapters([0, 0]) }
     const p = await playing('lb:x', 0, 2)
@@ -1669,7 +1793,7 @@ describe('the end of a chapter and of the book', () => {
     expect([p.isPlaying.value, p.audioError.value]).toEqual([false, true])
     mockAudio.load.mockClear()
     p.togglePlay()
-    expect(mockAudio.load).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(mockAudio.load).toHaveBeenCalledTimes(1))
   })
 
   it('+5 minutes prolong the running timer without restarting its minute', async () => {

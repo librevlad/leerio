@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { usePlayer } from '../../composables/usePlayer'
 import { useToast, type ToastAction } from '../../composables/useToast'
+import { aboveButton, openSheets } from '../../utils/floating'
 
 /** At the top, clear of the controls at the bottom */
-defineProps<{ top?: boolean }>()
+const props = defineProps<{ top?: boolean }>()
 
 const { toasts, remove } = useToast()
-const { isFullscreen } = usePlayer()
+const { isFullscreen, isPlayerVisible } = usePlayer()
+const atTop = computed(() => props.top || isFullscreen.value || openSheets.value > 0)
 
 function runAction(id: number, action: ToastAction) {
   action.run()
@@ -25,10 +28,11 @@ const colorMap: Record<string, string> = {
   <div
     class="pointer-events-none fixed z-[210] flex max-w-sm flex-col gap-2.5 md:ml-auto"
     :class="
-      top || isFullscreen
+      atTop
         ? 'split:top-auto split:right-5 split:bottom-5 split:left-auto short:right-auto top-[calc(var(--safe-top)+64px)] right-4 left-4'
-        : 'right-4 bottom-20 left-4 md:right-5 md:bottom-5 md:left-auto'
+        : 'right-4 left-4 md:left-auto'
     "
+    :style="atTop ? undefined : { bottom: aboveButton(isPlayerVisible) }"
   >
     <TransitionGroup name="toast">
       <div
@@ -44,7 +48,7 @@ const colorMap: Record<string, string> = {
         "
         @click="remove(toast.id)"
       >
-        <p class="m-0 text-[13px] font-medium text-(--t1)">{{ toast.message }}</p>
+        <p class="m-0 min-w-0 text-[13px] font-medium break-words text-(--t1)">{{ toast.message }}</p>
         <button
           v-if="toast.action"
           class="-my-2 ml-auto min-h-11 shrink-0 cursor-pointer border-0 bg-transparent px-2 text-[13px] font-bold text-(--accent)"

@@ -44,6 +44,7 @@ localStorage.setItem(
 
 const { usePlayer, savedPosition } = await import('./usePlayer')
 const { useLocalData } = await import('./useLocalData')
+const { useToast } = await import('./useToast')
 await import('../i18n')
 
 const state = (changes: Partial<NativePlaybackState>): NativePlaybackState => ({
@@ -92,7 +93,7 @@ describe('the phone engine', () => {
     await flushPromises()
     expect(p.bookFinished.value).toBe(true)
     expect(savedPosition(id)).toEqual({ trackIndex: 1, seekPos: 90, finished: true })
-    expect(await useLocalData().getBookStatus(id)).toMatchObject({ status: 'done' })
+    expect(await useLocalData().getRecord('statuses', id)).toBe('done')
 
     p.togglePlay()
     await flushPromises()
@@ -117,6 +118,75 @@ describe('the phone engine', () => {
     p.togglePlay()
     await flushPromises()
     expect(engine.command.mock.calls).toEqual([[{ action: 'play', value: undefined, track: undefined }]])
+  })
+
+  const command = (action: string, value?: number, track?: number) => [{ action, value, track }]
+  /** The engine plays, or waits, at this place; only the commands after it count */
+  async function at(changes: Partial<NativePlaybackState>) {
+    await p.loadBook(book, 1)
+    engine.tell(state(changes))
+    engine.command.mockClear()
+  }
+
+  it.each([
+    ['back', 1, 5, () => p.skipBackward(15), command('seek', 80, 0)],
+    ['forward', 0, 80, () => p.skipForward(30), command('seek', 20, 1)],
+  ])('a skip %s over the edge of a chapter lands beyond it and does not press Play', async (...row) => {
+    const [, trackIndex, seconds, skip, expected] = row
+    await at({ trackIndex, seconds, playing: false, requestedPlay: false })
+    skip()
+    await flushPromises()
+    expect(engine.command.mock.calls).toEqual([expected])
+  })
+
+  it('back into a chapter of unknown length stops at the start of this one', async () => {
+    await at({ seconds: 2 })
+    p.tracks.value[0]!.duration = 0
+    p.skipBackward(15)
+    await flushPromises()
+    expect(engine.command.mock.calls).toEqual([command('seek', 0)])
+  })
+
+  it('going back in a finished book does not start it', async () => {
+    await at({ seconds: 90, playing: false, requestedPlay: false })
+    p.skipBackward(15)
+    await flushPromises()
+    expect(engine.command.mock.calls).toEqual([command('pause'), command('seek', 75)])
+  })
+
+  describe('a way back after a jump', () => {
+    const { toasts } = useToast()
+    beforeEach(() => (toasts.value = []))
+
+    it.each([
+      ['along the seek bar', () => p.endSeek(80)],
+      ['to another chapter', () => p.jumpTo(0)],
+      ['to a bookmark', () => p.jumpTo(0, 30)],
+    ])('%s', async (_, jump) => {
+      await at({ seconds: 5 })
+      jump()
+      engine.tell(state({ trackIndex: 0, seconds: 40 }))
+      await flushPromises()
+      expect(toasts.value.map((toast) => toast.message)).toEqual(['Chapter 2 · 0:05'])
+      engine.command.mockClear()
+      toasts.value[0]!.action!.run()
+      await flushPromises()
+      expect(engine.command.mock.calls).toEqual([command('seek', 5, 1)])
+    })
+
+    it('is not offered for a near place', async () => {
+      await at({ seconds: 5 })
+      p.endSeek(60)
+      p.jumpTo(1, 30)
+      expect(toasts.value).toEqual([])
+    })
+
+    it('leads to the last place left', async () => {
+      await at({ seconds: 5 })
+      p.endSeek(80)
+      p.endSeek(1)
+      expect(toasts.value.map((toast) => toast.message)).toEqual(['Chapter 2 · 1:20'])
+    })
   })
 
   it('gets the chapter names the player shows', async () => {

@@ -22,8 +22,6 @@ vi.mock('./useAuth', () => ({
 }))
 
 const mockLocal = {
-  getAllBookStatuses: vi.fn().mockResolvedValue({}),
-  importStatuses: vi.fn().mockResolvedValue(undefined),
   getAllProgress: vi.fn().mockResolvedValue({}),
   importProgress: vi.fn().mockResolvedValue(undefined),
   setSettings: vi.fn().mockResolvedValue(undefined),
@@ -47,8 +45,6 @@ const mockSyncRecords = vi.fn().mockResolvedValue(undefined)
 vi.mock('./useRecords', () => ({ syncRecords: () => mockSyncRecords() }))
 
 const mockApi = {
-  getAllBookStatuses: vi.fn().mockResolvedValue({}),
-  setBookStatus: vi.fn().mockResolvedValue({ ok: true }),
   getAllProgress: vi.fn().mockResolvedValue({}),
   setProgress: vi.fn().mockResolvedValue({ ok: true }),
   getUserSettings: vi.fn().mockResolvedValue({ yearly_goal: 24, playback_speed: 1 }),
@@ -77,8 +73,6 @@ beforeEach(() => {
   mockOnReconnectPermanent.mockClear()
   mockSyncRecords.mockClear()
 
-  mockApi.getAllBookStatuses.mockClear().mockResolvedValue({})
-  mockApi.setBookStatus.mockClear().mockResolvedValue({ ok: true })
   mockApi.getAllProgress.mockClear().mockResolvedValue({})
   mockApi.setProgress.mockClear().mockResolvedValue({ ok: true })
   mockApi.getUserSettings.mockClear().mockResolvedValue({ yearly_goal: 24, playback_speed: 1 })
@@ -110,9 +104,8 @@ describe('useSync', () => {
     await nextTick()
     await flushPromises()
 
-    expect(mockApi.getAllBookStatuses).not.toHaveBeenCalled()
     expect(mockApi.getAllProgress).not.toHaveBeenCalled()
-    expect(mockLocal.importStatuses).not.toHaveBeenCalled()
+    expect(mockLocal.importProgress).not.toHaveBeenCalled()
   })
 
   it('syncs all data types when logged in', async () => {
@@ -124,13 +117,11 @@ describe('useSync', () => {
     await nextTick()
     await flushPromises()
 
-    expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(2) // push compare + pull fresh
-    expect(mockApi.getAllProgress).toHaveBeenCalledTimes(2) // push compare + pull fresh
+    expect(mockApi.getAllProgress).toHaveBeenCalledTimes(1)
     expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
     expect(mockSyncRecords).toHaveBeenCalledTimes(1)
     expect(mockApi.getAllBookmarksMap).toHaveBeenCalledTimes(1)
 
-    expect(mockLocal.importStatuses).toHaveBeenCalledTimes(1)
     expect(mockLocal.importProgress).toHaveBeenCalledTimes(1)
     expect(mockLocal.setSettings).toHaveBeenCalledWith({ yearly_goal: 24, playback_speed: 1 })
   })
@@ -142,14 +133,14 @@ describe('useSync', () => {
     // First sync fires immediately via { immediate: true }
     await nextTick()
     await flushPromises()
-    expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(2) // push compare + pull fresh
+    expect(mockApi.getAllProgress).toHaveBeenCalledTimes(1)
 
     // Calling useSync again — the synced flag is still true, so the second
     // watch fires with immediate:true but hits the `if (synced) return` guard
     await callUseSync()
     await nextTick()
     await flushPromises()
-    expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(2)
+    expect(mockApi.getAllProgress).toHaveBeenCalledTimes(1)
   })
 
   it('resets synced flag on logout and re-syncs on next login', async () => {
@@ -158,7 +149,7 @@ describe('useSync', () => {
 
     await nextTick()
     await flushPromises()
-    expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(2) // push compare + pull fresh
+    expect(mockApi.getAllProgress).toHaveBeenCalledTimes(1)
 
     // Logout
     mockUser.value = null
@@ -169,7 +160,7 @@ describe('useSync', () => {
     mockUser.value = { id: '2' }
     await nextTick()
     await flushPromises()
-    expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(4) // 2 more calls for second sync
+    expect(mockApi.getAllProgress).toHaveBeenCalledTimes(2)
   })
 
   it('registers reconnect callback', async () => {
@@ -193,23 +184,23 @@ describe('useSync', () => {
 
     await nextTick()
     await flushPromises()
-    expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(2) // push compare + pull fresh
+    expect(mockApi.getAllProgress).toHaveBeenCalledTimes(1)
 
     // Simulate reconnect — call the registered callback
     const reconnectCb = mockOnReconnectPermanent.mock.calls[0]![0]
     await reconnectCb()
     await flushPromises()
 
-    expect(mockApi.getAllBookStatuses).toHaveBeenCalledTimes(4) // 2 more calls for reconnect sync
+    expect(mockApi.getAllProgress).toHaveBeenCalledTimes(2)
   })
 
-  it('what was changed offline goes first; while it has not reached the server, its values are not taken', async () => {
+  it("what was changed offline goes first; while the settings wait, the server's are not taken", async () => {
     mockQueue.waiting.mockReturnValueOnce(true)
     mockUser.value = { id: '1' }
     await callUseSync()
     await flushPromises()
     expect(mockQueue.replay).toHaveBeenCalled()
-    expect(mockApi.getAllBookStatuses).not.toHaveBeenCalled()
+    expect(mockApi.getUserSettings).not.toHaveBeenCalled()
   })
 
   it('reconnect callback does not sync when logged out', async () => {
@@ -223,15 +214,12 @@ describe('useSync', () => {
     await reconnectCb()
     await flushPromises()
 
-    expect(mockApi.getAllBookStatuses).not.toHaveBeenCalled()
+    expect(mockApi.getAllProgress).not.toHaveBeenCalled()
   })
 
   it('handles individual sync failures gracefully (Promise.allSettled)', async () => {
     const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    // Make two sync tasks fail — pick ones without internal try/catch
-    // (syncStatuses and syncProgress have no try/catch, so rejection propagates)
-    mockApi.getAllBookStatuses.mockRejectedValue(new Error('network'))
     mockApi.getAllProgress.mockRejectedValue(new Error('timeout'))
 
     mockUser.value = { id: '1' }
@@ -242,36 +230,11 @@ describe('useSync', () => {
 
     // syncAll should not throw — Promise.allSettled handles partial failures
     // The remaining sync tasks should still complete
-    expect(mockApi.getUserSettings).toHaveBeenCalledTimes(1)
     expect(mockSyncRecords).toHaveBeenCalledTimes(1)
     expect(mockLocal.setSettings).toHaveBeenCalledTimes(1)
-
-    // Warning about 2 failures out of 5
-    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('2/5'))
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('1/4'))
 
     consoleSpy.mockRestore()
-  })
-
-  it('maps server statuses correctly into importStatuses', async () => {
-    mockApi.getAllBookStatuses.mockResolvedValue({
-      'book-1': { status: 'reading', updated: '2025-01-01T00:00:00Z' },
-      'book-2': { status: 'finished', updated: undefined },
-      'book-3': { status: '', updated: '2025-02-01T00:00:00Z' }, // falsy status — skipped
-    })
-
-    mockUser.value = { id: '1' }
-    await callUseSync()
-
-    await nextTick()
-    await flushPromises()
-
-    const call = mockLocal.importStatuses.mock.calls[0]![0]
-    expect(call['book-1']).toEqual({ status: 'reading', updated: '2025-01-01T00:00:00Z' })
-    // book-2 should have a generated timestamp (since updated was undefined)
-    expect(call['book-2'].status).toBe('finished')
-    expect(call['book-2'].updated).toBeDefined()
-    // book-3 has empty status — should be excluded
-    expect(call['book-3']).toBeUndefined()
   })
 
   it('maps server progress into importProgress', async () => {
@@ -289,18 +252,13 @@ describe('useSync', () => {
     expect(mockLocal.importProgress).toHaveBeenCalledWith({ 'book-1': 50, 'book-2': 100 })
   })
 
-  it('a change the server did not take is not replaced by its older value', async () => {
-    mockLocal.getAllBookStatuses.mockResolvedValueOnce({ '7': { status: 'done', updated: '2026-12-24T12:00:00Z' } })
-    mockLocal.getAllProgress.mockResolvedValueOnce({ '7': 90 })
-    mockApi.getAllBookStatuses.mockResolvedValue({ '7': { status: 'reading', updated: '2026-12-24T10:00:00Z' } })
-    mockApi.getAllProgress.mockResolvedValue({ '7': { pct: 40 } })
-    mockApi.setBookStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    mockApi.setProgress.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  it('the further progress counts, whichever side has it', async () => {
+    mockLocal.getAllProgress.mockResolvedValueOnce({ '7': 90, '8': 10, '9': 50, 'lb:1': 60 })
+    mockApi.getAllProgress.mockResolvedValue({ '7': { pct: 40 }, '8': { pct: 70 }, '9': { pct: 50 } })
     mockUser.value = { id: '1' }
     await callUseSync()
-    await nextTick()
     await flushPromises()
-    expect(mockLocal.importStatuses).toHaveBeenCalledWith({})
-    expect(mockLocal.importProgress).toHaveBeenCalledWith({})
+    expect(mockLocal.importProgress).toHaveBeenCalledWith({ '8': 70 })
+    expect(mockApi.setProgress.mock.calls).toEqual([['7', 90]])
   })
 })

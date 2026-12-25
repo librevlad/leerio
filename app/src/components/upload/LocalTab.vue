@@ -4,9 +4,9 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
 import { saveErrorText, useLocalBooks } from '@/composables/useLocalBooks'
-import { useChapterFiles } from '@/composables/useChapterFiles'
+import { useChapterFiles, useGuessedMeta } from '@/composables/useChapterFiles'
 import { usePlayer } from '@/composables/usePlayer'
-import { AUDIO_ACCEPT, guessBookMeta, isAudioFile } from '@/utils/audioFiles'
+import { AUDIO_ACCEPT, isAudioFile } from '@/utils/audioFiles'
 import { IconUpload, IconSmartphone } from '@/components/shared/icons'
 import CoverPicker from './CoverPicker.vue'
 import FileList from './FileList.vue'
@@ -20,6 +20,7 @@ const { addLocalBook } = useLocalBooks()
 const localTitle = ref('')
 const localAuthor = ref('')
 const { files: localFiles, add: addFiles, move: moveFile, remove: removeFile } = useChapterFiles(isAudioFile)
+useGuessedMeta(localFiles, localTitle, localAuthor)
 const localCover = ref('')
 const addingLocal = ref(false)
 const added = ref(false)
@@ -33,11 +34,6 @@ function onLocalFilesChange(e: Event) {
   const input = e.target as HTMLInputElement
   addFiles(input.files ?? [])
   input.value = ''
-  const first = localFiles.value[0]
-  if (localTitle.value || !first) return
-  const meta = guessBookMeta(first)
-  localTitle.value = meta.title
-  localAuthor.value ||= meta.author
 }
 
 async function handleAddLocal() {
@@ -67,9 +63,9 @@ async function handleAddLocal() {
         mp3_count: localBook.tracks.length,
       }
       await player.loadBook(book, undefined, true)
-      router.push(`/book/${localBook.id}`)
+      router.replace(`/book/${localBook.id}`)
     } catch {
-      router.push('/my-library')
+      router.replace('/my-library')
     }
   } catch (e: unknown) {
     toast.error(saveErrorText(e, t, 'upload.errAddFailed'))

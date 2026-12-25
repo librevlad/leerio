@@ -33,6 +33,24 @@ test.describe('Settings', () => {
     await takeScreenshot('settings-logout')
   })
 
+  test('at 1440 px every speed is inside its card, and all rows are written in one size', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const outside = await page
+      .locator('main .settings-speed-pill')
+      .evaluateAll((pills) =>
+        pills
+          .filter(
+            (el) => el.getBoundingClientRect().right > el.closest('.settings-group')!.getBoundingClientRect().right,
+          )
+          .map((el) => el.textContent),
+      )
+    expect(outside).toEqual([])
+    const sizes = await page
+      .locator('main .settings-row')
+      .evaluateAll((rows) => [...new Set(rows.map((el) => getComputedStyle(el).fontSize))])
+    expect(sizes).toEqual(['13px'])
+  })
+
   test('fits a 360 px screen in every language', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 })
     for (const language of ['English', 'Українська', 'Русский']) {

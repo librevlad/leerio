@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { filePath } from '@/utils/audioFiles'
+import { chapterFileNames, filePath } from '@/utils/audioFiles'
 import { formatSize } from '@/utils/format'
 import ChapterList from './ChapterList.vue'
 
@@ -10,13 +10,14 @@ const props = defineProps<{ files: File[] }>()
 defineEmits<{ move: [from: number, to: number]; remove: [index: number] }>()
 const { t } = useI18n()
 
-const items = computed(() =>
-  props.files.map((file) => ({
+const items = computed(() => {
+  const names = chapterFileNames(props.files.map(filePath))
+  return props.files.map((file, i) => ({
     key: `${filePath(file)}:${file.size}`,
-    name: file.name,
+    name: names[i]!,
     note: formatSize(file.size, t),
-  })),
-)
+  }))
+})
 </script>
 
 <template>

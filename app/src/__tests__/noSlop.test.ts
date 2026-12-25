@@ -79,12 +79,42 @@ describe('screen text', () => {
     expect(long.map((s) => s.where)).toEqual([])
   })
 
+  it('names have no notes in brackets and no lists of formats', () => {
+    const NOTE = /\((тестов\S+|опционально|опціонально|preview|beta)\)|cover \(optional\)/i
+    const FORMATS = /(\b[A-Z][A-Z0-9]{2,3}\b\W+(\p{L}{1,3} )?){5}/u
+    const found = strings.filter(
+      ({ key, text }) => key !== 'narrate.errUnsupported' && (NOTE.test(text) || FORMATS.test(text)),
+    )
+    expect(found.map((s) => s.where)).toEqual([])
+  })
+
   it('has no excuses, greetings or internal words', () => {
     const legal = /DmcaView|privacy\.html/
     const found = [...strings, ...pages.filter(({ file }) => !legal.test(file))].filter(({ text }) =>
       EXCUSES.test(text),
     )
     expect(found.map((s) => s.where)).toEqual([])
+  })
+})
+
+describe('one voice and one look', () => {
+  it('speaks to the person as «вы» / «ви»', () => {
+    const FAMILIAR =
+      /(?<!\p{L})(ты|тебя|тебе|тво[йяёеию]|твою|добавь|выбери|загрузи|начни|введи|нажми|ти|тебе|тобі|тв[іо][йяєїю]|додай|обери|вибери|завантаж|починай|почни|введи|натисни)(?!\p{L})/iu
+    const found = [...flatten(ru), ...flatten(uk)].filter(([, text]) => FAMILIAR.test(text))
+    expect(found).toEqual([])
+  })
+
+  it('every accent button has the shape of a button', () => {
+    const bare = Object.entries(views).flatMap(([file, source]) =>
+      [...source.matchAll(/class="([^"]*)"/g)]
+        .filter(
+          ([, classes]) => /(?<![\w-])btn-(primary|ghost|danger)/.test(classes!) && !/(^|\s)btn(\s|$)/.test(classes!),
+        )
+        .filter(([, classes]) => !classes!.includes('?'))
+        .map(([attribute]) => `${file}: ${attribute}`),
+    )
+    expect(bare).toEqual([])
   })
 })
 

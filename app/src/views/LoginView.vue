@@ -2,7 +2,9 @@
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { api } from '../api'
 import { useAuth } from '../composables/useAuth'
+import { ApiError } from '../utils/apiError'
 import { errorText } from '../utils/errorText'
 import { version } from '../../package.json'
 
@@ -128,7 +130,9 @@ async function handleForgotSend() {
   loading.value = true
   try {
     await auth.forgotPassword(email.value)
+    forgotCode.value = ''
     view.value = 'forgot-step2'
+    startResendCooldown()
   } catch (e) {
     error.value = errorText(e, 'code')
   } finally {
@@ -136,8 +140,17 @@ async function handleForgotSend() {
   }
 }
 
-function handleForgotVerify() {
-  view.value = 'forgot-step3'
+async function handleForgotVerify() {
+  error.value = ''
+  loading.value = true
+  try {
+    await api.checkResetCode(email.value, forgotCode.value)
+    view.value = 'forgot-step3'
+  } catch (e) {
+    error.value = errorText(e, 'code')
+  } finally {
+    loading.value = false
+  }
 }
 
 async function handleResetPassword() {
@@ -147,6 +160,11 @@ async function handleResetPassword() {
     await auth.resetPassword(email.value, forgotCode.value, newPassword.value)
     auth.continueTo('/library', router.push)
   } catch (e) {
+    // The code has expired since it was checked; the new password stays typed
+    if (e instanceof ApiError && e.status === 400) {
+      forgotCode.value = ''
+      view.value = 'forgot-step2'
+    }
     error.value = errorText(e, 'code')
   } finally {
     loading.value = false
@@ -168,7 +186,7 @@ declare global {
 }
 
 const googleBtnRef = ref<HTMLElement | null>(null)
-const googleFailed = ref(false)
+const googleReady = ref(false)
 
 function initializeGsi() {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -179,6 +197,7 @@ function initializeGsi() {
     callback: handleCredentialResponse,
   })
 
+  googleReady.value = true
   if (googleBtnRef.value) {
     window.google.accounts.id.renderButton(googleBtnRef.value, {
       theme: 'filled_black',
@@ -207,9 +226,6 @@ onMounted(() => {
     initializeGsi()
     return
   }
-  setTimeout(() => {
-    if (!window.google?.accounts?.id) googleFailed.value = true
-  }, 5000)
   const existing = document.querySelector('script[src*="accounts.google.com/gsi/client"]')
   if (existing) {
     existing.addEventListener('load', initializeGsi, { once: true })
@@ -219,9 +235,6 @@ onMounted(() => {
   script.src = 'https://accounts.google.com/gsi/client'
   script.async = true
   script.onload = initializeGsi
-  script.onerror = () => {
-    googleFailed.value = true
-  }
   document.head.appendChild(script)
 })
 </script>
@@ -305,7 +318,11 @@ onMounted(() => {
               {{ t('login.forgotPassword') }}
             </button>
           </div>
-          <button type="submit" class="btn-primary min-h-11 w-full py-2.5" :disabled="!email || !password || loading">
+          <button
+            type="submit"
+            class="btn btn-primary min-h-11 w-full justify-center"
+            :disabled="!email || !password || loading"
+          >
             {{ loading ? t('login.loading') : t('login.signIn') }}
           </button>
         </form>
@@ -365,7 +382,7 @@ onMounted(() => {
           </div>
           <button
             type="submit"
-            class="btn-primary min-h-11 w-full py-2.5"
+            class="btn btn-primary min-h-11 w-full justify-center"
             :disabled="!name.trim() || !email || password.length < 8 || password !== confirmPassword || loading"
           >
             {{ loading ? t('login.registering') : t('login.register') }}
@@ -389,7 +406,7 @@ onMounted(() => {
             @keydown.enter="handleVerify"
           />
           <button
-            class="btn-primary min-h-11 w-full py-2.5"
+            class="btn btn-primary min-h-11 w-full justify-center"
             :disabled="verifyCode.length !== 6 || loading"
             @click="handleVerify"
           >
@@ -417,7 +434,6 @@ onMounted(() => {
         <form v-if="view === 'forgot-step1'" class="space-y-4" @submit.prevent="handleForgotSend">
           <div class="mb-2 text-center">
             <h2 class="text-[16px] font-bold text-(--t1)">{{ t('login.forgotTitle') }}</h2>
-            <p class="mt-1 text-[12px] text-(--t3)">{{ t('login.forgotSubtitle') }}</p>
           </div>
           <input
             v-model="email"
@@ -425,7 +441,7 @@ onMounted(() => {
             :placeholder="t('login.email')"
             class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
-          <button type="submit" class="btn-primary min-h-11 w-full py-2.5" :disabled="!email || loading">
+          <button type="submit" class="btn btn-primary min-h-11 w-full justify-center" :disabled="!email || loading">
             {{ loading ? '...' : t('login.sendCode') }}
           </button>
           <button
@@ -447,21 +463,34 @@ onMounted(() => {
             v-model="forgotCode"
             type="text"
             inputmode="numeric"
+            name="code"
+            autocomplete="one-time-code"
             maxlength="6"
             :placeholder="t('login.verifyCodePlaceholder')"
             class="input-field min-h-11 w-full px-3.5 py-2.5 text-center text-[18px] tracking-[0.3em]"
           />
           <button
             type="submit"
-            class="btn-primary min-h-11 w-full py-2.5"
+            class="btn btn-primary min-h-11 w-full justify-center"
             :disabled="forgotCode.length !== 6 || loading"
           >
             {{ loading ? '...' : t('login.verify') }}
           </button>
+          <div class="text-center">
+            <button
+              v-if="resendCooldown <= 0"
+              type="button"
+              class="min-h-11 cursor-pointer border-0 bg-transparent text-[12px] text-(--accent)"
+              @click="handleForgotSend"
+            >
+              {{ t('login.resendCode') }}
+            </button>
+            <span v-else class="text-[12px] text-(--t3)">{{ t('login.resendCooldown', { n: resendCooldown }) }}</span>
+          </div>
           <button
             type="button"
             class="min-h-11 w-full cursor-pointer border-0 bg-transparent text-center text-[12px] text-(--t3) hover:text-(--t2)"
-            @click="switchTo('forgot-step1')"
+            @click="switchTo('login')"
           >
             {{ t('login.backToLogin') }}
           </button>
@@ -475,12 +504,18 @@ onMounted(() => {
           <input
             v-model="newPassword"
             type="password"
+            name="new-password"
+            maxlength="128"
+            autocomplete="new-password"
             :placeholder="t('login.newPassword')"
             class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
           <input
             v-model="confirmNewPassword"
             type="password"
+            name="confirm-password"
+            maxlength="128"
+            autocomplete="new-password"
             :placeholder="t('login.confirmNewPassword')"
             class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
@@ -489,44 +524,22 @@ onMounted(() => {
           </p>
           <button
             type="submit"
-            class="btn-primary min-h-11 w-full py-2.5"
+            class="btn btn-primary min-h-11 w-full justify-center"
             :disabled="newPassword.length < 8 || newPassword !== confirmNewPassword || loading"
           >
             {{ loading ? '...' : t('login.resetPassword') }}
           </button>
         </form>
 
-        <!-- Google OAuth divider + button (show in login and register) -->
-        <template v-if="view === 'login' || view === 'register'">
-          <template v-if="!googleFailed">
-            <div class="my-5 flex items-center gap-3">
-              <div class="h-px flex-1 bg-white/[0.06]" />
-              <span class="text-[11px] text-(--t3)">{{ t('login.or') }}</span>
-              <div class="h-px flex-1 bg-white/[0.06]" />
-            </div>
-            <div id="google-signin-btn" ref="googleBtnRef" />
-          </template>
-          <p class="mt-4 text-center text-[12px] text-(--t3)">
-            <template v-if="view === 'login'">
-              {{ t('login.noAccount') }}
-              <button
-                class="min-h-11 cursor-pointer border-0 bg-transparent px-2 font-semibold text-(--accent)"
-                @click="switchTo('register')"
-              >
-                {{ t('login.tabRegister') }}
-              </button>
-            </template>
-            <template v-else>
-              {{ t('login.hasAccount') }}
-              <button
-                class="min-h-11 cursor-pointer border-0 bg-transparent px-2 font-semibold text-(--accent)"
-                @click="switchTo('login')"
-              >
-                {{ t('login.tabLogin') }}
-              </button>
-            </template>
-          </p>
-        </template>
+        <!-- Hidden, not removed: Google draws its button once -->
+        <div v-show="googleReady && (view === 'login' || view === 'register')">
+          <div class="my-5 flex items-center gap-3">
+            <div class="h-px flex-1 bg-white/[0.06]" />
+            <span class="text-[11px] text-(--t3)">{{ t('login.or') }}</span>
+            <div class="h-px flex-1 bg-white/[0.06]" />
+          </div>
+          <div id="google-signin-btn" ref="googleBtnRef" />
+        </div>
       </div>
 
       <!-- Version -->

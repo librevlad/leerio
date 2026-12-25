@@ -147,6 +147,17 @@ describe('useLocalBooks', () => {
     expect(localBooks.value[1]!.id).toBe('lb:2')
   })
 
+  it('a book of a restored backup gets its notes back once its files are added; a second copy is another book', async () => {
+    const { addLocalBook } = await getComposable()
+    const { useLocalData } = await import('./useLocalData')
+    const { deviceBook } = await import('../utils/deviceBook')
+    await useLocalData().rememberBook(deviceBook({ id: 'lb:old', title: 'Кобзар', author: 'Шевченко', tracks: [] }))
+    const add = (title: string) => addLocalBook([new File([''], '1.mp3')], { title, author: 'Шевченко' })
+    expect((await add('Катерина')).id).not.toBe('lb:old')
+    expect((await add('Кобзар')).id).toBe('lb:old')
+    expect((await add('Кобзар')).id).not.toBe('lb:old')
+  })
+
   it('returns empty array when localStorage is empty', async () => {
     const { localBooks } = await getComposable()
     expect(localBooks.value).toEqual([])
@@ -404,6 +415,7 @@ describe('useLocalBooks', () => {
   describe('new order of chapters', () => {
     const PLACE = 'leerio_pos_lb:b'
     const place = { track_index: 0, position: 42, updated: '2026-01-01' }
+    const reordered = [2, 0, 1].map((from) => ({ from, filename: `track${from}.mp3` }))
     const bookmark = { id: 1, track: 2, time: 7, note: '', ts: '' }
 
     async function setup() {
@@ -429,7 +441,7 @@ describe('useLocalBooks', () => {
 
     it('names, audio, the place and the bookmarks all stay with their file', async () => {
       const { editLocalBook, getLocalBook, saved, playing } = await setup()
-      await editLocalBook('lb:b', 'New', 'Me', { order: [2, 0, 1] })
+      await editLocalBook('lb:b', 'New', 'Me', { chapters: reordered })
 
       const book = getLocalBook('lb:b')!
       expect(book).toMatchObject({ title: 'New', author: 'Me' })
@@ -444,6 +456,45 @@ describe('useLocalBooks', () => {
       expect(await saved()).toEqual({ now: moved, stored: moved, bookmarks: [{ ...bookmark, track: 0 }] })
     })
 
+    it('a removed chapter goes with its bookmarks and audio; a place in it moves to the next one', async () => {
+      const { editLocalBook, getLocalBook, saved } = await setup()
+      const left = [
+        { from: 1, filename: 'track1.mp3' },
+        { from: 2, filename: 'track2.mp3' },
+      ]
+      await editLocalBook('lb:b', 'B', '', { chapters: left })
+      const next = { ...place, track_index: 0, position: 0 }
+      expect(await saved()).toEqual({ now: next, stored: next, bookmarks: [{ ...bookmark, track: 1 }] })
+      expect([...mockStore.keys()]).toEqual(['lb:b/1', 'lb:b/2'])
+
+      await editLocalBook('lb:b', 'B', '', { chapters: [{ from: 0, filename: 'track1.mp3' }] })
+      expect((await saved()).bookmarks).toEqual([])
+      expect(getLocalBook('lb:b')!.tracks).toHaveLength(1)
+    })
+
+    it('an added chapter plays from its own file, and a finished book goes on', async () => {
+      const { editLocalBook, getLocalBook, playing, saved } = await setup()
+      const end = { ...place, track_index: 2, finished: true }
+      localStorage.setItem(PLACE, JSON.stringify(end))
+      const chapters = [...makeBook('lb:b', 3).tracks.map(({ filename }, from) => ({ from, filename }))]
+      const file = new File(['x'], 'new.mp3')
+      await editLocalBook('lb:b', 'B', '', { chapters: [...chapters, { file, filename: 'Епілог.mp3' }] })
+      expect(getLocalBook('lb:b')!.tracks[3]).toMatchObject({ index: 3, filename: 'Епілог.mp3', duration: 120 })
+      expect(await playing(3)).toBe('new.mp3')
+      expect((await saved()).now).toMatchObject({ track_index: 2, finished: false })
+    })
+
+    it('a file that does not play is refused, and nothing changes', async () => {
+      const { editLocalBook, getLocalBook } = await setup()
+      const chapters = [
+        { from: 0, filename: 'track0.mp3' },
+        { file: new File(['x'], 'broken.mp3'), filename: 'broken.mp3' },
+      ]
+      await expect(editLocalBook('lb:b', 'B', '', { chapters })).rejects.toThrow('broken.mp3')
+      expect(getLocalBook('lb:b')!.tracks).toHaveLength(3)
+      expect(mockStore.size).toBe(3)
+    })
+
     it('a failed write leaves the order, the place and the bookmarks as they were', async () => {
       const { editLocalBook, getLocalBook, saved } = await setup()
       const setItem = localStorage.setItem.bind(localStorage)
@@ -452,7 +503,7 @@ describe('useLocalBooks', () => {
         setItem(key, value)
       })
       try {
-        await expect(editLocalBook('lb:b', 'New', 'Me', { order: [2, 0, 1] })).rejects.toThrow()
+        await expect(editLocalBook('lb:b', 'New', 'Me', { chapters: reordered })).rejects.toThrow()
       } finally {
         write.mockRestore()
       }

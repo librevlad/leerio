@@ -1,35 +1,45 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { watch } from 'vue'
+import { createRouter, createWebHistory, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { Capacitor } from '@capacitor/core'
 import { useAuth } from './composables/useAuth'
 import { installBackLayers } from './composables/useBackLayers'
 import { STORAGE } from './constants/storage'
+import i18n from './i18n'
+import { nextPage, untilReachable } from './utils/pageScroll'
 
 const router = createRouter({
   history: createWebHistory(),
+  async scrollBehavior(to, from, saved) {
+    if (to.path === from.path) return saved ?? false
+    await nextPage()
+    if (router.currentRoute.value !== to) return false
+    if (!saved) return { left: 0, top: 0 }
+    return (await untilReachable(saved.top)) && router.currentRoute.value === to && saved
+  },
   routes: [
     {
       path: '/welcome',
       name: 'welcome',
       component: () => import('./views/WelcomeView.vue'),
-      meta: { public: true, title: 'Welcome' },
+      meta: { public: true, title: 'welcome.title' },
     },
     {
       path: '/login',
       name: 'login',
       component: () => import('./views/LoginView.vue'),
-      meta: { public: true, title: 'Login' },
+      meta: { public: true, title: 'nav.login' },
     },
     {
       path: '/',
       name: 'landing',
       component: () => import('./views/LandingView.vue'),
-      meta: { public: true, title: 'Leerio — Audiobook Cloud Player' },
+      meta: { public: true, title: 'landing.subtitle' },
     },
     {
       path: '/library',
       name: 'library',
       component: () => import('./views/LibraryView.vue'),
-      meta: { title: 'Catalog', public: true },
+      meta: { title: 'nav.catalog', public: true },
     },
     {
       path: '/book/:id',
@@ -41,31 +51,31 @@ const router = createRouter({
       path: '/memory',
       name: 'memory',
       component: () => import('./views/MemoryView.vue'),
-      meta: { title: 'Memory', public: true },
+      meta: { title: 'memory.title', public: true },
     },
     {
       path: '/collections',
       name: 'collections',
       component: () => import('./views/CollectionsView.vue'),
-      meta: { title: 'Collections', public: true },
+      meta: { title: 'collections.title', public: true },
     },
     {
       path: '/collections/:id',
       name: 'collection',
       component: () => import('./views/CollectionView.vue'),
-      meta: { title: 'Collections', public: true },
+      meta: { title: 'collections.title', public: true },
     },
     {
       path: '/history',
       name: 'history',
       component: () => import('./views/HistoryView.vue'),
-      meta: { title: 'History' },
+      meta: { title: 'nav.history' },
     },
     {
       path: '/my-library',
       name: 'my-library',
       component: () => import('./views/MyLibraryView.vue'),
-      meta: { title: 'My Library' },
+      meta: { title: 'myLibrary.title' },
     },
     {
       path: '/my-books',
@@ -75,54 +85,54 @@ const router = createRouter({
       path: '/upload',
       name: 'upload',
       component: () => import('./views/UploadView.vue'),
-      meta: { title: 'Upload', public: true },
+      meta: { title: 'upload.title', public: true },
     },
     {
       path: '/settings',
       name: 'settings',
       component: () => import('./views/SettingsView.vue'),
-      meta: { title: 'Settings', public: true },
+      meta: { title: 'nav.settings', public: true },
     },
     {
       path: '/scan-results',
       name: 'scan-results',
       component: () => import('./views/ScanResultsView.vue'),
-      meta: { title: 'Scan Results', public: true },
+      meta: { title: 'fab.scan', public: true },
     },
     {
       path: '/cloud',
       name: 'cloud',
       component: () => import('./views/CloudView.vue'),
-      meta: { title: 'Cloud', public: true },
+      meta: { title: 'cloud.title', public: true },
     },
     {
       path: '/narrate',
       name: 'narrate',
       component: () => import('./views/NarrateView.vue'),
-      meta: { title: 'Narrate', public: true },
+      meta: { title: 'narrate.title', public: true },
     },
     {
       path: '/youtube-import',
       name: 'youtube-import',
       component: () => import('./views/YouTubeImportView.vue'),
-      meta: { title: 'YouTube Import' },
+      meta: { title: 'upload.tabYouTube' },
     },
     {
       path: '/car',
       name: 'car',
       component: () => import('./views/CarModeView.vue'),
-      meta: { public: true, title: 'Car Mode' },
+      meta: { public: true, title: 'player.carMode' },
     },
     {
       path: '/legal/dmca',
       name: 'dmca',
       component: () => import('./views/DmcaView.vue'),
-      meta: { public: true, title: 'DMCA Policy' },
+      meta: { public: true, title: 'dmca.title' },
     },
     {
       path: '/:pathMatch(.*)*',
       component: () => import('./views/NotFoundView.vue'),
-      meta: { public: true },
+      meta: { public: true, title: 'notFound.title' },
     },
   ],
 })
@@ -161,29 +171,13 @@ router.beforeEach(async (to) => {
   return true
 })
 
-const routeNavKeyMap: Record<string, string> = {
-  login: 'nav.login',
-  dashboard: 'nav.home',
-  library: 'nav.catalog',
-  history: 'nav.history',
-  memory: 'memory.title',
-  'my-library': 'nav.myLibrary',
-  settings: 'nav.settings',
+/** `meta.title` is a key of the locales */
+function nameTab({ meta }: RouteLocationNormalizedLoaded) {
+  // The page of a book names the tab after the book
+  if (meta.title) document.title = `${i18n.global.t(meta.title as string)} — Leerio`
 }
 
-router.afterEach(async (to) => {
-  // Book detail sets its own title dynamically
-  if (to.name === 'book') return
-  try {
-    const i18n = (await import('./i18n')).default
-    const t = i18n.global.t
-    const key = routeNavKeyMap[to.name as string]
-    const title = key && t(key) !== key ? t(key) : (to.meta.title as string) || ''
-    document.title = title ? `${title} — Leerio` : 'Leerio'
-  } catch {
-    const title = (to.meta.title as string) || ''
-    document.title = title ? `${title} — Leerio` : 'Leerio'
-  }
-})
+router.afterEach(nameTab)
+watch(i18n.global.locale, () => nameTab(router.currentRoute.value))
 
 export default router

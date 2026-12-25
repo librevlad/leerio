@@ -26,7 +26,7 @@ function goBack() {
 
     <!-- Actions -->
     <div class="mt-6 flex flex-col items-center gap-3">
-      <button class="btn-primary px-8 py-2.5" @click="goBack">
+      <button class="btn btn-primary min-h-11" @click="goBack">
         {{ t('notFound.goBack') }}
       </button>
     </div>

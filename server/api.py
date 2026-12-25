@@ -56,7 +56,13 @@ from .core import (
     personal_audio_files,
     reading_velocity,
 )
-from .email import send_account_deletion_code, send_reset_code, send_verification_code
+from .email import (
+    send_account_deletion_code,
+    send_email_change_code,
+    send_email_changed,
+    send_reset_code,
+    send_verification_code,
+)
 from .ingest_api import router as ingest_router
 from .jarvis_api import router as jarvis_router
 from .payments import router as payments_router
@@ -360,9 +366,14 @@ class PasswordRequest(BaseModel):
     password: str
 
 
-class VerifyEmailRequest(BaseModel):
+class CodeRequest(BaseModel):
     email: str
     code: str
+
+
+class EmailChangeRequest(BaseModel):
+    email: str
+    password: str
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -549,6 +560,38 @@ def change_password(request: Request, req: PasswordRequest, user: dict = Depends
     return {"ok": True}
 
 
+def _email_change(user: dict) -> str:
+    """The type of the code: it confirms the new address for this account only."""
+    return f"email_change:{user['user_id']}"
+
+
+@app.post("/api/auth/email/code")
+@limiter.limit("3/minute")
+async def email_change_code(request: Request, body: EmailChangeRequest, user: dict = Depends(get_current_user)):
+    email = body.email.strip().lower()
+    if not _is_email(email):
+        raise HTTPException(422, "Invalid email format")
+    if not db.check_password(user["user_id"], body.password):
+        raise HTTPException(400, "Wrong password")
+    if db.get_user_by_email(email):
+        raise HTTPException(409, "Email already registered")
+    if not await send_email_change_code(email, db.create_verification_code(email, _email_change(user))):
+        raise HTTPException(503, "Email delivery unavailable")
+    return {"ok": True}
+
+
+@app.post("/api/auth/email/confirm")
+@limiter.limit("5/minute")
+async def email_change_confirm(request: Request, body: CodeRequest, user: dict = Depends(get_current_user)):
+    email = body.email.strip().lower()
+    if not db.verify_code(email, body.code, _email_change(user)):
+        raise HTTPException(400, "Invalid or expired code")
+    if not db.change_user_email(user["user_id"], email):
+        raise HTTPException(409, "Email already registered")
+    await send_email_changed(user["email"])
+    return {"email": email}
+
+
 @app.post("/api/telemetry")
 async def telemetry(request: Request):
     """Fire-and-forget telemetry. Logs events for analytics."""
@@ -619,6 +662,10 @@ def auth_logout():
     return response
 
 
+def _is_email(text: str) -> bool:
+    return len(text) <= 255 and re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", text) is not None
+
+
 @app.post("/api/auth/register")
 @limiter.limit("5/minute")
 async def auth_register(request: Request, body: RegisterRequest):
@@ -628,7 +675,7 @@ async def auth_register(request: Request, body: RegisterRequest):
 
     if not name or len(name) > 100:
         raise HTTPException(400, "Name is required (max 100 chars)")
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(email) > 255:
+    if not _is_email(email):
         raise HTTPException(400, "Invalid email format")
     if len(password) < 8 or len(password) > 128:
         raise HTTPException(400, "Password must be 8-128 characters")
@@ -649,7 +696,7 @@ async def auth_register(request: Request, body: RegisterRequest):
 
 @app.post("/api/auth/verify-email")
 @limiter.limit("10/minute")
-async def auth_verify_email(request: Request, body: VerifyEmailRequest, response: Response):
+async def auth_verify_email(request: Request, body: CodeRequest, response: Response):
     email = body.email.strip().lower()
     if not db.verify_code(email, body.code, "email_verify"):
         raise HTTPException(400, "Invalid or expired code")
@@ -671,6 +718,15 @@ async def auth_forgot_password(request: Request, body: ForgotPasswordRequest):
     if user and user.get("active", 1):
         code = db.create_verification_code(email, "password_reset")
         await send_reset_code(email, code)
+    return {"ok": True}
+
+
+@app.post("/api/auth/reset-password/check")
+@limiter.limit("5/minute")
+def auth_check_reset_code(request: Request, body: CodeRequest):
+    """Before a new password is asked for. The code stays good for the reset itself."""
+    if not db.verify_code(body.email.strip().lower(), body.code, "password_reset", use_up=False):
+        raise HTTPException(400, "Invalid or expired code")
     return {"ok": True}
 
 
@@ -1361,6 +1417,15 @@ def _cover_placeholder(title: str = "", category: str = "") -> Response:
     )
 
 
+def _for_everyone(book: dict, response: Response) -> Response:
+    """The app's service worker keeps only what is marked here: it does not know whose a personal book is."""
+    if book["owner_user_id"] is None:
+        response.headers["X-Leerio-Shared"] = "1"
+    else:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @app.get("/api/books/{book_id}/cover")
 def get_book_cover(book_id: str, user: dict | None = Depends(get_optional_user)):
     uid = user["user_id"] if user else None
@@ -1389,11 +1454,12 @@ def get_book_cover(book_id: str, user: dict | None = Depends(get_optional_user))
     for ext in ("jpg", "jpeg", "png", "webp"):
         cover = book_path / f"cover.{ext}"
         if cover.exists():
-            return FileResponse(
+            image = FileResponse(
                 str(cover),
                 media_type=f"image/{ext}",
                 headers={"Cache-Control": "public, max-age=604800"},
             )
+            return _for_everyone(b, image)
 
     # Fallback to S3 — redirect to presigned URL
     s3_prefix = b.get("s3_prefix", "")
@@ -1405,7 +1471,7 @@ def get_book_cover(book_id: str, user: dict | None = Depends(get_optional_user))
                 if url:
                     return RedirectResponse(url)
 
-    return _cover_placeholder(b.get("title", ""), b.get("category", ""))
+    return _for_everyone(b, _cover_placeholder(b.get("title", ""), b.get("category", "")))
 
 
 def _s3_stream(body, chunk_size=64 * 1024):
@@ -1428,7 +1494,8 @@ def stream_audio(book_id: str, track_index: int, request: Request, user: dict | 
     # Catalog books — try S3, fallback to filesystem
     bid = _parse_book_id(book_id)
     uid = user["user_id"] if user else None
-    if not db.get_book_by_id(bid, viewer_user_id=uid):
+    b = db.get_book_by_id(bid, viewer_user_id=uid)
+    if not b:
         raise HTTPException(404, "Book not found")
     db_tracks = db.get_book_tracks(bid)
     if track_index < 0 or track_index >= len(db_tracks):
@@ -1451,17 +1518,15 @@ def stream_audio(book_id: str, track_index: int, request: Request, user: dict | 
             if s3_resp["content_length"]:
                 headers["Content-Length"] = str(s3_resp["content_length"])
             status = 206 if range_header and s3_resp["status"] == 206 else 200
-            return StreamingResponse(
+            stream = StreamingResponse(
                 _s3_stream(s3_resp["body"]),
                 status_code=status,
                 headers=headers,
             )
+            return _for_everyone(b, stream)
 
     # Fallback to filesystem
-    b = db.get_book_by_id(bid, viewer_user_id=uid if user else None)
-    if not b:
-        raise HTTPException(404, "Book not found")
-    return _stream_from_filesystem(_book_path(b), track_index, request)
+    return _for_everyone(b, _stream_from_filesystem(_book_path(b), track_index, request))
 
 
 def _playback_book_id(book_id: str, user: dict) -> int | str:
@@ -1529,6 +1594,11 @@ def get_history(
         }
         for h in hist
     ]
+
+
+@app.get("/api/history/actions")
+def get_history_actions(user: dict = Depends(get_current_user)):
+    return db.get_user_history_actions(user["user_id"])
 
 
 @app.delete("/api/history")
@@ -1762,7 +1832,12 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
 
     uid = user["user_id"]
     bid = _known_book_id(book_id, user)
+    known = db.get_user_book_status(uid, bid)
+    if known and known["status"] == req.status:
+        return {"ok": True}
     db.set_user_book_status(uid, bid, req.status)
+    if known and known["status"] == "done":
+        db.progress_from_place(uid, bid)
 
     # Log to user's history
     status_labels = {
@@ -1791,8 +1866,12 @@ def set_book_status(book_id: str, req: BookStatusRequest, user: dict = Depends(g
 
 @app.delete("/api/user/book-status/{book_id}")
 def remove_book_status(book_id: str, user: dict = Depends(get_current_user)):
+    uid = user["user_id"]
     bid = _parse_book_id(book_id)
-    db.remove_user_book_status(user["user_id"], bid)
+    known = db.get_user_book_status(uid, bid)
+    db.remove_user_book_status(uid, bid)
+    if known and known["status"] == "done":
+        db.progress_from_place(uid, bid)
     return {"ok": True}
 
 
@@ -2017,7 +2096,7 @@ def get_user_book_cover(slug: str, user: dict = Depends(get_current_user)):
     return FileResponse(
         str(cover),
         media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=604800"},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
