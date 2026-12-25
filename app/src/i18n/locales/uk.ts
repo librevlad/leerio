@@ -573,7 +573,7 @@ export default {
     loading: 'Завантаження…',
     retry: 'Повторити',
     noResults: 'Нічого не знайдено.',
-    empty: 'Поки порожньо',
+    empty: 'Немає записів',
     note: 'Нотатка',
     bookmark: 'Закладка',
     quote: 'Цитата',

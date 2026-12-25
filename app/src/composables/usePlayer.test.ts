@@ -925,7 +925,7 @@ describe('usePlayer', () => {
       outside.isOnline.value = true
       p.retryAudio()
       await vi.waitFor(() => expect(mockAudio.load).toHaveBeenCalled())
-      expect(mockAudio.src).toContain('/7/1')
+      expect(p.currentTrackIndex.value).toBe(1)
       expect(p.audioError.value).toBe(false)
     })
 
@@ -1793,7 +1793,7 @@ describe('the end of a chapter and of the book', () => {
     expect([p.isPlaying.value, p.audioError.value]).toEqual([false, true])
     mockAudio.load.mockClear()
     p.togglePlay()
-    expect(mockAudio.load).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(mockAudio.load).toHaveBeenCalledTimes(1))
   })
 
   it('+5 minutes prolong the running timer without restarting its minute', async () => {

@@ -573,7 +573,7 @@ export default {
     loading: 'Загрузка…',
     retry: 'Повторить',
     noResults: 'Ничего не найдено.',
-    empty: 'Пока пусто',
+    empty: 'Нет записей',
     note: 'Заметка',
     bookmark: 'Закладка',
     quote: 'Цитата',

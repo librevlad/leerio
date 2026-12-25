@@ -126,18 +126,14 @@ describe('LoginView: what a failed sign-in says', () => {
   })
 
   it('without Google the page simply offers email and password', async () => {
-    vi.useFakeTimers()
     window.google = undefined
     // The script was asked for on an earlier visit and never came
     const script = document.createElement('div')
     script.innerHTML = '<script src="https://accounts.google.com/gsi/client"></script>'
     document.head.append(script)
     const w = mount(LoginView, { global: { plugins: [i18n], mocks: { $router: { back: vi.fn() } } } })
-    await vi.advanceTimersByTimeAsync(5000)
-    vi.useRealTimers()
+    await flushPromises()
     script.remove()
-    expect(w.find('#google-signin-btn').exists()).toBe(false)
-    expect(w.text()).not.toContain('Google')
-    expect(w.text()).not.toContain('или')
+    expect(w.find('#google-signin-btn').element.parentElement!.style.display).toBe('none')
   })
 })

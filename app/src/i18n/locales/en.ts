@@ -573,7 +573,7 @@ export default {
     loading: 'Loading…',
     retry: 'Retry',
     noResults: 'Nothing matches this search.',
-    empty: 'Nothing saved yet',
+    empty: 'No records',
     note: 'Note',
     bookmark: 'Bookmark',
     quote: 'Quote',
