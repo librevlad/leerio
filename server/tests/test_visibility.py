@@ -13,6 +13,7 @@ Covers:
 import server.db as db
 
 from .conftest import TEST_USER
+from .device import Device
 
 OTHER_USER = {
     "user_id": "other-user-002",
@@ -168,9 +169,10 @@ class TestDeleteOwnedBook:
 
     def test_quote_of_deleted_book_stays_without_link(self, api_client):
         _, own_ids = _insert_books_with_owner(TEST_USER["user_id"])
-        api_client.post("/api/quotes", json={"text": "Q", "book": "Own", "author": "", "book_id": own_ids[0]})
+        device = Device(api_client)
+        device.save("quotes", "q", {"text": "Q", "book": "Own", "book_id": own_ids[0]})
         api_client.delete(f"/api/books/{own_ids[0]}")
-        quote = next(q for q in api_client.get("/api/quotes").json() if q["text"] == "Q")
+        quote = device.of("quotes")["q"]
         assert (quote["book"], quote["book_id"]) == ("Own", None)
 
     def test_delete_public_book_fails(self, api_client):
@@ -202,21 +204,6 @@ class TestEditOwnedBook:
     def test_public_and_foreign_books_stay(self, api_client):
         pub_ids, _ = _insert_books_with_owner("someone-else-999")
         assert api_client.put(f"/api/books/{pub_ids[0]}", json={"title": "X"}).status_code == 404
-
-
-class TestBookmarkNote:
-    """PUT /api/user/bookmarks/{id}: change the note of one's own bookmark."""
-
-    def test_edit_note(self, api_client):
-        pub_ids, _ = _insert_books_with_owner(TEST_USER["user_id"])
-        bm = api_client.post(f"/api/user/bookmarks/{pub_ids[0]}", json={"track": 0, "time": 5}).json()
-        assert api_client.put(f"/api/user/bookmarks/{bm['id']}", json={"note": "важно"}).status_code == 200
-        assert api_client.get(f"/api/user/bookmarks/{pub_ids[0]}").json()[0]["note"] == "важно"
-
-    def test_someone_elses_bookmark(self, api_client):
-        pub_ids, _ = _insert_books_with_owner(TEST_USER["user_id"])
-        bm = db.add_user_bookmark("someone-else-999", pub_ids[0], 0, 5)
-        assert api_client.put(f"/api/user/bookmarks/{bm['id']}", json={"note": "x"}).status_code == 404
 
 
 class TestAnonymousAccess:

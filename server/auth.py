@@ -53,20 +53,22 @@ def verify_google_token(token: str) -> dict:
 def create_jwt(user_id: str) -> str:
     """Create a JWT token for the user."""
     now = int(time.time())
+    passwords = (get_user_by_id(user_id) or {}).get("passwords", 0)
     return jwt.encode(
-        {"sub": user_id, "iat": now, "exp": now + COOKIE_MAX_AGE},
+        {"sub": user_id, "iat": now, "exp": now + COOKIE_MAX_AGE, "passwords": passwords},
         JWT_SECRET,
         algorithm=JWT_ALGORITHM,
     )
 
 
-def decode_jwt(token: str) -> str | None:
-    """Decode JWT and return user_id, or None if invalid."""
+def _user_of(token: str) -> dict | None:
+    """Whose session it is, if it is not over: a new password ends the ones that were there before it."""
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        return payload.get("sub")
     except jwt.InvalidTokenError:
         return None
+    user = get_user_by_id(payload.get("sub") or "")
+    return user if user and payload.get("passwords", 0) == user["passwords"] else None
 
 
 # The window is a guest's, whatever the cookie says: a sign-out made offline has not reached us
@@ -84,14 +86,11 @@ def get_current_user(request: Request) -> dict:
     token = None if expected == GUEST else request.cookies.get(COOKIE_NAME)
     if not token:
         raise HTTPException(401, "Not authenticated")
-    user_id = decode_jwt(token)
-    if not user_id:
-        raise HTTPException(401, "Invalid token")
-    if expected and expected != user_id:
-        raise HTTPException(409, "Account changed")
-    user = get_user_by_id(user_id)
+    user = _user_of(token)
     if not user:
-        raise HTTPException(401, "User not found")
+        raise HTTPException(401, "Invalid token")
+    if expected and expected != user["user_id"]:
+        raise HTTPException(409, "Account changed")
     return user
 
 
@@ -100,14 +99,10 @@ def get_optional_user(request: Request) -> dict | None:
     token = request.cookies.get(COOKIE_NAME)
     if not token:
         return None
-    user_id = decode_jwt(token)
-    if not user_id:
-        return None
+    user = _user_of(token)
     # The window belongs to someone else's session: it must not see this one's data
     expected = _named_account(request)
-    if expected and expected != user_id:
-        return None
-    return get_user_by_id(user_id)
+    return user if user and expected in (None, "", user["user_id"]) else None
 
 
 def require_admin(user: dict) -> dict:

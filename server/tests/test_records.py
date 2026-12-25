@@ -1,11 +1,14 @@
 """What a listener writes about books: every record can be added, changed and deleted, and only by its owner."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from server import db
 from server.auth import get_current_user
 
 from .conftest import TEST_USER
+from .device import Device
 
 OTHER = {**TEST_USER, "user_id": "someone-else", "email": "other@example.com"}
 
@@ -26,61 +29,131 @@ def act_as(client, user):
     client.app.dependency_overrides[get_current_user] = lambda: user
 
 
-def test_quote(client):
-    quote = client.post("/api/quotes", json={"text": "Рядок", "book": "Книга 1", "book_id": 1}).json()
-    assert quote["book_id"] == 1
+MARK = {"book_id": 1, "track": 0, "time": 5.0, "note": "Тут", "ts": "2026-12-25"}
+QUOTE = {"text": "Рядок", "book": "Книга 1", "author": "", "book_id": 1, "ts": "2026-12-25"}
+COLLECTION = {"name": "Дорога", "description": "", "books": [2, 1], "ts": "2026-12-25"}
+RECORDS = [
+    ("statuses", "1", "reading", "paused"),
+    ("notes", "1", "Нотатка", "Нотатка й ще"),
+    ("tags", "1", ["зима"], ["зима", "дорога"]),
+    ("ratings", "1", 4, 5),
+    ("progress", "1", 30, 60),
+    ("bookmarks", "from-phone", MARK, {**MARK, "note": "Там"}),
+    ("quotes", "from-phone", QUOTE, {**QUOTE, "text": "Виправлено"}),
+    ("collections", "from-phone", COLLECTION, {**COLLECTION, "name": "Вечір", "books": [1]}),
+]
+each_kind = pytest.mark.parametrize(("kind", "key", "value", "next_value"), RECORDS, ids=[r[0] for r in RECORDS])
+
+
+@pytest.fixture()
+def device(client):
+    return Device(client).read()
+
+
+@each_kind
+def test_a_record_is_added_changed_and_deleted_by_its_owner_only(client, device, kind, key, value, next_value):
+    device.save(kind, key, value)
+    device.save(kind, key, next_value)
+    assert device.of(kind) == {key: next_value}
     act_as(client, OTHER)
-    assert client.put(f"/api/quotes/{quote['id']}", json={"text": "Чуже"}).status_code == 404
-    client.delete(f"/api/quotes/{quote['id']}")
+    assert device.of(kind) == {}
+    device.save(kind, key, None)
     act_as(client, TEST_USER)
-    assert client.put(f"/api/quotes/{quote['id']}", json={"text": "Виправлено"}).status_code == 200
-    assert [q["text"] for q in client.get("/api/quotes").json()] == ["Виправлено"]
-    client.delete(f"/api/quotes/{quote['id']}")
-    assert client.get("/api/quotes").json() == []
+    assert device.of(kind) == {key: next_value}
+    device.save(kind, key, None)
+    assert device.of(kind) == {}
 
 
-def test_quote_needs_text(client):
-    assert client.post("/api/quotes", json={"text": "", "book": "Книга 1"}).status_code == 422
+@each_kind
+def test_a_device_does_not_write_over_what_it_has_not_seen(client, device, kind, key, value, next_value):
+    phone, tablet = Device(client).read(), Device(client).read()
+    assert "rev" in phone.write(kind, key, value)
+    assert tablet.write(kind, key, next_value) == {"conflict": True}
+    tablet.read()
+    device.save(kind, key, None)
+    assert tablet.write(kind, key, next_value) == {"conflict": True}
+    assert "rev" in tablet.read().write(kind, key, next_value)
+    assert phone.write(kind, key, None) == {"conflict": True}
+    assert device.of(kind) == {key: next_value}
 
 
-def test_collection(client):
+@each_kind
+def test_of_many_writes_at_once_one_is_taken(client, kind, key, value, next_value):
+    devices = [Device(client).read() for _ in range(8)]
+    with ThreadPoolExecutor(len(devices)) as pool:
+        answers = list(pool.map(lambda device: device.write(kind, key, value), devices))
+    assert sum("rev" in answer for answer in answers) == 1
+    assert answers.count({"conflict": True}) == len(devices) - 1
+
+
+def test_nothing_is_lost_when_devices_add_to_one_record_at_once(client):
+    """Each reads, adds its own and tries again when another one was first."""
+
+    def add(tag):
+        device = Device(client)
+        while "rev" not in device.read().write("tags", 1, [*device.of("tags").get("1", []), tag]):
+            pass
+
+    tags = [f"тег {i}" for i in range(12)]
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(add, tags))
+    assert sorted(Device(client).of("tags")["1"]) == sorted(tags)
+
+
+def test_a_batch_is_written_record_by_record(client, device):
+    device.save("notes", 1, "Раніше")
+    server = device.seen["server"]
+    writes = [
+        {"kind": "notes", "key": "1", "expected": None, "mark": "0" * 8, "value": "Не бачу попередньої"},
+        {"kind": "notes", "key": "99", "expected": None, "mark": "0" * 8, "value": "Книги немає"},
+        {"kind": "notes", "key": "2", "expected": None, "mark": "0" * 8, "value": "Нова"},
+    ]
+    answer = client.post("/api/user/records", json={"server": server, "writes": writes}).json()
+    assert answer[:2] == [{"conflict": True}, {"refused": True}] and answer[2]["value"] == "Нова"
+    assert device.of("notes") == {"1": "Раніше", "2": "Нова"}
+
+
+def test_what_was_read_from_another_server_is_not_written_here(client):
+    write = {"kind": "notes", "key": "1", "expected": None, "mark": "0" * 8, "value": "Нотатка"}
+    assert client.post("/api/user/records", json={"server": "another", "writes": [write]}).status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("kind", "key", "value"),
+    [
+        ("quotes", "q", {**QUOTE, "text": ""}),
+        ("statuses", 1, "invalid"),
+        ("ratings", 1, 6),
+        ("notes", 99, "Книгу видалено"),
+        ("bookmarks", "b", {**MARK, "book_id": 99}),
+        ("settings", "", {}),
+    ],
+)
+def test_what_cannot_be_here_is_refused(device, kind, key, value):
+    assert device.write(kind, key or "x", value) == {"refused": True}
+
+
+def test_a_collection_keeps_the_books_that_are_here(client, device):
+    conn = db._get_conn()
+    conn.execute("UPDATE books SET owner_user_id = 'someone-else' WHERE id = 2")
+    conn.commit()
     # 99 was deleted from the catalog while the phone was offline
-    col = client.post("/api/collections", json={"name": "Дорога", "books": [2, 99, 1]}).json()["id"]
-    assert client.get("/api/collections").json()[0]["books"] == [2, 1]
-    client.put(f"/api/collections/{col}", json={"name": "Вечір", "books": [1, 99]})
-    saved = client.get("/api/collections").json()[0]
-    assert (saved["name"], saved["books"]) == ("Вечір", [1])
+    kept = device.save("collections", "c", {**COLLECTION, "books": [2, 99, 1]})["value"]
+    assert kept["books"] == [1]
+    assert device.of("collections")["c"] == kept
+    again = device.read().write("collections", "c", {**COLLECTION, "books": [2, 99, 1]})
+    assert again["rev"] == device.seen["records"]["collections"]["c"]["rev"]
 
 
-def test_collection_of_another_person(client):
-    col = client.post("/api/collections", json={"name": "Моя", "books": [1]}).json()["id"]
-    act_as(client, OTHER)
-    assert client.put(f"/api/collections/{col}", json={"name": "Чужа", "books": []}).status_code == 404
-    act_as(client, TEST_USER)
-    assert client.get("/api/collections").json()[0]["books"] == [1]
-
-
-def test_rating(client):
-    client.put("/api/user/rating/1", json={"rating": 4})
-    client.put("/api/user/rating/1", json={"rating": 5})
+def test_a_rating_lives_in_the_history(client, device):
     db.add_user_history(TEST_USER["user_id"], "done", 2, "Книга 2", rating=3)
-    ratings = client.get("/api/user/ratings/all").json()
-    assert {book: r["rating"] for book, r in ratings.items()} == {"1": 5, "2": 3}
-    assert ratings["1"]["updated"]
-    client.put("/api/user/rating/1", json={"rating": 0})
-    client.put("/api/user/rating/2", json={"rating": 0})
-    assert client.get("/api/user/ratings/all").json() == {}
+    device.save("ratings", 1, 5)
+    assert device.of("ratings") == {"1": 5, "2": 3}
+    device.save("ratings", 2, None)
+    assert device.of("ratings") == {"1": 5}
 
 
-def test_status_said_twice_is_one_entry_of_the_history(client):
-    for status in ("reading", "reading", "done", "done"):
-        client.put("/api/user/book-status/1", json={"status": status})
-    assert [e["action"] for e in client.get("/api/history").json()].count("listen") == 1
-    assert [e["action"] for e in client.get("/api/history").json()].count("done") == 1
-
-
-def test_a_book_no_longer_finished_shows_how_far_it_was_listened_to(client):
-    user_id = TEST_USER["user_id"]
+def test_a_book_no_longer_finished_shows_how_far_it_was_listened_to(client, device):
     conn = db._get_conn()
     for idx in range(4):
         conn.execute(
@@ -89,20 +162,20 @@ def test_a_book_no_longer_finished_shows_how_far_it_was_listened_to(client):
         )
     conn.commit()
     client.put("/api/books/1/playback", json={"track_index": 1, "position": 60})
-    client.put("/api/user/book-status/1", json={"status": "done"})
-    assert db.get_user_progress(user_id, 1) == 100
-    client.delete("/api/user/book-status/1")
-    assert db.get_user_progress(user_id, 1) == 40
-    client.put("/api/user/book-status/2", json={"status": "done"})
-    client.put("/api/user/book-status/2", json={"status": "want_to_read"})
-    assert db.get_user_progress(user_id, 2) == 0
+    device.save("statuses", 1, "done")
+    assert device.of("progress") == {"1": 100}
+    device.save("statuses", 1, None)
+    assert device.of("progress") == {"1": 40}
+    device.save("statuses", 2, "done")
+    device.save("statuses", 2, "want_to_read")
+    assert device.of("progress") == {"1": 40}
 
 
-def test_history(client):
+def test_history(client, device):
     user_id = TEST_USER["user_id"]
     for title in ("Перша", "Друга"):
         db.add_user_history(user_id, "listen", 1, title)
-    client.put("/api/user/rating/1", json={"rating": 4})
+    device.save("ratings", 1, 4)
     listened = [e for e in client.get("/api/history").json() if e["action"] == "listen"]
     act_as(client, OTHER)
     client.delete(f"/api/history/{listened[0]['id']}")
@@ -116,7 +189,7 @@ def test_history(client):
     assert client.get("/api/history").json() == []
     assert client.get("/api/history/actions").json() == []
     # The book keeps its stars
-    assert client.get("/api/user/ratings/all").json()["1"]["rating"] == 4
+    assert device.of("ratings") == {"1": 4}
 
 
 @pytest.fixture()
@@ -219,10 +292,10 @@ def test_database_of_an_earlier_version(client):
     conn.execute("ALTER TABLE user_collections DROP COLUMN updated")
     conn.commit()
     db.init_db()
-    assert client.post("/api/quotes", json={"text": "Рядок", "book": "Книга"}).status_code == 200
+    device = Device(client)
+    device.save("quotes", "q", QUOTE)
+    device.save("collections", "c", COLLECTION)
     assert client.get("/api/history").status_code == 200
-    assert client.post("/api/collections", json={"name": "Дорога"}).status_code == 200
-    assert client.get("/api/collections").json()[0]["updated"]
 
 
 def test_reset_password_signs_in(anon_client):
@@ -232,6 +305,23 @@ def test_reset_password_signs_in(anon_client):
     body = {"email": "listener@example.com", "code": code, "password": "new-password"}
     answer = anon_client.post("/api/auth/reset-password", json=body).json()
     assert answer["email"] == "listener@example.com" and answer["user_id"]
+
+
+def test_a_new_password_signs_the_other_devices_out(anon_client):
+    from server.auth import COOKIE_NAME, create_jwt
+
+    db.register_user("listener@example.com", "Імʼя", "old-password")
+    db.activate_user("listener@example.com")
+    user_id = db.get_user_by_email("listener@example.com")["user_id"]
+    other = {"Cookie": f"{COOKIE_NAME}={create_jwt(user_id)}"}
+    this = {"Cookie": f"{COOKIE_NAME}={create_jwt(user_id)}"}
+    assert anon_client.get("/api/auth/me", headers=other).status_code == 200
+    change = {"current": "old-password", "password": "new-password"}
+    answer = anon_client.put("/api/auth/password", json=change, headers=this)
+    this = {"Cookie": f"{COOKIE_NAME}={answer.cookies[COOKIE_NAME]}"}
+    anon_client.cookies.clear()
+    assert anon_client.get("/api/auth/me", headers=this).status_code == 200
+    assert anon_client.get("/api/auth/me", headers=other).status_code == 401
 
 
 def test_reset_code_is_checked_before_a_new_password(anon_client):
@@ -270,22 +360,6 @@ def test_a_window_without_an_account_is_a_guest_whatever_the_cookie(anon_client)
         "guest": {"X-Leerio-Account": "guest"}, "other": {"X-Leerio-Account": "someone"},
     }.items()}  # fmt: skip
     assert asked == {"unnamed": 200, "own": 200, "guest": 401, "other": 409}
-
-
-@pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
-        ("put", "/api/books/99/progress", {"pct": 5}),
-        ("put", "/api/books/99/notes", {"text": "Нотатка"}),
-        ("put", "/api/books/99/tags", {"tags": ["дорога"]}),
-        ("put", "/api/user/book-status/99", {"status": "done"}),
-        ("put", "/api/user/rating/99", {"rating": 5}),
-        ("post", "/api/user/bookmarks/99", {"track": 0, "time": 1, "note": ""}),
-    ],
-)
-def test_book_deleted_meanwhile(client, method, path, body):
-    """The device drops what gets 404; anything else it would send forever."""
-    assert getattr(client, method)(path, json=body).status_code == 404
 
 
 def test_only_covers_for_everyone_may_be_kept_by_the_browser(client):

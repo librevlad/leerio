@@ -45,7 +45,7 @@ def test_personal_audio_tracks_and_position(api_client, tmp_data_dir, monkeypatc
         == 200
     )
     # Separate HTTP client, same owner; older device must not overwrite newer position.
-    other = TestClient(app)
+    other = TestClient(app, headers=api_client.headers)
     assert other.get(f"/api/books/{bid}/playback").json()["position"] == 14
     assert (
         other.put(

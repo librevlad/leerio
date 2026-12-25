@@ -46,6 +46,7 @@ def purge_requested_account(user_id: str) -> None:
         conn.execute("DELETE FROM verification_codes WHERE email = ?", (user["email"],))
         conn.execute("DELETE FROM allowed_emails WHERE email = ?", (user["email"],))
         conn.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+        conn.execute("INSERT OR IGNORE INTO deleted_accounts (user_id) VALUES (?)", (user_id,))
 
 
 def main():
