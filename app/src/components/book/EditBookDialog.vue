@@ -6,6 +6,7 @@ import { useFileScanner } from '../../composables/useFileScanner'
 import { useLocalBooks, type ChapterDraft, type LocalBookChanges } from '../../composables/useLocalBooks'
 import { AUDIO_ACCEPT, compareFileNames, isAudioFile, moveItem, renamedChapter } from '../../utils/audioFiles'
 import { trackDisplayName } from '../../utils/format'
+import { useOpenSheet } from '../../utils/floating'
 import ChapterList from '../upload/ChapterList.vue'
 import { IconPlus } from '../shared/icons'
 import CoverPicker from '../upload/CoverPicker.vue'
@@ -70,6 +71,7 @@ function leave() {
   if (!props.busy && (!changed.value || confirm(t('common.discardConfirm')))) emit('close')
 }
 useBackLayer(() => props.open, leave)
+useOpenSheet(() => props.open)
 
 /** An empty name is the one the chapter had */
 function renameChapter(i: number, name: string) {

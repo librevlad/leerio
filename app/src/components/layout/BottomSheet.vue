@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, nextTick, onScopeDispose, watch } from 'vue'
-import { openSheets } from '../../utils/floating'
+import { ref, nextTick, watch } from 'vue'
+import { useOpenSheet } from '../../utils/floating'
 
 const props = defineProps<{ open: boolean; label: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -16,7 +16,6 @@ function endPull(e: TouchEvent) {
 watch(
   () => props.open,
   (open) => {
-    openSheets.value += open ? 1 : -1
     if (open) {
       previousFocus = document.activeElement as HTMLElement
       nextTick(() => {
@@ -27,8 +26,7 @@ watch(
     }
   },
 )
-if (props.open) openSheets.value++
-onScopeDispose(() => props.open && openSheets.value--)
+useOpenSheet(() => props.open)
 </script>
 
 <template>

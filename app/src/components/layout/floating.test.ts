@@ -4,6 +4,8 @@ import { nextTick, reactive, ref } from 'vue'
 import i18n from '../../i18n'
 import { useToast } from '../../composables/useToast'
 import AddBookFab from '../library/AddBookFab.vue'
+import EditBookDialog from '../book/EditBookDialog.vue'
+import PaywallModal from '../shared/PaywallModal.vue'
 import AppToast from './AppToast.vue'
 import BottomSheet from './BottomSheet.vue'
 import BottomNav from './BottomNav.vue'
@@ -16,6 +18,11 @@ vi.mock('../../composables/useAuth', () => ({
   useAuth: () => ({ isLoggedIn: ref(false), serverReachable: ref(true) }),
 }))
 
+vi.mock('../../api', () => ({
+  apiUrl: (path: string) => path,
+  api: { getConstants: async () => ({ youtube: false }), getPaymentPlan: async () => null },
+}))
+
 // happy-dom drops a calc() with var() from a style
 vi.mock('../../utils/floating', async (original) => {
   const real = await original<typeof import('../../utils/floating')>()
@@ -23,7 +30,7 @@ vi.mock('../../utils/floating', async (original) => {
   return { ...real, buttonBottom: px(real.buttonBottom), aboveButton: px(real.aboveButton) }
 })
 
-const global = { plugins: [i18n], stubs: { teleport: true, RouterLink: RouterLinkStub } }
+const global = { plugins: [i18n], stubs: { teleport: true, RouterLink: RouterLinkStub }, directives: { ripple: {} } }
 
 beforeEach(() => {
   i18n.global.locale.value = 'ru'
@@ -50,14 +57,21 @@ it('"Sign in" is lit only while it is open', async () => {
   expect(signIn.classes()).toContain('text-(--accent)')
 })
 
-it('messages go to the top while a sheet is open: its fields stay free', async () => {
+it.each([
+  ['a sheet', BottomSheet, { label: 'Теги' }],
+  ['the edit dialog of a book', EditBookDialog, { bookId: 'ub:me:a', title: 'Книга', author: '', busy: false }],
+  ['the limit of the free plan', PaywallModal, {}],
+])('messages go to the top while %s is open: its fields and buttons stay free', async (_name, sheet, props) => {
   const toast = mount(AppToast, { global })
-  const sheet = mount(BottomSheet, { props: { open: false, label: 'Теги' }, global })
+  const w = mount(sheet as typeof BottomSheet, {
+    props: { open: false, ...props } as { open: boolean; label: string },
+    global,
+  })
   const atTop = () => toast.classes().some((name) => name.startsWith('top-'))
   expect(atTop()).toBe(false)
-  await sheet.setProps({ open: true })
+  await w.setProps({ open: true })
   expect(atTop()).toBe(true)
-  sheet.unmount()
+  w.unmount()
   await nextTick()
   expect(atTop()).toBe(false)
 })

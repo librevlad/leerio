@@ -8,6 +8,7 @@ import { useToast } from '../../composables/useToast'
 import { useTracking } from '../../composables/useTelemetry'
 import { usePro, FREE_BOOKS, type ProPlan } from '../../composables/usePro'
 import { useWebPro } from '../../composables/useWebPro'
+import { useOpenSheet } from '../../utils/floating'
 
 const props = defineProps<{ open: boolean; reason?: 'books' | 'narration' }>()
 const emit = defineEmits<{ close: [] }>()
@@ -19,6 +20,7 @@ useBackLayer(
   () => props.open,
   () => emit('close'),
 )
+useOpenSheet(() => props.open)
 
 // ── Google Play (the app) ──────────────────────────────────────────────
 

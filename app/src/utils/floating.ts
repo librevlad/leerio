@@ -1,7 +1,18 @@
-import { ref } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 
-/** Sheets on screen: what floats stands clear of them */
+/** Sheets and dialogs on screen: what floats stands clear of them */
 export const openSheets = ref(0)
+
+/** The component is such a sheet while `open` says so */
+export function useOpenSheet(open: () => boolean) {
+  let counted = false
+  const count = (now: boolean) => {
+    if (now !== counted) openSheets.value += now ? 1 : -1
+    counted = now
+  }
+  watch(open, count, { immediate: true })
+  onScopeDispose(() => count(false))
+}
 
 /** What floats at the bottom of the screen, from the bottom up: the tabs, the mini player, "+", messages */
 const BUTTON = 52
