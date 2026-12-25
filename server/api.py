@@ -1730,10 +1730,10 @@ def create_collection(req: CollectionRequest, user: dict = Depends(get_current_u
 
 @app.put("/api/collections/{collection_id}")
 def update_collection(collection_id: int, req: CollectionRequest, user: dict = Depends(get_current_user)):
-    updated = db.update_user_collection(user["user_id"], collection_id, req.name, req.books, req.description)
-    if not updated:
+    collection = db.update_user_collection(user["user_id"], collection_id, req.name, req.books, req.description)
+    if not collection:
         raise HTTPException(404, "Collection not found")
-    return {"ok": True, "updated": updated}
+    return collection
 
 
 @app.delete("/api/collections/{collection_id}")

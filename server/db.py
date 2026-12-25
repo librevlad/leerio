@@ -375,6 +375,7 @@ def init_db():
         _migrate_columns(conn)
         _migrate_categories(conn)
         _migrate_history_titles(conn)
+        _migrate_settings(conn)
         _ensure_seed_user(conn)
         _seed_allowed_emails(conn)
         _seed_categories(conn)
@@ -403,6 +404,16 @@ def _migrate_categories(conn: sqlite3.Connection):
     if total:
         conn.commit()
         logger.info("Fixed %d books with bad category values", total)
+
+
+def _migrate_settings(conn: sqlite3.Connection):
+    """Settings chosen before changes were noted: a device tells them from the ones no one has chosen."""
+    conn.execute(
+        """INSERT OR IGNORE INTO user_changes (user_id, kind, key, updated)
+           SELECT user_id, 'settings', '', '2000-01-01 00:00:00.000' FROM user_settings
+           WHERE yearly_goal != 24 OR playback_speed != 1"""
+    )
+    conn.commit()
 
 
 def _migrate_history_titles(conn: sqlite3.Connection):
@@ -994,17 +1005,19 @@ def _changed(conn: sqlite3.Connection, user_id: str, kind: str, key: int | str, 
     ).fetchone()["updated"]
 
 
-def get_user_changes(user_id: str) -> dict[str, dict[str, dict]]:
-    """Return {kind: {key: {updated, deleted}}}; `places` are the saved places of books."""
+def get_user_changes(user_id: str) -> dict:
+    """Return {now, changes: {kind: {key: {updated, deleted}}}}; `places` are the saved places of books, `now` is the
+    time by the same clock: that of a device may be wrong."""
     conn = _get_conn()
     changes: dict[str, dict[str, dict]] = {}
+    now = conn.execute("SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')").fetchone()[0]
     for r in conn.execute("SELECT kind, key, updated, deleted FROM user_changes WHERE user_id = ?", (user_id,)):
         changes.setdefault(r["kind"], {})[r["key"]] = {"updated": r["updated"], "deleted": bool(r["deleted"])}
     changes["places"] = {
         str(r["book_id"]): {"updated": r["updated"], "deleted": False}
         for r in conn.execute("SELECT book_id, updated FROM user_playback WHERE user_id = ?", (user_id,))
     }
-    return changes
+    return {"now": now, "changes": changes}
 
 
 def _new_id(conn: sqlite3.Connection, table: str) -> int:
@@ -1776,21 +1789,34 @@ def _put_collection_books(conn: sqlite3.Connection, collection_id: int, user_id:
         )
 
 
+def _collection_as_kept(conn: sqlite3.Connection, collection_id: int) -> tuple:
+    about = conn.execute("SELECT name, description FROM user_collections WHERE id = ?", (collection_id,)).fetchone()
+    books = conn.execute(
+        "SELECT book_id FROM collection_books WHERE collection_id = ? ORDER BY rowid", (collection_id,)
+    ).fetchall()
+    return (*about, *(b["book_id"] for b in books))
+
+
 def update_user_collection(
     user_id: str, collection_id: int, name: str, book_ids: list[int], description: str
-) -> str | None:
-    """Return the time of the change, None where there is no such collection."""
+) -> dict | None:
+    """Return the collection as it is kept now, None where there is no such one."""
     with _get_conn() as conn:
         uid = _uid_of(conn, "user_collections", user_id, collection_id)
         if uid is None:
             return None
+        before = _collection_as_kept(conn, collection_id)
         conn.execute(
             "UPDATE user_collections SET name = ?, description = ?, updated = datetime('now') WHERE id = ?",
             (name, description, collection_id),
         )
         conn.execute("DELETE FROM collection_books WHERE collection_id = ?", (collection_id,))
         _put_collection_books(conn, collection_id, user_id, book_ids)
-        return _changed(conn, user_id, "collections", uid)
+        after = _collection_as_kept(conn, collection_id)
+        # A device asks for its books again until this server has them: that alone is not a change
+        if after != before:
+            _changed(conn, user_id, "collections", uid)
+    return next(c for c in get_user_collections(user_id) if c["id"] == collection_id)
 
 
 def delete_user_collection(user_id: str, collection_id: int) -> bool:

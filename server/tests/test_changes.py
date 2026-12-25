@@ -11,7 +11,7 @@ ME = TEST_USER["user_id"]
 
 
 def changes(client):  # noqa: F811
-    return client.get("/api/user/changes").json()
+    return client.get("/api/user/changes").json()["changes"]
 
 
 def test_each_record_says_when_it_was_changed_and_deleted(client):  # noqa: F811
@@ -84,6 +84,27 @@ def test_a_collection_takes_no_personal_book_of_another(client):  # noqa: F811
     conn.execute("UPDATE books SET owner_user_id = 'someone-else' WHERE id = 2")
     conn.commit()
     assert client.post("/api/collections", json={"name": "Дорога", "books": [1, 2]}).json()["books"] == [1]
+
+
+def test_a_book_this_server_does_not_have_is_no_change(client):  # noqa: F811
+    path = f"/api/collections/{client.post('/api/collections', json={'name': 'Дорога', 'books': [1]}).json()['id']}"
+    before = changes(client)["collections"]
+    assert client.put(path, json={"name": "Дорога", "books": [1, 999]}).json()["books"] == [1]
+    assert changes(client)["collections"] == before
+    client.put(path, json={"name": "Зима", "books": [1, 999]})
+    assert changes(client)["collections"] != before
+
+
+def test_settings_chosen_earlier_are_told_from_the_usual_ones(client):  # noqa: F811
+    client.get("/api/user/settings")
+    db.init_db()
+    assert "settings" not in changes(client)
+    client.put("/api/user/settings", json={"yearly_goal": 50})
+    conn = db._get_conn()
+    conn.execute("DELETE FROM user_changes")
+    conn.commit()
+    db.init_db()
+    assert not changes(client)["settings"][""]["deleted"]
 
 
 def test_a_personal_book_shows_nothing_to_others(client):  # noqa: F811
