@@ -564,10 +564,15 @@ describe('the server is not what it was', () => {
     await records.addCollection('Дорога', ['1'])
     await settled()
     expect(data.quotes).toHaveLength(1)
+    await records.saveBookRecord('progress', '7', 40)
+    await syncRecords()
     data.notes = {}
     data.quotes = []
+    data.progress = {}
     await syncRecords()
     expect([await records.getBookRecords('notes'), await quotes()]).toEqual([{}, []])
+    // It never deletes progress
+    expect(data.progress).toEqual({ '7': { pct: 40 } })
     // Updated since, it names what it had by number and time: that is the same entry
     server.version.old = false
     data.collections[0]!.uid = `${data.collections[0]!.id} 2026-12-24`

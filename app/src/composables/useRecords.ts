@@ -189,7 +189,8 @@ async function syncBookRecords<K extends keyof BookRecords>(
     const there = server[bookId]
     const change = of[bookId]
     let sentAt: string | undefined
-    const { base, theirs } = sides(row, there, change, known)
+    // No version of the server deletes progress: it is 0 then
+    const { base, theirs } = sides(row, there, change, known || kind === 'progress')
     const mineIsNewer = (row.at ?? -Infinity) + clock > timeOf(change?.updated ?? there?.updated)
     const merged = merge({ base, mine, theirs }, mineIsNewer)
     if (!same(merged, there?.value)) {
