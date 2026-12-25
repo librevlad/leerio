@@ -43,9 +43,6 @@ const chapterName = computed(() => {
   return trackDisplayName(currentTrack.value.filename, currentTrackIndex.value, t)
 })
 
-// Opened by its address, with nothing to play
-if (!currentBook.value) void router.replace('/my-library')
-
 function exit() {
   router.back()
 }
@@ -117,10 +114,13 @@ function exit() {
         class="col-start-2 row-start-1 flex h-[120px] w-[120px] items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-[140px] sm:w-[140px] landscape:col-start-3"
         style="background: var(--gradient-accent); box-shadow: 0 8px 40px var(--accent-glow)"
         :aria-label="isPlaying ? t('player.pause') : bookFinished ? t('player.startOver') : t('player.play')"
-        :disabled="isLoading"
+        :disabled="isLoading || !currentBook"
         @click="togglePlay"
       >
-        <div v-if="isLoading" class="h-10 w-10 animate-spin rounded-full border-[3px] border-white/30 border-t-white" />
+        <div
+          v-if="isLoading || !currentBook"
+          class="h-10 w-10 animate-spin rounded-full border-[3px] border-white/30 border-t-white"
+        />
         <component :is="isPlaying ? IconPause : IconPlay" v-else :size="48" style="color: #fff" />
       </button>
 

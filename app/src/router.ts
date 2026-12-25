@@ -139,6 +139,10 @@ const router = createRouter({
 
 installBackLayers(router)
 
+/** Has gone through the welcome, or has books here */
+const usedBefore = () =>
+  [STORAGE.ONBOARDED, STORAGE.LAST_PLAYED, STORAGE.LOCAL_BOOKS].some((key) => localStorage.getItem(key) !== null)
+
 router.beforeEach(async (to) => {
   const { checkAuth, isLoggedIn } = useAuth()
 
@@ -147,24 +151,13 @@ router.beforeEach(async (to) => {
   // Check auth in background for all routes — never block navigation
   checkAuth()
 
-  // Landing page: APK users go to their own books (device folders work without the server),
-  // authenticated web users go to the catalog
-  if (to.name === 'landing' && Capacitor.isNativePlatform()) {
-    return { name: 'my-library' }
-  }
-  if (to.name === 'landing' && isLoggedIn.value) {
-    return { name: 'library' }
+  if (to.name === 'landing') {
+    if (isLoggedIn.value) return { name: 'library' }
+    return !Capacitor.isNativePlatform() && !usedBefore() ? true : { name: 'my-library' }
   }
 
-  // Onboarding redirect: first visit → /welcome (skip for landing, login, legal pages)
-  if (
-    to.name !== 'welcome' &&
-    to.name !== 'login' &&
-    to.name !== 'landing' &&
-    to.name !== 'car' &&
-    to.name !== 'dmca' &&
-    localStorage.getItem(STORAGE.ONBOARDED) !== '1'
-  ) {
+  // Onboarding redirect: first visit → /welcome (skip for login, legal pages)
+  if (to.name !== 'welcome' && to.name !== 'login' && to.name !== 'car' && to.name !== 'dmca' && !usedBefore()) {
     return { name: 'welcome' }
   }
 

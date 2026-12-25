@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted, computed, onErrorCaptured } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppSidebar from './components/layout/AppSidebar.vue'
 import BottomNav from './components/layout/BottomNav.vue'
@@ -41,6 +41,7 @@ const { isOnline } = useNetwork()
 const { load: loadCategories } = useCategories()
 useSync()
 const route = useRoute()
+const router = useRouter()
 
 const isMobileWeb = computed(() => !downloads.isNative.value && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent))
 const showApkBanner = computed(() => isMobileWeb.value && !apkBannerDismissed.value)
@@ -112,8 +113,9 @@ const { getLocalBook } = useLocalBooks()
 function resumeBook(book: Book) {
   if (player.currentBook.value) return // user already started something
   if (route.name === 'login' || route.name === 'landing') return // don't auto-resume on login/landing
-  player.loadBook(book, undefined, false) // resume position but don't autoplay
+  const opening = player.loadBook(book, undefined, false) // resume position but don't autoplay
   player.closeFullscreen() // show MiniPlayer, not fullscreen
+  return opening
 }
 
 // Memory names the books that were listened to, also when they are not in the public catalog
@@ -132,9 +134,15 @@ function forgetLastPlayed() {
 
 // Auto-resume last played book (instant resume — 0 clicks)
 let autoResumed = false
+const resumeSettled = ref(false)
 async function autoResume() {
-  if (autoResumed || player.currentBook.value) return
+  if (autoResumed) return
   autoResumed = true
+  if (!player.currentBook.value) await resumeLastPlayed()
+  resumeSettled.value = true
+}
+
+async function resumeLastPlayed() {
   if (nativeEnabled() && (await player.restoreNative())) return
   if (player.currentBook.value) return
   try {
@@ -148,23 +156,24 @@ async function autoResume() {
       if (!local) return
       const book = deviceBook(local)
       // The folder may have been deleted in a file manager: no dead "Retry" for a book that is gone
-      if (id.startsWith('fs:')) void checkFsBook(id).then((exists) => (exists ? resumeBook(book) : forgetLastPlayed()))
-      else resumeBook(book)
-      return
+      if (id.startsWith('fs:') && !(await checkFsBook(id))) return forgetLastPlayed()
+      return await resumeBook(book)
     }
-    import('./api').then(({ api }) => {
-      api
-        .getBook(id)
-        .then(resumeBook)
-        .catch((e: unknown) => {
-          // Only a deleted book clears "last played" — being offline must not lose Continue Listening
-          if (e instanceof ApiError && e.status === 404) forgetLastPlayed()
-        })
-    })
-  } catch {
-    // corrupted localStorage
+    const { api } = await import('./api')
+    await resumeBook(await api.getBook(id))
+  } catch (e) {
+    // Only a deleted book clears "last played" — being offline must not lose Continue Listening
+    if (e instanceof ApiError && e.status === 404) forgetLastPlayed()
   }
 }
+
+// Car mode opened by its address stays for the book that is being resumed; with none it has nothing to show
+watch(
+  () => isCarMode.value && resumeSettled.value && !player.currentBook.value,
+  (empty) => {
+    if (empty) void router.replace('/my-library')
+  },
+)
 
 // Device-folder book: resume right away — no network involved. Others wait for the auth check.
 const lastPlayedIsDeviceBook = (() => {
