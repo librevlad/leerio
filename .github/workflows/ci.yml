@@ -81,7 +81,7 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
         run: npm run build
       - name: Upload dist
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-dist
           path: app/dist
@@ -127,7 +127,7 @@ jobs:
         run: npx playwright test --grep-invert "@needs-books"
       - name: Upload test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: app/playwright-report/
@@ -312,7 +312,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: leerio-apk
           path: app/android/app/build/outputs/apk/release/app-release.apk
