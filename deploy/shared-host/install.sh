@@ -57,6 +57,14 @@ rollback() {
 }
 [ "${1:-}" = rollback ] && { rollback; exit; }
 
+# Whatever would stop it halfway is asked before anything is changed
+allowed=${ALLOWED_EMAILS:-}
+if [ ! -f /etc/leerio/env ] && [ -z "${allowed//[ ,]/}" ]; then
+  say "set ALLOWED_EMAILS for the first install: who may have an account, the owner first"; exit 1
+fi
+if ! grep -q '127.0.0.1:18610' "$CADDY" && [ "$(grep -c '^app.leerio.app {' "$CADDY")" != 1 ]; then
+  say "$CADDY has no site app.leerio.app to replace, or more than one"; exit 1
+fi
 free_mb=$(df --output=avail -m / | tail -1)
 [ "$free_mb" -gt 900 ] || { say "only $free_mb MB free, stopping"; exit 1; }
 id leerio >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin -d /var/lib/leerio leerio
@@ -88,12 +96,16 @@ if [ ! -f /etc/leerio/env ]; then
     { echo "JWT_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
       echo "GOOGLE_CLIENT_ID=$client"
       echo "CORS_ORIGINS=https://app.leerio.app"
-      echo "ALLOWED_EMAILS=${ALLOWED_EMAILS:?set ALLOWED_EMAILS for the first install}"
-      echo "LEERIO_ADMIN_EMAIL=${ALLOWED_EMAILS%%,*}"; } > /etc/leerio/env )
+      echo "ALLOWED_EMAILS=$ALLOWED_EMAILS"
+      echo "LEERIO_ADMIN_EMAIL=${ALLOWED_EMAILS%%,*}"; } > /etc/leerio/env.new )
+  mv /etc/leerio/env.new /etc/leerio/env
   say "new settings written, Google sign-in: $([ -n "$client" ] && echo yes || echo no)"
 fi
 
+grep -q '^ALLOWED_EMAILS=.*[^ ,]' /etc/leerio/env || say "ATTENTION: no ALLOWED_EMAILS in /etc/leerio/env, anyone may register"
+
 old=$(readlink "$BASE/current" 2>/dev/null || true)
+before=$(readlink "$BASE/previous" 2>/dev/null || true)
 [ -n "$old" ] && [ "$old" != "$rel" ] && ln -sfn "$old" "$BASE/previous"
 ln -sfn "$rel" "$BASE/current"
 install -m 644 "$rel/deploy/shared-host/leerio-api.service" /etc/systemd/system/leerio-api.service
@@ -102,7 +114,11 @@ systemctl enable -q leerio-api
 systemctl restart leerio-api
 if ! healthy; then
   say "the API did not answer"; journalctl -u leerio-api -n 20 --no-pager
-  if [ -L "$BASE/previous" ]; then rollback; else systemctl disable --now leerio-api; fi
+  if [ -L "$BASE/previous" ]; then
+    rollback || say "the previous version does not answer either"
+    # One step back is again the version before this one
+    if [ -n "$before" ]; then ln -sfn "$before" "$BASE/previous"; fi
+  else systemctl disable --now leerio-api; fi
   exit 1
 fi
 

@@ -133,7 +133,7 @@ describe('request (via api methods)', () => {
     expect(globalThis.fetch).toHaveBeenCalledWith(
       '/api/books/1',
       expect.objectContaining({
-        headers: { 'Content-Type': 'application/json', 'X-Leerio-App': '3', 'X-Leerio-Server': '' },
+        headers: { 'Content-Type': 'application/json', 'X-Leerio-App': '4', 'X-Leerio-Server': '' },
         credentials: 'include',
       }),
     )

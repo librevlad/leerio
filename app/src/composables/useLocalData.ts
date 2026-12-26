@@ -10,7 +10,7 @@
  *   const pct = await local.getProgress('book-123')  // 42
  */
 import { STORAGE } from '../constants/storage'
-import { isAbsentBook, movedBooks, type KnownBook } from '../utils/bookNumbers'
+import { isAbsentBook, maySame, movedBooks, type KnownBook } from '../utils/bookNumbers'
 import { deviceBook } from '../utils/deviceBook'
 import { exclusive } from '../utils/exclusive'
 import { assertOwnData, leaveFormerWindows, sessionAccount, tracked } from '../utils/sessionAccount'
@@ -320,9 +320,11 @@ const namedBook = (book: KnownBook): Book => ({
   ...deviceBook({ ...book, tracks: [] }),
   mp3_count: undefined,
   folder: book.folder,
+  category: book.category ?? '',
+  key: book.key,
 })
-const knownBook = ({ id, folder, title, author, category }: KnownBook): KnownBook => {
-  return { id, folder, title, author, category }
+const knownBook = ({ id, folder, title, author, category, key }: KnownBook): KnownBook => {
+  return { id, folder, title, author, category, key }
 }
 
 async function readCatalog(): Promise<Book[]> {
@@ -945,7 +947,7 @@ export function useLocalData() {
    */
   async function rememberBook(book: Book): Promise<boolean> {
     const known = isCatalogBook(book.id) ? (await numberedBooks()).get(book.id) : undefined
-    if (known?.folder && book.folder && known.folder !== book.folder) return false
+    if (known?.folder && book.folder && !maySame(known, book)) return false
     // A copy without Vue's proxies, which IndexedDB refuses
     await set(book.id, JSON.parse(JSON.stringify(book)), booksStore)
     return true
@@ -954,7 +956,7 @@ export function useLocalData() {
   const hasAbsentBooks = async () => (await keys(booksStore)).some((id) => isAbsentBook(String(id)))
 
   async function getSeenBook(bookId: string): Promise<Book | undefined> {
-    return get<Book>(bookId, booksStore)
+    return (await get<Book>(bookId, booksStore)) ?? (await readCatalog()).find(({ id }) => id === bookId)
   }
 
   /** Every book this device has met */

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearAll } from '../test/idbMemory'
 import type { Book, Track } from '../types'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
@@ -49,6 +50,7 @@ const audioFiles = () => [...disk.keys()].filter((path) => path.startsWith('leer
 
 beforeEach(() => {
   disk.clear()
+  clearAll()
   api.getBooks.mockReset().mockResolvedValue([])
   api.getUserBooks.mockReset().mockResolvedValue([])
   downloadFile.mockReset().mockImplementation(async ({ url, path }) => void disk.set(path, url))
@@ -193,9 +195,9 @@ describe('useDownloads', () => {
 
     await renumber([{ ...viy, id: '7' }], null)
     expect(await sound('7')).toBe('/audio/8/1')
-    expect(await sound('was:Кобзар')).toBe('/audio/7/1')
-    expect(disk.get(dl.coverOf('was:Кобзар')!)).toBe('/cover/7')
-    expect(await useLocalData().getTrackMeta('was:Кобзар')).toEqual(tracks)
+    expect(await sound('was:/Кобзар')).toBe('/audio/7/1')
+    expect(disk.get(dl.coverOf('was:/Кобзар')!)).toBe('/cover/7')
+    expect(await useLocalData().getTrackMeta('was:/Кобзар')).toEqual(tracks)
 
     await renumber([kobzar, { ...viy, id: '1' }], null)
     expect(await sound('1')).toBe('/audio/8/1')
@@ -207,5 +209,24 @@ describe('useDownloads', () => {
     expect(await sound('1')).toBe('/audio/8/1')
     await dl.deleteBook('8')
     expect(await sound('1')).toBe('/audio/8/1')
+  })
+
+  it('the sound of a book does not go over to one whose folder has the same name in another category', async () => {
+    const one = { ...book, id: '1', category: 'Бизнес', folder: 'Двойник', key: 'a' }
+    const two = { ...book, id: '2', category: 'Саморазвитие', folder: 'Двойник', key: 'b' }
+    const dl = await openApp()
+    const { renumber, useLocalData } = await import('./useLocalData')
+    await useLocalData().setBooks([one, two], null)
+    await dl.downloadBook(one, tracks)
+    await renumber([{ ...two, id: '1' }], null)
+    expect(dl.isBookDownloaded('1')).toBe(false)
+    await renumber(
+      [
+        { ...two, id: '1' },
+        { ...one, id: '9' },
+      ],
+      null,
+    )
+    expect(dl.isBookDownloaded('9')).toBe(true)
   })
 })

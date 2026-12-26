@@ -169,6 +169,7 @@ def _enrich_catalog_book(
 
     result = {
         "id": str(book_id),
+        "key": db.book_key(b),
         "folder": b["folder"],
         "category": cat_name,
         "category_color": cat_info["color"] if cat_info else "#94a3b8",
@@ -414,8 +415,8 @@ _all_origins = list({o.strip() for o in _cors_origins} | set(_apk_origins))
 
 # ── Earlier versions of the app ───────────────────────────────────
 # They write a record whole, whatever it replaces, and take a record this server does not have for a deleted one.
-# A book is a number to them, whichever server gave it
-APP_PROTOCOL = "3"
+# A book is a number to them, whichever server gave it, or a folder, whichever category that is in
+APP_PROTOCOL = "4"
 _GOES_BY_NUMBERS = re.compile(
     r"/api/(user/(?!books)|audio/|books(/(?!.*/cover$)|$)"
     r"|(progress|quotes|collections|tags|history|dashboard|recommendations|sessions|analytics)(/|$))"
@@ -437,6 +438,11 @@ async def know_whose_numbers(request: Request, call_next):
         here = db.whose_numbers() if by_numbers else server
         # A chapter goes on playing while books are added
         if server != here and not (is_sound and server.split(".")[0] == here.split(".")[0]):
+            return JSONResponse(status_code=412, content={"detail": "Another server"})
+    elif request.url.path.startswith("/api/books/"):
+        # A cover: whoever does not say whose number it is, like a page with a link, gets the one of here
+        server = request.query_params.get("server")
+        if server and server.split(".")[0] != db.whose_numbers().split(".")[0]:
             return JSONResponse(status_code=412, content={"detail": "Another server"})
     return await call_next(request)
 
@@ -503,12 +509,16 @@ def _account(user: dict) -> dict:
     }
 
 
+def _check_allowed(email: str):
+    if not db.is_email_allowed(email):
+        raise HTTPException(403, "Registration is not allowed for this email")
+
+
 @app.post("/api/auth/google")
 @limiter.limit("10/minute")
 def auth_google(request: Request, req: GoogleAuthRequest):
     info = verify_google_token(req.id_token)
-    if not db.is_email_allowed(info["email"]):
-        raise HTTPException(403, "Registration is not allowed for this email")
+    _check_allowed(info["email"])
     user = db.create_or_update_user(info["email"], info["name"], info["picture"])
     response = JSONResponse(content=_account(user))
     set_auth_cookie(response, user["user_id"], request)
@@ -678,6 +688,7 @@ async def auth_register(request: Request, body: RegisterRequest):
         raise HTTPException(400, "Invalid email format")
     if len(password) < 8 or len(password) > 128:
         raise HTTPException(400, "Password must be 8-128 characters")
+    _check_allowed(email)
 
     existing = db.get_user_by_email(email)
     if existing and existing.get("active", 1):
@@ -697,6 +708,7 @@ async def auth_register(request: Request, body: RegisterRequest):
 @limiter.limit("10/minute")
 async def auth_verify_email(request: Request, body: CodeRequest, response: Response):
     email = body.email.strip().lower()
+    _check_allowed(email)
     if not db.verify_code(email, body.code, "email_verify"):
         raise HTTPException(400, "Invalid or expired code")
 
@@ -1239,6 +1251,7 @@ def get_book(book_id: str, user: dict | None = Depends(get_optional_user)):
 
     enriched = {
         "id": str(bid),
+        "key": db.book_key(b),
         "folder": b["folder"],
         "category": cat_name,
         "category_color": cat_info["color"] if cat_info else "#94a3b8",

@@ -2,7 +2,7 @@
  * Whatever is kept about a book stays with that book, by whatever numbers the servers know their books. The app runs
  * with its real requests; the server answers in any order, and is another one from some moment on.
  */
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAll, createStore, storage } from '../test/idbMemory'
 import { fakeServer } from '../test/server'
 import type { Book } from '../types'
@@ -15,8 +15,18 @@ type Catalog = {
   accounts: Record<string, ReturnType<typeof fakeServer>>
 }
 const NAMES = ['Кобзар', 'Вий', 'Кайдаш', 'Мойсей', 'Тигролови']
-const bookOf = (name: string, id: string) =>
-  ({ id, title: name, author: name, folder: `${name} - ${name}`, category: 'К' }) as Book
+/** Two lie in folders of one name in two categories, two in folders the library shows as one */
+const PLACES: Record<string, [string, string, string]> = {
+  Кобзар: ['Поезія', 'Двійник', 'Поезія/Двійник'],
+  Вий: ['Проза', 'Двійник', 'Проза/Двійник'],
+  Кайдаш: ['Проза', 'Дубль', 'Проза/Дубль'],
+  Мойсей: ['Проза', 'Дубль', 'books/Дубль'],
+  Тигролови: ['Проза', 'Тигролови', 'Проза/Тигролови'],
+}
+const bookOf = (name: string, id: string) => {
+  const [category, folder, key] = PLACES[name]!
+  return { id, title: name, author: name, folder, category, key } as Book
+}
 
 let server: Catalog
 let cookie: string | null
@@ -158,12 +168,12 @@ async function write(app: App, book: Book, word = '') {
   if (!shelf) await app.records.addCollection(title, [id])
 }
 
-/** What the number means here: by the catalog of the server, or by the name of a book it does not have */
-const means = (id: string) => (id.startsWith('was:') ? id.slice(4).split(' - ')[0] : nameOf(id))
-
 /** Each record is about the book whose name it holds. Returns the names found, by the kind of record */
 async function inPlace(app: App) {
   const found: Record<string, string[]> = {}
+  const seen = new Map((await app.local.getKnownBooks()).map(({ id, title }) => [id, title]))
+  /** What the number means here: by the catalog of the server, or by the name of a book it does not have */
+  const means = (id: string) => (id.startsWith('was:') ? seen.get(id) : nameOf(id))
   const see = (kind: string, id: string, text: string) => {
     const names = NAMES.filter((name) => text.includes(name))
     expect(names, `${kind} of ${means(id)} (${id}): ${text}`).toEqual([means(id)])
@@ -274,6 +284,72 @@ for (const person of ['anna', null]) {
     })
   }
 }
+
+/** From one server to the next, the catalog taken twice on each */
+async function goThrough(...servers: Record<string, string>[]) {
+  for (const [i, numbers] of servers.entries()) {
+    server = serverOf(`next ${i}`, numbers)
+    for (let twice = 0; twice < 2; twice++) await (await start((app) => [app.catalog()])).sync()
+    await turns(10)
+    const found = await inPlace(await start())
+    expect(found.notes!.sort()).toEqual(['Вий', 'Кобзар'])
+    expect(found.ratings!.sort()).toEqual(['Вий', 'Кобзар'])
+    inPlaceThere('anna')
+    expect(Object.keys(server.accounts.anna!.data.notes).sort()).toEqual(Object.values(numbers).sort())
+  }
+}
+async function writesAboutBoth(person: string | null = 'anna') {
+  server = serverOf('one', { Кобзар: '1', Вий: '2' })
+  const app = await start()
+  if (person) await app.auth.loginWithPassword(person, 'x')
+  await app.catalog()
+  for (const id of ['1', '2']) await write(app, (await app.open(id))!)
+  await app.sync()
+}
+
+describe('two folders of one name in two categories', () => {
+  it('a server that has one of them gives it nothing of the other, which waits for its own', async () => {
+    await writesAboutBoth()
+    await goThrough({ Вий: '7' }, { Вий: '7', Кобзар: '3' }, { Кобзар: '7' }, { Кобзар: '2', Вий: '1' })
+  })
+
+  it('a server that has none at first, then both', async () => {
+    await writesAboutBoth()
+    await goThrough({}, { Вий: '1', Кобзар: '2' })
+  })
+
+  it('books of an earlier version, of which no more than the category and the folder is known', async () => {
+    await writesAboutBoth()
+    const meta = createStore('leerio-books-meta')
+    for (const [key, value] of [...meta]) {
+      const plain = (book: Book) => ({ ...book, key: undefined })
+      meta.set(key, Array.isArray(value) ? value.map(plain) : plain(value as Book))
+    }
+    localStorage.removeItem('leerio_server')
+    await goThrough({ Вий: '1' }, { Вий: '1', Кобзар: '2' })
+  })
+})
+
+it('two books the library shows under one folder: it opens, once, and each keeps its own', async () => {
+  server = serverOf('one', { Кайдаш: '1', Мойсей: '2' })
+  const app = await start((a) => [a.catalog()])
+  for (const id of ['1', '2']) await write(app, (await app.open(id))!)
+  await app.catalog()
+  expect(reloads).toBe(0)
+  for (const numbers of [{ Мойсей: '1' }, { Кайдаш: '2', Мойсей: '1' }]) {
+    server = serverOf(`next ${Object.keys(numbers).length}`, numbers as Record<string, string>)
+    const found = await inPlace(await start((a) => [a.catalog()]))
+    expect(found.notes!.sort()).toEqual(['Кайдаш', 'Мойсей'])
+  }
+})
+
+it('without a connection a book opens by its new number, though it was opened by the former one only', async () => {
+  await annaWrites()
+  server = serverOf('two', SWAPPED)
+  await start((app) => [app.catalog()])
+  online = false
+  expect((await (await openApp()).local.getSeenBook('3'))?.title).toBe('Кобзар')
+})
 
 it('an earlier version kept the catalog among the answers of the server only', async () => {
   await annaWrites()
