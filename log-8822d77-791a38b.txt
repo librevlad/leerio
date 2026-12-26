@@ -1,0 +1,80 @@
+
+Running 8 tests using 1 worker
+
+WALK 8822d77 791a38b-anna-library-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK 8822d77 numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK 8822d77 791a38b-anna-library-swap /library new build → /library
+WALK 8822d77 791a38b-anna-library-swap /library new build → /library
+WALK 8822d77 791a38b-anna-library-swap /library new build → /library
+WALK 8822d77 791a38b-anna-library-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-anna-library-swap BAD | device: ["notes «\"перша\"» at Мастер и Маргарита 11","notes «\"третя\"» at Кобзар 01","tags «[\"перша\"]» at Мастер и Маргарита 11","tags «[\"третя\"]» at Кобзар 01","ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined","shelf «Полиця перша» at Мастер и Маргарита 11","shelf «Полиця третя» at Кобзар 01","place «1 7» at Кобзар 01","place «2 12» at Мастер и Маргарита 11"] | server: ["перша: [\"третя\",null,[\"третя\"]]","третя: [\"перша\",null,[\"перша\"]]"]
+  ✓  1 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /library first, swap numbers (50.3s)
+WALK 8822d77 791a38b-anna-book1-swap BEFORE ["ratings: only 0","quote «цитата третя» at ?undefined","quote «цитата перша» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK 8822d77 numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK 8822d77 791a38b-anna-book1-swap /book/1 new build → /book/1
+WALK 8822d77 791a38b-anna-book1-swap /book/1 new build → /book/1
+WALK 8822d77 791a38b-anna-book1-swap /library new build → /library
+WALK 8822d77 791a38b-anna-book1-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-anna-book1-swap BAD | device: ["notes «\"перша\"» at Мастер и Маргарита 11","notes «\"третя\"» at Кобзар 01","tags «[\"перша\"]» at Мастер и Маргарита 11","tags «[\"третя\"]» at Кобзар 01","ratings: only 0","quote «цитата третя» at ?undefined","quote «цитата перша» at ?undefined","shelf «Полиця перша» at Мастер и Маргарита 11","shelf «Полиця третя» at Кобзар 01","place «1 7» at Кобзар 01","place «2 12» at Мастер и Маргарита 11"] | server: ["перша: [\"третя\",null,[\"третя\"]]","третя: [\"перша\",null,[\"перша\"]]"]
+  ✓  2 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /book/1 first, swap numbers (53.3s)
+WALK 8822d77 791a38b-anna-book3-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK 8822d77 numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK 8822d77 791a38b-anna-book3-swap /book/3 new build → /book/3
+WALK 8822d77 791a38b-anna-book3-swap /book/3 new build → /book/3
+WALK 8822d77 791a38b-anna-book3-swap /library new build → /library
+WALK 8822d77 791a38b-anna-book3-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-anna-book3-swap BAD | device: ["notes «\"перша\"» at Мастер и Маргарита 11","notes «\"третя\"» at Кобзар 01","tags «[\"перша\"]» at Мастер и Маргарита 11","tags «[\"третя\"]» at Кобзар 01","ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined","shelf «Полиця перша» at Мастер и Маргарита 11","shelf «Полиця третя» at Кобзар 01","place «1 7» at Кобзар 01","place «2 12» at Мастер и Маргарита 11"] | server: ["перша: [\"третя\",null,[\"третя\"]]","третя: [\"перша\",null,[\"перша\"]]"]
+  ✓  3 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /book/3 first, swap numbers (48.7s)
+WALK 8822d77 791a38b-anna-my-library-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK 8822d77 numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK 8822d77 791a38b-anna-my-library-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-anna-my-library-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-anna-my-library-swap /library new build → /library
+WALK 8822d77 791a38b-anna-my-library-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-anna-my-library-swap BAD | device: ["notes «\"перша\"» at Мастер и Маргарита 11","notes «\"третя\"» at Кобзар 01","tags «[\"перша\"]» at Мастер и Маргарита 11","tags «[\"третя\"]» at Кобзар 01","ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined","shelf «Полиця перша» at Мастер и Маргарита 11","shelf «Полиця третя» at Кобзар 01","place «1 7» at Кобзар 01","place «2 12» at Мастер и Маргарита 11"] | server: ["перша: [\"третя\",null,[\"третя\"]]","третя: [\"перша\",null,[\"перша\"]]"]
+  ✓  4 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /my-library first, swap numbers (48.3s)
+WALK 8822d77 791a38b-guest-book1-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK 8822d77 numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK 8822d77 791a38b-guest-book1-swap /book/1 new build → /book/1
+WALK 8822d77 791a38b-guest-book1-swap /book/1 new build → /book/1
+WALK 8822d77 791a38b-guest-book1-swap /library new build → /library
+WALK 8822d77 791a38b-guest-book1-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-guest-book1-swap BAD | device: ["notes «\"перша\"» at Мастер и Маргарита 11","notes «\"третя\"» at Кобзар 01","tags «[\"перша\"]» at Мастер и Маргарита 11","tags «[\"третя\"]» at Кобзар 01","rating «5» at Мастер и Маргарита 11","rating «2» at Кобзар 01","place «1 7» at Кобзар 01","place «2 12» at Мастер и Маргарита 11"] | server: []
+  ✓  5 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, guest, /book/1 first, swap numbers (45.2s)
+WALK 8822d77 791a38b-guest-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK 8822d77 numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK 8822d77 791a38b-guest-library-swap /library new build → /library
+WALK 8822d77 791a38b-guest-library-swap /library new build → /library
+WALK 8822d77 791a38b-guest-library-swap /library new build → /library
+WALK 8822d77 791a38b-guest-library-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-guest-library-swap BAD | device: ["notes «\"перша\"» at Мастер и Маргарита 11","notes «\"третя\"» at Кобзар 01","tags «[\"перша\"]» at Мастер и Маргарита 11","tags «[\"третя\"]» at Кобзар 01","rating «5» at Мастер и Маргарита 11","rating «2» at Кобзар 01","place «1 7» at Кобзар 01","place «2 12» at Мастер и Маргарита 11"] | server: []
+  ✓  6 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, guest, /library first, swap numbers (45.4s)
+WALK 8822d77 791a38b-anna-2-book3-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK 8822d77 numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK 8822d77 791a38b-anna-2-book3-swap /book/3 new build → /book/3
+WALK 8822d77 791a38b-anna-2-book3-swap /book/3 new build → /book/3
+WALK 8822d77 791a38b-anna-2-book3-swap /library new build → /library
+WALK 8822d77 791a38b-anna-2-book3-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-anna-2-book3-swap BAD | device: ["notes «\"перша\"» at Мастер и Маргарита 11","notes «\"третя\"» at Кобзар 01","tags «[\"перша\"]» at Мастер и Маргарита 11","tags «[\"третя\"]» at Кобзар 01","ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined","shelf «Полиця перша» at Мастер и Маргарита 11","shelf «Полиця третя» at Кобзар 01","place «1 7» at Кобзар 01","place «2 12» at Мастер и Маргарита 11"] | server: ["перша: [\"третя\",null,[\"третя\"]]","третя: [\"перша\",null,[\"перша\"]]"]
+  ✓  7 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna-2, /book/3 first, swap numbers (51.8s)
+WALK 8822d77 791a38b-tab-library-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK 8822d77 numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK 8822d77 791a38b-tab-library-swap /library new build → /library
+WALK 8822d77 791a38b-tab-library-swap /library new build → /library
+WALK 8822d77 791a38b-tab-library-swap /library new build → /library
+WALK 8822d77 791a38b-tab-library-swap /my-library new build → /my-library
+WALK 8822d77 791a38b-tab-library-swap the open window has the new build http://localhost:8000/book/3
+WALK 8822d77 791a38b-tab-library-swap BAD | device: ["notes «\"перша\"» at Мастер и Маргарита 11","notes «\"третя\"» at Кобзар 01","tags «[\"перша\"]» at Мастер и Маргарита 11","tags «[\"третя\"]» at Кобзар 01","ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined","shelf «Полиця перша» at Мастер и Маргарита 11","shelf «Полиця третя» at Кобзар 01","place «1 7» at Кобзар 01","place «2 12» at Мастер и Маргарита 11"] | server: ["перша: [\"третя\",null,[\"третя\"]]","третя: [\"перша\",null,[\"перша\"]]"]
+  ✓  8 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, tab, /library first, swap numbers (51.4s)
+
+  Slow test file: [phone] › e2e/walk/accept6.spec.ts (6.6m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  8 passed (6.6m)

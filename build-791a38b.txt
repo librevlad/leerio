@@ -1,0 +1,66 @@
+
+> web@2.1.0 build
+> vue-tsc -b && vite build
+
+[36mvite v7.3.1 [32mbuilding client environment for production...[36m[39m
+transforming...
+[32m✓[39m 180 modules transformed.
+rendering chunks...
+[33m[plugin vite:reporter] 
+(!) /tmp/v/791a38b/app/src/api.ts is dynamically imported by /tmp/v/791a38b/app/src/App.vue?vue&type=script&setup=true&lang.ts but also statically imported by /tmp/v/791a38b/app/src/components/book/BookActions.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/components/book/BookChapters.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/components/player/FullscreenPlayer.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/components/shared/BookCard.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/components/shared/PaywallModal.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/components/upload/TTSTab.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/components/upload/UploadTab.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/composables/useAuth.ts, /tmp/v/791a38b/app/src/composables/useBooks.ts, /tmp/v/791a38b/app/src/composables/useCategories.ts, /tmp/v/791a38b/app/src/composables/useDownloads.ts, /tmp/v/791a38b/app/src/composables/usePlayer.ts, /tmp/v/791a38b/app/src/composables/useSync.ts, /tmp/v/791a38b/app/src/composables/useUserBooks.ts, /tmp/v/791a38b/app/src/composables/useYouTubeImport.ts, /tmp/v/791a38b/app/src/views/BookDetailView.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/views/HistoryView.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/views/MyLibraryView.vue?vue&type=script&setup=true&lang.ts, /tmp/v/791a38b/app/src/views/SettingsView.vue?vue&type=script&setup=true&lang.ts, dynamic import will not move module into another chunk.
+[39m
+[33m[plugin vite:reporter] 
+(!) /tmp/v/791a38b/app/src/i18n/index.ts is dynamically imported by /tmp/v/791a38b/app/src/composables/useNetwork.ts, /tmp/v/791a38b/app/src/composables/usePlayer.ts, /tmp/v/791a38b/app/src/router.ts but also statically imported by /tmp/v/791a38b/app/src/composables/useLocale.ts, /tmp/v/791a38b/app/src/main.ts, dynamic import will not move module into another chunk.
+[39m
+computing gzip size...
+[2mdist/[22m[32mindex.html                                                           [39m[1m[2m  2.09 kB[22m[1m[22m[2m │ gzip:   0.87 kB[22m
+[2mdist/[22m[2massets/[22m[32mworker-BAOIWoxA.js                                            [39m[1m[2m  2.53 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[35mLoginView-CkqvlwXs.css                                        [39m[1m[2m  0.18 kB[22m[1m[22m[2m │ gzip:   0.13 kB[22m
+[2mdist/[22m[2massets/[22m[35mAddBookFab-CWztYVor.css                                       [39m[1m[2m  0.48 kB[22m[1m[22m[2m │ gzip:   0.20 kB[22m
+[2mdist/[22m[2massets/[22m[35mDmcaView-By3IpJIr.css                                         [39m[1m[2m  0.94 kB[22m[1m[22m[2m │ gzip:   0.35 kB[22m
+[2mdist/[22m[2massets/[22m[35mSettingsView--h0A1Nvh.css                                     [39m[1m[2m  2.43 kB[22m[1m[22m[2m │ gzip:   0.74 kB[22m
+[2mdist/[22m[2massets/[22m[35mLandingView-BxWwAIfx.css                                      [39m[1m[2m  2.88 kB[22m[1m[22m[2m │ gzip:   0.88 kB[22m
+[2mdist/[22m[2massets/[22m[35mindex-DD0s-9as.css                                            [39m[1m[2m 66.56 kB[22m[1m[22m[2m │ gzip:  12.56 kB[22m
+[2mdist/[22m[2massets/[22m[36mpackage-BwySb0UE.js                                           [39m[1m[2m  0.03 kB[22m[1m[22m[2m │ gzip:   0.05 kB[22m
+[2mdist/[22m[2massets/[22m[36m_plugin-vue_export-helper-DlAUqK2U.js                         [39m[1m[2m  0.09 kB[22m[1m[22m[2m │ gzip:   0.10 kB[22m
+[2mdist/[22m[2massets/[22m[36mProgressBar.vue_vue_type_script_setup_true_lang-cV34jOe5.js   [39m[1m[2m  0.62 kB[22m[1m[22m[2m │ gzip:   0.42 kB[22m
+[2mdist/[22m[2massets/[22m[36museUserBooks-C9uL6vfh.js                                      [39m[1m[2m  0.64 kB[22m[1m[22m[2m │ gzip:   0.36 kB[22m
+[2mdist/[22m[2massets/[22m[36mweb-xvdITVpk.js                                               [39m[1m[2m  0.83 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
+[2mdist/[22m[2massets/[22m[36mNotFoundView-CCexAVcb.js                                      [39m[1m[2m  1.38 kB[22m[1m[22m[2m │ gzip:   0.77 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-607UPNXL.js                                             [39m[1m[2m  1.79 kB[22m[1m[22m[2m │ gzip:   0.93 kB[22m
+[2mdist/[22m[2massets/[22m[36musePullToRefresh-Cfp7p5xx.js                                  [39m[1m[2m  2.35 kB[22m[1m[22m[2m │ gzip:   1.14 kB[22m
+[2mdist/[22m[2massets/[22m[36mLandingView-D0UFH3C9.js                                       [39m[1m[2m  2.90 kB[22m[1m[22m[2m │ gzip:   1.24 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-CUxsIblL.js                                             [39m[1m[2m  3.11 kB[22m[1m[22m[2m │ gzip:   1.26 kB[22m
+[2mdist/[22m[2massets/[22m[36mDmcaView-CmP0HHif.js                                          [39m[1m[2m  3.18 kB[22m[1m[22m[2m │ gzip:   1.22 kB[22m
+[2mdist/[22m[2massets/[22m[36mCloudView-C3C3p-k_.js                                         [39m[1m[2m  4.32 kB[22m[1m[22m[2m │ gzip:   1.85 kB[22m
+[2mdist/[22m[2massets/[22m[36mCarModeView-BGZNXTAU.js                                       [39m[1m[2m  4.64 kB[22m[1m[22m[2m │ gzip:   1.90 kB[22m
+[2mdist/[22m[2massets/[22m[36mScanResultsView-CTXFiNIx.js                                   [39m[1m[2m  4.75 kB[22m[1m[22m[2m │ gzip:   2.09 kB[22m
+[2mdist/[22m[2massets/[22m[36mMemoryView-BMMuNyg7.js                                        [39m[1m[2m  4.80 kB[22m[1m[22m[2m │ gzip:   2.10 kB[22m
+[2mdist/[22m[2massets/[22m[36museCloud-BNdXiV-r.js                                          [39m[1m[2m  5.74 kB[22m[1m[22m[2m │ gzip:   2.63 kB[22m
+[2mdist/[22m[2massets/[22m[36mworkbox-window.prod.es5-BIl4cyR9.js                           [39m[1m[2m  5.76 kB[22m[1m[22m[2m │ gzip:   2.37 kB[22m
+[2mdist/[22m[2massets/[22m[36mAddBookFab-CG1FkVtX.js                                        [39m[1m[2m  5.83 kB[22m[1m[22m[2m │ gzip:   1.84 kB[22m
+[2mdist/[22m[2massets/[22m[36mPaywallModal.vue_vue_type_script_setup_true_lang-DWsCO62i.js  [39m[1m[2m  6.90 kB[22m[1m[22m[2m │ gzip:   2.53 kB[22m
+[2mdist/[22m[2massets/[22m[36mWelcomeView-DqheuEpB.js                                       [39m[1m[2m  7.62 kB[22m[1m[22m[2m │ gzip:   2.81 kB[22m
+[2mdist/[22m[2massets/[22m[36mHistoryView-BpooTN7I.js                                       [39m[1m[2m  7.73 kB[22m[1m[22m[2m │ gzip:   3.38 kB[22m
+[2mdist/[22m[2massets/[22m[36mweb-B5ptSKcB.js                                               [39m[1m[2m  8.68 kB[22m[1m[22m[2m │ gzip:   2.96 kB[22m
+[2mdist/[22m[2massets/[22m[36mMyLibraryView-CWB-548F.js                                     [39m[1m[2m  9.94 kB[22m[1m[22m[2m │ gzip:   3.74 kB[22m
+[2mdist/[22m[2massets/[22m[36mYouTubeImportView-CDsGs1c-.js                                 [39m[1m[2m 10.50 kB[22m[1m[22m[2m │ gzip:   4.21 kB[22m
+[2mdist/[22m[2massets/[22m[36mNarrateView-D3KGBgX1.js                                       [39m[1m[2m 11.81 kB[22m[1m[22m[2m │ gzip:   4.20 kB[22m
+[2mdist/[22m[2massets/[22m[36mLoginView-CLMcrt3J.js                                         [39m[1m[2m 12.50 kB[22m[1m[22m[2m │ gzip:   3.48 kB[22m
+[2mdist/[22m[2massets/[22m[36mLibraryView-DNEv5uIH.js                                       [39m[1m[2m 13.95 kB[22m[1m[22m[2m │ gzip:   4.97 kB[22m
+[2mdist/[22m[2massets/[22m[36museNarration-CdV56Puv.js                                      [39m[1m[2m 15.85 kB[22m[1m[22m[2m │ gzip:   6.72 kB[22m
+[2mdist/[22m[2massets/[22m[36mBookDetailView-BRPRShJc.js                                    [39m[1m[2m 19.44 kB[22m[1m[22m[2m │ gzip:   6.34 kB[22m
+[2mdist/[22m[2massets/[22m[36mUploadView-Bms2deWg.js                                        [39m[1m[2m 20.87 kB[22m[1m[22m[2m │ gzip:   5.96 kB[22m
+[2mdist/[22m[2massets/[22m[36mSettingsView-aF_3khfz.js                                      [39m[1m[2m 23.41 kB[22m[1m[22m[2m │ gzip:   7.26 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-B0ulQDLc.js                                             [39m[1m[2m392.50 kB[22m[1m[22m[2m │ gzip: 128.64 kB[22m
+[32m✓ built in 5.68s[39m
+Browserslist: browsers data (caniuse-lite) is 10 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+
+[36mPWA v1.2.0[39m
+mode      [35mgenerateSW[39m
+precache  [32m44 entries[39m [2m(967.85 KiB)[22m
+files generated
+  [2mdist/sw.js[22m
+  [2mdist/workbox-324e4799.js[22m
