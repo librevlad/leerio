@@ -1,0 +1,94 @@
+
+Running 10 tests using 1 worker
+
+WALK new 9621bba-anna-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 9621bba-anna-library-swap /library OLD build → /library
+WALK new 9621bba-anna-library-swap /library new build → /library
+WALK new 9621bba-anna-library-swap /library new build → /library
+WALK new 9621bba-anna-library-swap /my-library new build → /my-library
+WALK new 9621bba-anna-library-swap OK | device: [] | server: []
+  ✓   1 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, anna, /library first, swap numbers (50.4s)
+WALK new 9621bba-anna-book1-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 9621bba-anna-book1-swap /book/1 OLD build → /book/1
+WALK new 9621bba-anna-book1-swap /book/1 new build → /book/3
+WALK new 9621bba-anna-book1-swap /library new build → /library
+WALK new 9621bba-anna-book1-swap /my-library new build → /my-library
+WALK new 9621bba-anna-book1-swap OK | device: [] | server: []
+  ✓   2 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, anna, /book/1 first, swap numbers (49.7s)
+WALK new 9621bba-anna-book3-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 9621bba-anna-book3-swap /book/3 OLD build → /book/3
+WALK new 9621bba-anna-book3-swap /book/3 new build → /book/1
+WALK new 9621bba-anna-book3-swap /library new build → /library
+WALK new 9621bba-anna-book3-swap /my-library new build → /my-library
+WALK new 9621bba-anna-book3-swap OK | device: [] | server: []
+  ✓   3 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, anna, /book/3 first, swap numbers (49.4s)
+WALK new 9621bba-anna-my-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 9621bba-anna-my-library-swap /my-library OLD build → /my-library
+WALK new 9621bba-anna-my-library-swap /my-library new build → /my-library
+WALK new 9621bba-anna-my-library-swap /library new build → /library
+WALK new 9621bba-anna-my-library-swap /my-library new build → /my-library
+WALK new 9621bba-anna-my-library-swap OK | device: [] | server: []
+  ✓   4 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, anna, /my-library first, swap numbers (49.3s)
+WALK new 9621bba-guest-book1-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 9621bba-guest-book1-swap /book/1 OLD build → /book/1
+WALK new 9621bba-guest-book1-swap /book/1 new build → /book/3
+WALK new 9621bba-guest-book1-swap /library new build → /library
+WALK new 9621bba-guest-book1-swap /my-library new build → /my-library
+WALK new 9621bba-guest-book1-swap OK | device: [] | server: []
+  ✓   5 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, guest, /book/1 first, swap numbers (46.4s)
+WALK new 9621bba-guest-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 9621bba-guest-library-swap /library OLD build → /library
+WALK new 9621bba-guest-library-swap /library new build → /library
+WALK new 9621bba-guest-library-swap /library new build → /library
+WALK new 9621bba-guest-library-swap /my-library new build → /my-library
+WALK new 9621bba-guest-library-swap OK | device: [] | server: []
+  ✓   6 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, guest, /library first, swap numbers (46.5s)
+WALK new 9621bba-anna-2-book3-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 9621bba-anna-2-book3-swap /book/3 OLD build → /book/3
+WALK new 9621bba-anna-2-book3-swap /book/3 new build → /book/3
+WALK new 9621bba-anna-2-book3-swap /library new build → /library
+WALK new 9621bba-anna-2-book3-swap /my-library new build → /my-library
+WALK new 9621bba-anna-2-book3-swap OK | device: [] | server: []
+  ✓   7 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, anna-2, /book/3 first, swap numbers (53.0s)
+WALK new 9621bba-anna-library-fresh BEFORE []
+WALK new 9621bba-anna-library-fresh /library OLD build → /library
+WALK new 9621bba-anna-library-fresh /library new build → /library
+WALK new 9621bba-anna-library-fresh /library new build → /library
+WALK new 9621bba-anna-library-fresh /my-library new build → /my-library
+WALK new 9621bba-anna-library-fresh OK | device: [] | server: []
+  ✓   8 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, anna, /library first, fresh numbers (49.8s)
+WALK new 9621bba-guest-book1-fresh BEFORE []
+WALK new 9621bba-guest-book1-fresh /book/1 OLD build → /book/1
+WALK new 9621bba-guest-book1-fresh /book/1 new build → /book/231478560313531
+WALK new 9621bba-guest-book1-fresh /library new build → /library
+WALK new 9621bba-guest-book1-fresh /my-library new build → /my-library
+WALK new 9621bba-guest-book1-fresh OK | device: [] | server: []
+  ✓   9 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, guest, /book/1 first, fresh numbers (45.8s)
+WALK new 9621bba-tab-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 9621bba-tab-library-swap /library OLD build → /library
+WALK new 9621bba-tab-library-swap /library new build → /library
+WALK new 9621bba-tab-library-swap /library new build → /library
+WALK new 9621bba-tab-library-swap /my-library new build → /my-library
+WALK new 9621bba-tab-library-swap the open window has the new build http://localhost:8000/book/3
+WALK new 9621bba-tab-library-swap OK | device: [] | server: []
+  ✓  10 [phone] › e2e/walk/accept6.spec.ts:89:3 › 9621bba, tab, /library first, swap numbers (52.6s)
+
+  Slow test file: [phone] › e2e/walk/accept6.spec.ts (8.2m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  10 passed (8.2m)
