@@ -1,0 +1,88 @@
+old
+Signer #1 certificate SHA-256 digest: 9955918d29faae6e5a27063f7d9d7c41e1ac932b13570f6685b82e143ea81f43
+new-debug
+Signer #1 certificate SHA-256 digest: 9955918d29faae6e5a27063f7d9d7c41e1ac932b13570f6685b82e143ea81f43
+foreign
+Signer #1 certificate SHA-256 digest: 1cfe9c2779418ecc9393c3dc389582a1a577c9bcf89716145fd33900fcff3aa8
+new-release
+Signer #1 certificate SHA-256 digest: 9955918d29faae6e5a27063f7d9d7c41e1ac932b13570f6685b82e143ea81f43
+/tmp/a/./: 9 files pushed, 0 skipped. 1.0 MB/s (75060 bytes in 0.071s)
+O'Reilly - Ёжик в тумане й
+Кабейн Оливия - Харизма
+Трейси Брайан - Нет оправданий!
+== old
+Performing Streamed Install
+Success
+seeded 3
+== look
+link steady
+  AC powered: true   level: 100 
+    versionCode=1 minSdk=24 targetSdk=36
+    versionName=1.0
+    flags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ALLOW_BACKUP ]
+    lastUpdateTime=2026-12-26 16:33:49
+    signatures=PackageSignatures{2c36dfe version:2, signatures:[2f3c62a2], past signatures:[]}
+        android.permission.READ_MEDIA_AUDIO: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+Aidford 
+4852	app_webview
+32	shared_prefs
+16	files
+run-as refused
+/dev/block/dm-46   6082144 1029640   4910292  18% /data/user/0
+  mCurrentFocus=Window{87d8dde u0 com.leerio.app/com.leerio.app.MainActivity}
+== copy
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'status': 3, 'tags': 1}
+/data/app/~~lCokxFja98zol65IHqPZ9w==/com.leerio.app-9wNad8uxBQI6SzmDZbnflQ==/base.apk: 1 file pulled, 0 skipped. 165.5 MB/s (5069153 bytes in 0.029s)
+whole folder: 54 files, 4405 KB
+ 
+4711 before.json
+4561920 data.tar
+5069153 old.apk
+== foreign signature
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.leerio.app signatures do not match newer version; ignoring!]
+Performing Streamed Install
+adb: failed to install /tmp/foreign.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.leerio.app signatures do not match newer version; ignoring!]
+
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'status': 3, 'tags': 1}
+OK, nothing lost
+== release 616 with the key of the old one
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 557 ms
+    versionCode=616 minSdk=24 targetSdk=36
+    versionName=1.0.616
+12-26 16:35:01.828  4798  4798 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 16:35:01.832  4798  4798 I AndroidRuntime: Using default boot image
+12-26 16:35:01.832  4798  4798 I AndroidRuntime: Leaving lock profiling enabled
+12-26 16:35:01.964  4798  4798 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-26 16:35:02.988  4798  4798 D AndroidRuntime: Shutting down VM
+== same code, debuggable, to read the data
+Performing Streamed Install
+Success
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'status': 3, 'tags': 1}
+DIFFERENT leerio_pos_fs:Трейси Брайан - Нет оправданий! -> {"track_index":2,"position":0,"updated":"2026-12-26T16:34:50.398Z"}
+DIFFERENT leerio-position/position fs:Трейси Брайан - Нет оправданий! lost ['4.25'] -> {"track_index": 2, "position": 0, "updated": "2026-12-26T16:34:50.398Z"}
+2 differences
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'status': 3, 'tags': 1}
+second start
+DIFFERENT leerio_pos_fs:Трейси Брайан - Нет оправданий! -> {"track_index":2,"position":0,"updated":"2026-12-26T16:34:50.398Z"}
+DIFFERENT leerio-position/position fs:Трейси Брайан - Нет оправданий! lost ['4.25'] -> {"track_index": 2, "position": 0, "updated": "2026-12-26T16:34:50.398Z"}
+2 differences
+== way back
+Success
+Performing Streamed Install
+Success
+/tmp/copy/data.tar: 1 file pushed, 0 skipped. 62.2 MB/s (4561920 bytes in 0.070s)
+restored
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'status': 3, 'tags': 1}
+OK, nothing lost
