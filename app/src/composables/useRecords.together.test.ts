@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { anotherDevice, clearAll } from '../test/idbMemory'
+import { shareLocks } from '../test/locks'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(true) }) }))
@@ -170,4 +171,21 @@ it('no text is lost, whoever is first', { timeout: 60_000 }, async () => {
       expect(here.join('|').split(text).length - 1, `${text} in round ${round}: ${here.join('|')}`).toBe(1)
     }
   }
+})
+
+it('two windows of one device: nothing is doubled, neither what an earlier version left nor what the server has', async () => {
+  shareLocks()
+  const { useLocalData } = await import('./useLocalData')
+  await useLocalData().addQuote({ ...quote('Рядок'), bookId: undefined })
+  await useLocalData().saveCollection({ id: 1766000000000, name: 'Полиця', description: '', books: ['1'], created: '' })
+  await Promise.all([phone.sync(), tablet.sync()])
+  await phone.sync()
+  expect(server.data.quotes).toHaveLength(1)
+  expect(server.data.collections).toHaveLength(1)
+
+  server.keep('quotes', 'u1', { ...quote('Здалеку'), book_id: null })
+  server.keep('collections', 'u2', { name: 'Здалеку', books: [7], description: '', ts: '' })
+  await Promise.all([phone.sync(), tablet.sync()])
+  expect((await phone.records.getQuotes()).map(({ text }) => text).sort()).toEqual(['Здалеку', 'Рядок'])
+  expect((await phone.records.getCollections()).map(({ name }) => name).sort()).toEqual(['Здалеку', 'Полиця'])
 })
