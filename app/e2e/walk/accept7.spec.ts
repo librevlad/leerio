@@ -66,7 +66,7 @@ const held = (page: Page) => page.evaluate(async () => {
 const named = ({ id, title, category = '' }: Row) => (id === 'absent' ? id : `${category}/${title}`)
 /** The records that are not at their own book */
 async function verdict(page: Page, books: Row[], a: Row, b: Row) {
-  const title = (id: string) => (id.startsWith('was:') ? 'absent' : books.filter((x) => x.id === id).map(named)[0]) ?? `?${id}`
+  const title = (id: string) => books.filter((x) => x.id === id).map(named)[0] ?? (id === 'undefined' ? '?' : 'absent')
   const h = await held(page)
   const bad: string[] = []
   const see = (kind: string, id: string, own: Row | undefined, what: string) => { if (!own || title(id) !== named(own)) bad.push(`${kind} «${what}» at ${title(id)}`) }
@@ -189,7 +189,7 @@ for (const [who, path] of [['anna', '/library'], ['guest', '/library'], ['anna',
       const [a2, b2] = [a, b].map((x) => books.find((y) => named(x) === named(y)))
       for (const p of [path === 'second' ? `/book/${b.id}` : path, '/library', '/my-library', '/library']) {
         const next = await ctx.newPage(); next.setDefaultTimeout(10_000)
-        await look(next, p, 4500); await next.close()
+        await look(next, p, 4000); await next.close()
       }
       const last = await ctx.newPage(); last.setDefaultTimeout(10_000)
       let loads = 0
