@@ -365,7 +365,8 @@ async function planList<T extends SyncedEntry<C>, Row, C>(
       },
       async sending(mark) {
         const now = await stored(entry)
-        if (!now || !!now.deleted !== !!entry.deleted) return false
+        // Another window may have named it already
+        if (!now || !!now.deleted !== !!entry.deleted || now.uid !== entry.uid) return false
         await list.save({ ...now, uid, base, sent: { mark, value: merged, from: mine } })
         return true
       },
@@ -403,6 +404,7 @@ async function planList<T extends SyncedEntry<C>, Row, C>(
       settle: () =>
         inTurn(async () => {
           const here = await list.stored()
+          if (here.some((entry) => entry.uid && nameOf(entry.uid) === nameOf(uid))) return
           const added = { ...list.fromRow(value), uid, base: list.contentOfRow(value), ...agreedAt(row) }
           await list.save({ ...added, id: nextId(here) } as T)
         }),
