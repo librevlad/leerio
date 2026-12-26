@@ -1,0 +1,21 @@
+
+Running 4 tests using 1 worker
+
+WALK 4fe1d8f 791a38b-anna-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["ratings: only 0","quote «цитата перша» at ?","quote «цитата третя» at ?"]
+WALK 4fe1d8f 791a38b-anna-library-twin (one-of-two) OK | device: [] | server: []
+WALK 4fe1d8f 791a38b-anna-library-twin (both) BAD | device: ["notes «\"перша\"» at absent","tags «[\"перша\"]» at absent","shelf «Полиця перша» at absent","place «2 12» at absent"] | server: ["перша: [null,null]","notes: {\"261957096030750\":{\"value\":\"третя\",\"updated\":\"2026-12-26 11:09:02.712\",\"rev\":\"2026-12-26 11:09:02.712~0989dd437badd9dcefafe386f58fafd4\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  1 [phone] › e2e/walk/accept7.spec.ts:171:3 › 791a38b, anna, /library first, twin folders (1.1m)
+WALK 4fe1d8f 791a38b-guest-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] []
+WALK 4fe1d8f 791a38b-guest-library-twin (one-of-two) OK | device: [] | server: []
+WALK 4fe1d8f 791a38b-guest-library-twin (both) BAD | device: ["notes «\"перша\"» at absent","tags «[\"перша\"]» at absent","rating «5» at absent","place «2 12» at absent"] | server: []
+  ✓  2 [phone] › e2e/walk/accept7.spec.ts:171:3 › 791a38b, guest, /library first, twin folders (1.0m)
+WALK 4fe1d8f 791a38b-anna-second-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["ratings: only 0","quote «цитата перша» at ?","quote «цитата третя» at ?"]
+WALK 4fe1d8f 791a38b-anna-second-twin (one-of-two) OK | device: [] | server: []
+WALK 4fe1d8f 791a38b-anna-second-twin (both) BAD | device: ["notes «\"перша\"» at absent","tags «[\"перша\"]» at absent","shelf «Полиця перша» at absent","place «2 12» at absent"] | server: ["перша: [null,null]","notes: {\"261957096030750\":{\"value\":\"третя\",\"updated\":\"2026-12-26 11:11:09.271\",\"rev\":\"2026-12-26 11:11:09.271~74c39d24d894c8bbc55a433a1b9b68e0\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  3 [phone] › e2e/walk/accept7.spec.ts:171:3 › 791a38b, anna, second first, twin folders (1.1m)
+WALK 4fe1d8f 791a38b-anna-my-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["ratings: only 0","quote «цитата перша» at ?","quote «цитата третя» at ?"]
+WALK 4fe1d8f 791a38b-anna-my-library-twin (one-of-two) OK | device: [] | server: []
+WALK 4fe1d8f 791a38b-anna-my-library-twin (both) BAD | device: ["notes «\"перша\"» at absent","tags «[\"перша\"]» at absent","shelf «Полиця перша» at absent","place «2 12» at absent"] | server: ["перша: [null,null]","notes: {\"261957096030750\":{\"value\":\"третя\",\"updated\":\"2026-12-26 11:12:14.550\",\"rev\":\"2026-12-26 11:12:14.550~189d0c99902fb09abb14fe98ea54b6a7\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  4 [phone] › e2e/walk/accept7.spec.ts:171:3 › 791a38b, anna, /my-library first, twin folders (1.1m)
+
+  4 passed (4.3m)
