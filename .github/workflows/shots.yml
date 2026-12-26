@@ -1,0 +1,37 @@
+name: Phone shots (temporary)
+on:
+  push:
+    branches: [tmp/phone-shots]
+permissions:
+  contents: write
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    env: {LEERIO_DEV: "1", LEERIO_DATA: /tmp/data, LEERIO_BOOKS: /tmp/books, CORS_ORIGINS: "http://localhost:8000"}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: server/requirements.txt}
+      - uses: actions/setup-node@v6
+        with: {node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json}
+      - run: |
+          mkdir -p /tmp/out /tmp/data /tmp/books
+          pip install -q -r server/requirements.txt &
+          (cd app && npm ci --legacy-peer-deps >/dev/null && npm run build >/tmp/out/build.txt 2>&1) &
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update -qq; sudo apt-get install -qq -y ffmpeg >/dev/null
+          wait
+          python app/e2e/seed_walk.py >/tmp/out/seed.txt 2>&1 || true
+          python -m uvicorn server.api:app --port 8000 >/tmp/out/server.txt 2>&1 &
+          cd app
+          npx playwright install chromium --with-deps >/dev/null
+          for i in $(seq 60); do curl -sf localhost:8000 >/dev/null && break; sleep 1; done
+          E2E_BASE_URL=http://localhost:8000 timeout 1100 npx playwright test -c walk.config.ts --reporter=list >/tmp/out/log.txt 2>&1 || true
+          (cd .. && mkdir -p data books); E2E_EMAIL=e2e@example.com E2E_PASSWORD=walk-1234 timeout 200 npx playwright test two-people --no-deps --project=mobile-chrome --retries=0 --reporter=list >/tmp/out/two.txt 2>&1 || true
+          cat test-results/two-people*/error-context.md >/tmp/out/two-context.txt 2>/dev/null || true
+          cp /tmp/walk/*.png /tmp/out/ || true
+          tail -c 60000 /tmp/out/server.txt | grep -v '" 200 \|" 304 ' > /tmp/out/server-errors.txt || true; rm /tmp/out/server.txt
+      - run: |
+          cd /tmp/out && git init -q -b shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" shots:tmp-phone-shots-out

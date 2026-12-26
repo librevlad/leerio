@@ -19,6 +19,7 @@ export default defineConfig({
     locale: 'ru-RU',
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',
+    video: { mode: 'on', size: { width: 375, height: 812 } },
     storageState: 'e2e/.auth/storageState.json',
   },
 
