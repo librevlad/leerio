@@ -3,6 +3,7 @@ export const STORAGE = {
   USER: 'leerio_user',
   /** Whose data is in place: user id, '' for a guest */
   DATA_OWNER: 'leerio_data_owner',
+  DATA_OWNER_NOW: 'leerio_data_owner_now',
   /** Their address: on a new server the same person gets another id */
   DATA_EMAIL: 'leerio_data_email',
   /** The server whose numbers of books the data goes by */
