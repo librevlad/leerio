@@ -5,7 +5,7 @@ import { isPersonal, useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
 import { meetServer } from './useServerNumbers'
 import { useOfflineQueue } from './useOfflineQueue'
-import { takeRemotePlaces } from './usePlayer'
+import { takeNativePlaces, takeRemotePlaces } from './usePlayer'
 import { sides, syncRecords, takeFormerRequests } from './useRecords'
 import { api } from '../api'
 import type { ServerRecord } from '../types'
@@ -103,6 +103,7 @@ async function syncSettings() {
  * when a book is opened; those of folders at once, as they are listened to without a connection.
  */
 async function syncPlaces() {
+  await takeNativePlaces()
   const { places } = await api.getRecords(['places'])
   for (const [bookId, place] of Object.entries(await useLocalData().getPositions())) {
     if (!isPersonal(bookId) || isAbsentBook(bookId)) continue

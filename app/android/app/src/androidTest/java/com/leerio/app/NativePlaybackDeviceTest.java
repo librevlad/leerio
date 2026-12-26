@@ -88,6 +88,21 @@ public class NativePlaybackDeviceTest {
     }
 
     @Test
+    public void aPlaceIsForgottenByBookAndWithThePerson() {
+        NativeBookCatalog catalog = new NativeBookCatalog(InstrumentationRegistry.getInstrumentation().getTargetContext());
+        for (String id : new String[] {"fs:one: a", "fs:two"}) {
+            catalog.savePosition(id, 1, 5000, 1);
+            catalog.saveRate(id, 1.5f);
+        }
+        catalog.forget("fs:one: a");
+        assertEquals(0, catalog.position("fs:one: a").length());
+        assertEquals(5000, catalog.position("fs:two").optLong("ms"));
+        catalog.forget("");
+        assertEquals(0, catalog.position("fs:two").length());
+        assertEquals(1f, catalog.rate("fs:two"), 0);
+    }
+
+    @Test
     public void nativePlaylistSurvivesActivityBackgroundAndSavesPosition() throws Exception {
         assumeTrue(Build.VERSION.SDK_INT >= 29);
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();

@@ -52,7 +52,7 @@ const mockQueue = {
 vi.mock('./useOfflineQueue', () => ({ useOfflineQueue: () => mockQueue }))
 
 const taken = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('./usePlayer', () => ({ takeRemotePlaces: taken }))
+vi.mock('./usePlayer', () => ({ takeNativePlaces: async () => {}, takeRemotePlaces: taken }))
 
 const mockSyncRecords = vi.fn().mockResolvedValue(undefined)
 vi.mock('./useRecords', async (original) => ({

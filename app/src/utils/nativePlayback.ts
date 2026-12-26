@@ -17,11 +17,19 @@ export interface NativePlaybackState {
   sleep: number | null
 }
 
+export interface NativePlace {
+  track?: number
+  ms?: number
+  updated?: number
+}
+
 interface NativePlaybackPlugin {
   configure(options: { enabled: boolean; external: boolean }): Promise<void>
   publish(options: { books: Record<string, unknown> }): Promise<void>
   state(): Promise<NativePlaybackState>
-  saved(options: { bookId: string }): Promise<{ track?: number; ms?: number; updated?: number }>
+  saved(options: { bookId: string }): Promise<NativePlace>
+  /** Its place and speed; without a book, of all of them */
+  forget(options: { bookId?: string }): Promise<void>
   loadBook(options: {
     bookId: string
     trackIndex: number

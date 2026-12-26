@@ -5,6 +5,7 @@ import type { NativePlaybackState } from '../utils/nativePlayback'
 const engine = vi.hoisted(() => ({
   state: vi.fn(),
   saved: vi.fn(),
+  forget: vi.fn(async () => {}),
   command: vi.fn(async () => {}),
   loadBook: vi.fn(async () => {}),
   publish: vi.fn(async (_options: { books: Record<string, unknown> }) => {}),
@@ -42,7 +43,7 @@ localStorage.setItem(
   }),
 )
 
-const { usePlayer, savedPosition } = await import('./usePlayer')
+const { forgetPlaceElsewhere, savedPosition, takeNativePlaces, usePlayer } = await import('./usePlayer')
 const { useLocalData } = await import('./useLocalData')
 const { useToast } = await import('./useToast')
 await import('../i18n')
@@ -109,6 +110,29 @@ describe('the phone engine', () => {
     engine.saved.mockResolvedValue({ track: 1, ms: 90_000, updated: Date.now() })
     await p.loadBook(book)
     expect(engine.loadBook).toHaveBeenCalledWith(expect.objectContaining({ trackIndex: 0, seconds: 0, play: true }))
+  })
+
+  it('what was listened to in the car is taken before the places are synced, an older one is not', async () => {
+    const updated = Date.now()
+    engine.saved.mockResolvedValue({ track: 0, ms: 30_000, updated })
+    await takeNativePlaces()
+    expect(savedPosition(id)).toEqual({ trackIndex: 0, seekPos: 30, finished: undefined })
+    engine.saved.mockResolvedValue({ track: 1, ms: 5_000, updated: updated - 1000 })
+    await takeNativePlaces()
+    expect(savedPosition(id)?.trackIndex).toBe(0)
+    engine.saved.mockResolvedValue({ track: 1, ms: 90_000, updated: updated + 1000 })
+    await takeNativePlaces()
+    expect(savedPosition(id)).toEqual({ trackIndex: 1, seekPos: 90, finished: true })
+  })
+
+  it('the next person does not get the places the engine kept, nor does a deleted book', async () => {
+    const { claimAccountData } = await import('./useAccountData')
+    await claimAccountData('anna')
+    expect(engine.forget).not.toHaveBeenCalled()
+    await claimAccountData('')
+    expect(engine.forget.mock.calls).toEqual([[{ bookId: undefined }]])
+    await forgetPlaceElsewhere(id)
+    expect(engine.forget).toHaveBeenLastCalledWith({ bookId: id })
   })
 
   it('stopped by the timer at the end of a chapter, the book is not finished', async () => {

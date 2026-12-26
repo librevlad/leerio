@@ -122,6 +122,11 @@ public final class NativePlaybackPlugin extends Plugin {
         catch (Exception error) { call.reject("Invalid position"); }
     }
 
+    @PluginMethod public void forget(PluginCall call) {
+        catalog.forget(call.getString("bookId", ""));
+        call.resolve();
+    }
+
     @PluginMethod public void loadBook(PluginCall call) {
         String id = call.getString("bookId", "");
         int index = call.getInt("trackIndex", 0);

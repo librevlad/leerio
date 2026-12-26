@@ -190,7 +190,7 @@ vi.stubGlobal('Audio', function () {
 
 import { computed } from 'vue'
 import { api } from '../api'
-import { forgetRemotePosition, resumePosition, takeRemotePlaces, takeRemotePosition, usePlayer } from './usePlayer'
+import { forgetPlaceElsewhere, resumePosition, takeRemotePlaces, takeRemotePosition, usePlayer } from './usePlayer'
 
 describe('usePlayer', () => {
   beforeEach(() => {
@@ -1494,7 +1494,7 @@ describe('position across switches', () => {
       p.currentTime.value = 12
       p.isLoading.value = false
       p.closePlayer()
-      const done = forgetRemotePosition(FOLDER)
+      const done = forgetPlaceElsewhere(FOLDER)
       await vi.advanceTimersByTimeAsync(100)
       await done
       expect(order).toEqual(['saved', 'forgotten'])

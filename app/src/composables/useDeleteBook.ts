@@ -1,13 +1,12 @@
 import { useI18n } from 'vue-i18n'
 import { api } from '../api'
 import { errorText } from '../utils/errorText'
-import { useAuth } from './useAuth'
 import { useDownloads } from './useDownloads'
 import { useFileScanner } from './useFileScanner'
 import { useLocalBooks } from './useLocalBooks'
 import { useBookStatus } from './useBookStatus'
 import { isCatalogBook, isFolderBook, isServerBook, useLocalData } from './useLocalData'
-import { forgetRemotePosition, usePlayer } from './usePlayer'
+import { forgetPlaceElsewhere, usePlayer } from './usePlayer'
 import { useRecords } from './useRecords'
 import { useToast } from './useToast'
 import { useUserBooks } from './useUserBooks'
@@ -23,7 +22,6 @@ export function useDeleteBook() {
   const { deleteBook: deleteUploaded, userBooks } = useUserBooks()
   const { forgetBook, saveBookRecord } = useRecords()
   const { saveStatus } = useBookStatus()
-  const { isLoggedIn } = useAuth()
   const { forgetPlace } = useLocalData()
 
   async function removeFromItsPlace(id: string) {
@@ -49,7 +47,7 @@ export function useDeleteBook() {
       if (player.currentBook.value?.id === id) player.closePlayer()
       await forgetBook(id)
       // The server deletes the place of a book of its own by itself
-      if (isFolderBook(id) && isLoggedIn.value) await forgetRemotePosition(id).catch(() => {})
+      if (isFolderBook(id)) await forgetPlaceElsewhere(id).catch(() => {})
     } catch (e) {
       toast.error(isServerBook(id) ? errorText(e) : t('myLibrary.deleteError'))
       return false

@@ -47,6 +47,11 @@ export function stopAccountWork() {
   for (const callback of beforeSwitch) callback()
 }
 
+const afterSwitch = new Set<() => Promise<void>>()
+
+/** Runs when the leaving person's data is gone from its usual place: what else is kept of them elsewhere goes too */
+export const onAccountLeft = (callback: () => Promise<void>) => void afterSwitch.add(callback)
+
 /** The last one signed in */
 function lastUser(): Partial<User> {
   try {
@@ -77,6 +82,7 @@ async function bringBack(account: string) {
 /** The leaving person's data is put aside by now. Stopped at any point, it is done again from the start. */
 async function finishSwitch(to: string) {
   await clearAccountData()
+  for (const callback of afterSwitch) await callback().catch(() => {})
   await bringBack(to)
   stopAccountWork() // started meanwhile, it would go on as the next one's
   startSession(to)

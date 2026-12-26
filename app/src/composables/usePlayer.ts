@@ -6,7 +6,7 @@ import { validatedEdition } from '../utils/audioEdition'
 import { timeOf } from '../utils/serverTime'
 import { ownDataInPlace } from '../utils/sessionAccount'
 import { useLocalBooks } from './useLocalBooks'
-import { onAccountLeaving } from './useAccountData'
+import { onAccountLeaving, onAccountLeft } from './useAccountData'
 import { hasServerRecords, isFolderBook, isPersonal, useLocalData } from './useLocalData'
 import { syncRecords } from './useRecords'
 import { useBookStatus } from './useBookStatus'
@@ -28,6 +28,7 @@ import {
   nativeEnabled,
   nativePlayback,
   validNativeState,
+  type NativePlace,
   type NativePlaybackState,
 } from '../utils/nativePlayback'
 import { MediaSession as NativeMediaSession } from '@jofr/capacitor-media-session'
@@ -616,6 +617,29 @@ onAccountLeaving(() => {
   if (currentBook.value && isPersonal(currentBook.value.id)) closePlayer()
 })
 
+/** After the player has closed: it saves its last place by then */
+function forgetNativePlaces(bookId?: string): Promise<void> {
+  if (!nativeAvailable()) return Promise.resolve()
+  return nativeQueue.then(() => nativePlayback.forget({ bookId }))
+}
+onAccountLeft(() => forgetNativePlaces())
+
+/** What was listened to in the car while the app was closed */
+export async function takeNativePlaces(): Promise<void> {
+  if (!nativeEnabled()) return
+  for (const { id: bookId, tracks } of Object.values(useFileScanner().fsBooks.value)) {
+    const { track, ms = -1, updated = 0 } = await nativePlayback.saved({ bookId }).catch(() => ({}) as NativePlace)
+    if (track === undefined || !tracks[track] || ms < 0 || updated <= timeOf(storedPosition(bookId)?.updated)) continue
+    if (currentBook.value?.id === bookId || !ownDataInPlace()) continue
+    const position = ms / 1000
+    const finished = track === tracks.length - 1 && position >= (tracks[track].duration || Infinity) - CHAPTER_END
+    const place: PlaybackPosition = { track_index: track, position, updated: new Date(updated).toISOString() }
+    if (finished) place.finished = true
+    localStorage.setItem(`${STORAGE.POSITION_PREFIX}${bookId}`, JSON.stringify(place))
+    placesTaken.value++
+  }
+}
+
 // Save position when user closes/refreshes tab — never lose progress
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', savePosition)
@@ -877,7 +901,9 @@ export async function takeRemotePlaces(places: Record<string, string>): Promise<
 }
 
 /** The book is deleted together with its place. The one that is on its way must not come after that. */
-export async function forgetRemotePosition(bookId: string): Promise<void> {
+export async function forgetPlaceElsewhere(bookId: string): Promise<void> {
+  await forgetNativePlaces(bookId).catch(() => {})
+  if (!useAuth().isLoggedIn.value) return
   await placeSent
   await api.forgetPlaybackPosition(bookId)
 }

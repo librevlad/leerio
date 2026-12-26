@@ -31,12 +31,12 @@ const player = vi.hoisted(() => ({
 }))
 const current = ref<{ id: string } | null>(null)
 const place = ref<{ trackIndex: number; seekPos: number; finished?: boolean } | null>(null)
-const forgetRemotePosition = vi.hoisted(() => vi.fn(async () => {}))
+const forgetPlaceElsewhere = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('../composables/usePlayer', () => ({
   usePlayer: () => ({ ...player, currentBook: current, currentTrackIndex: ref(0), isPlaying: ref(false) }),
   resumePosition: () => place.value,
   takeRemotePosition: async () => {},
-  forgetRemotePosition,
+  forgetPlaceElsewhere,
 }))
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
@@ -304,7 +304,7 @@ describe('deleting a book of the device', () => {
     expect(JSON.stringify(quotes)).not.toContain(id)
     expect(collections).toMatchObject([[expect.anything(), { name: 'Зима', books: ['7'] }]])
     // What the account has of a folder goes as well
-    expect(forgetRemotePosition.mock.calls).toEqual(id === 'fs:a' ? [[id]] : [])
+    expect(forgetPlaceElsewhere.mock.calls).toEqual(id === 'fs:a' ? [[id]] : [])
     expect(JSON.stringify(server.data)).not.toContain(id)
     await syncRecords()
     expect(JSON.stringify([server.data, (await exportLocalData()).bookmarks])).not.toContain(id)
