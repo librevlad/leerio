@@ -157,6 +157,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Gradle itself and the libraries come from the cache; the tests still run every time.
+      - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -193,6 +195,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Gradle itself and the libraries come from the cache; the tests still run every time.
+      - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools emulator
@@ -232,13 +236,17 @@ jobs:
             cat /tmp/leerio-emulator.log
             exit 1
           fi
+          # The app and its tests are built while the device boots
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest &
+          build_pid=$!
           timeout 300 adb wait-for-device
           timeout 720 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          chmod +x gradlew
+          wait "$build_pid"
           ./gradlew :app:connectedDebugAndroidTest
       - name: Upload device test evidence
         if: always()
