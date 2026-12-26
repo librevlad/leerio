@@ -1,0 +1,21 @@
+
+Running 4 tests using 1 worker
+
+WALK 4fe1d8f 8822d77-anna-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["notes «\"третя\\n\\nперша\"» at Отношения/Двойник","notes: only 1","tags «[\"перша\",\"третя\"]» at Отношения/Двойник","tags: only 1","ratings: only 1","quote «цитата перша» at Отношения/Двойник"]
+WALK 4fe1d8f 8822d77-anna-library-twin (one-of-two) BAD | device: ["shelf «Полиця перша» at Отношения/Двойник","places: only 1"] | server: ["третя: [\"третя\\n\\nперша\",2]"]
+WALK 4fe1d8f 8822d77-anna-library-twin (both) BAD | device: ["shelf «Полиця перша» at Отношения/Двойник","places: only 1"] | server: ["перша: [null,null]","третя: [\"третя\\n\\nперша\",2]","notes: {\"261957096030750\":{\"value\":\"третя\\n\\nперша\",\"updated\":\"2026-12-26 11:09:00.406\",\"rev\":\"2026-12-26 11:09:00.406~4f659f96902eea2adac81a6b07463a2f\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  1 [phone] › e2e/walk/accept7.spec.ts:171:3 › 8822d77, anna, /library first, twin folders (1.1m)
+WALK 4fe1d8f 8822d77-guest-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["notes «\"третя\\n\\nперша\"» at Отношения/Двойник","notes: only 1","tags «[\"перша\",\"третя\"]» at Отношения/Двойник","tags: only 1","ratings: only 1"]
+WALK 4fe1d8f 8822d77-guest-library-twin (one-of-two) OK | device: [] | server: []
+WALK 4fe1d8f 8822d77-guest-library-twin (both) OK | device: [] | server: []
+  ✓  2 [phone] › e2e/walk/accept7.spec.ts:171:3 › 8822d77, guest, /library first, twin folders (1.0m)
+WALK 4fe1d8f 8822d77-anna-second-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["notes «\"третя\\n\\nперша\"» at Отношения/Двойник","notes: only 1","tags «[\"перша\",\"третя\"]» at Отношения/Двойник","tags: only 1","ratings: only 1","quote «цитата перша» at Отношения/Двойник"]
+WALK 4fe1d8f 8822d77-anna-second-twin (one-of-two) BAD | device: ["shelf «Полиця перша» at Отношения/Двойник","places: only 1"] | server: ["третя: [\"третя\\n\\nперша\",2]"]
+WALK 4fe1d8f 8822d77-anna-second-twin (both) BAD | device: ["shelf «Полиця перша» at Отношения/Двойник","places: only 1"] | server: ["перша: [null,null]","третя: [\"третя\\n\\nперша\",2]","notes: {\"261957096030750\":{\"value\":\"третя\\n\\nперша\",\"updated\":\"2026-12-26 11:11:06.664\",\"rev\":\"2026-12-26 11:11:06.664~b3d78bbe81e587dd0375680d03d47c45\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  3 [phone] › e2e/walk/accept7.spec.ts:171:3 › 8822d77, anna, second first, twin folders (1.1m)
+WALK 4fe1d8f 8822d77-anna-my-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["notes «\"третя\\n\\nперша\"» at Отношения/Двойник","notes: only 1","tags «[\"перша\",\"третя\"]» at Отношения/Двойник","tags: only 1","ratings: only 1","quote «цитата перша» at Отношения/Двойник"]
+WALK 4fe1d8f 8822d77-anna-my-library-twin (one-of-two) BAD | device: ["shelf «Полиця перша» at Отношения/Двойник","places: only 1"] | server: ["третя: [\"третя\\n\\nперша\",2]"]
+WALK 4fe1d8f 8822d77-anna-my-library-twin (both) BAD | device: ["shelf «Полиця перша» at Отношения/Двойник","places: only 1"] | server: ["перша: [null,null]","третя: [\"третя\\n\\nперша\",2]","notes: {\"261957096030750\":{\"value\":\"третя\\n\\nперша\",\"updated\":\"2026-12-26 11:12:11.786\",\"rev\":\"2026-12-26 11:12:11.786~eabd7d888da0bd4bdb36ec77c488502e\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  4 [phone] › e2e/walk/accept7.spec.ts:171:3 › 8822d77, anna, /my-library first, twin folders (1.1m)
+
+  4 passed (4.3m)
