@@ -1,6 +1,7 @@
 /** Two people take turns on one device; the server is a stand-in that keeps each account apart. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAll, storage } from '../test/idbMemory'
+import { shareLocks } from '../test/locks'
 import { fakeServer } from '../test/server'
 import type { Book } from '../types'
 
@@ -413,17 +414,6 @@ describe('the ways one person could still reach the data of another', () => {
     expect(JSON.parse(localStorage.getItem('leerio_last_played')!)).toEqual({ id: '7' })
   })
 })
-
-/** Windows of one browser take their turns */
-function shareLocks() {
-  const last: Record<string, Promise<unknown>> = {}
-  const request = (name: string, _options: object, work: () => Promise<unknown>) => {
-    const result = (last[name] ?? Promise.resolve()).then(work)
-    last[name] = result.catch(() => {})
-    return result
-  }
-  vi.stubGlobal('navigator', { onLine: true, userAgent: '', locks: { request } })
-}
 
 const slowStorage = () => (storage.beforeWrite = () => new Promise((r) => setTimeout(r, 1)))
 const until = async (ready: () => boolean) => {
