@@ -35,14 +35,15 @@ import {
   writeAccountStash,
 } from './useLocalData'
 
-const beforeSwitch: (() => void)[] = []
+const beforeSwitch = new Set<() => void>()
 
 /** Runs while the leaving person's data is still in place: stop what keeps writing it. */
-export function onAccountLeaving(callback: () => void) {
-  beforeSwitch.push(callback)
+export function onAccountLeaving(callback: () => void): () => void {
+  beforeSwitch.add(callback)
+  return () => void beforeSwitch.delete(callback)
 }
 
-function stopAccountWork() {
+export function stopAccountWork() {
   for (const callback of beforeSwitch) callback()
 }
 
@@ -85,7 +86,7 @@ async function finishSwitch(to: string) {
 
 /** `asked` — before the data's turn came: the answer may be about the person another window has replaced since */
 async function claim(account: string, asked: boolean): Promise<boolean> {
-  await finishRenumbering()
+  const renumbered = await finishRenumbering()
   // Stopped half-way last time: finish from there
   const unfinished = localStorage.getItem(STORAGE.DATA_SWITCH)
   if (unfinished !== null) await finishSwitch(unfinished)
@@ -109,7 +110,7 @@ async function claim(account: string, asked: boolean): Promise<boolean> {
     } catch (e) {
       console.warn('[account] saved data not restored yet:', e)
     }
-    return behind || unfinished !== null
+    return renumbered || behind || unfinished !== null
   }
   stopAccountWork()
   await endSession()
@@ -143,10 +144,12 @@ export async function adoptFormerAccount(email: string): Promise<void> {
   for (const former of await stashedAccounts()) {
     if (former === account) continue
     const saved = await readAccountStash(former)
-    if (emailOf(saved)?.toLowerCase() !== email.toLowerCase()) continue
+    // Its owner has asked to delete the account, whoever it is
+    const isToGo = emailOf(saved) === ''
+    if (!isToGo && emailOf(saved)?.toLowerCase() !== email.toLowerCase()) continue
     const { exists, deleted } = await api.accountExists(former)
     if (deleted) await deleteAccountStash(former)
-    if (exists || deleted) continue
+    if (isToGo || exists || deleted) continue
     await alone(async () => {
       assertOwnData()
       await addAccountData(unsyncedAccountData(saved!))
@@ -169,7 +172,7 @@ export const confirmAccountData = (account: string): Promise<boolean> => alone((
 /** A change of hands the app was killed in the middle of. Returns true when the data was replaced. */
 export async function finishInterruptedSwitch(): Promise<boolean> {
   return alone(async () => {
-    await finishRenumbering()
+    const renumbered = await finishRenumbering()
     const unfinished = localStorage.getItem(STORAGE.DATA_SWITCH)
     if (unfinished !== null) await finishSwitch(unfinished)
     // Before anything is changed here: what was put aside would come back as it was then
@@ -178,7 +181,7 @@ export async function finishInterruptedSwitch(): Promise<boolean> {
       await bringBack(owner)
       await deleteAccountStash(owner)
     }
-    return unfinished !== null
+    return renumbered || unfinished !== null
   })
 }
 

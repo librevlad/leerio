@@ -413,20 +413,31 @@ _apk_origins = ["https://localhost", "capacitor://localhost", "http://localhost"
 _all_origins = list({o.strip() for o in _cors_origins} | set(_apk_origins))
 
 # ── Earlier versions of the app ───────────────────────────────────
-# They write a record whole, whatever it replaces, and take a record this server does not have for a deleted one
-APP_PROTOCOL = "2"
-_NEEDS_PROTOCOL = re.compile(
-    r"/api/(auth/(?!logout$)|user/(?!books)|(progress|quotes|collections|tags|history)(/|$)"
-    r"|books/[^/]+/(notes|tags|progress|playback)$)"
+# They write a record whole, whatever it replaces, and take a record this server does not have for a deleted one.
+# A book is a number to them, whichever server gave it
+APP_PROTOCOL = "3"
+_GOES_BY_NUMBERS = re.compile(
+    r"/api/(user/(?!books)|audio/|books(/(?!.*/cover$)|$)"
+    r"|(progress|quotes|collections|tags|history|dashboard|recommendations|sessions|analytics)(/|$))"
 )
+_SIGNS_IN = re.compile(r"/api/auth/(?!logout$)")
 
 
 @app.middleware("http")
-async def refuse_earlier_apps(request: Request, call_next):
-    """ "Not now": they keep everything on the device and send it after they are updated. A browser takes the new
-    version by itself at the next opening."""
-    if _NEEDS_PROTOCOL.match(request.url.path) and request.headers.get("x-leerio-app") != APP_PROTOCOL:
-        return JSONResponse(status_code=503, content={"detail": "This version of the app is too old"})
+async def know_whose_numbers(request: Request, call_next):
+    """An earlier app is told "not now": it keeps everything on the device and goes on after it is updated. A browser
+    takes the new version by itself at the next opening. An app that goes by the numbers of another server is told so."""
+    by_numbers = _GOES_BY_NUMBERS.match(request.url.path)
+    if by_numbers or _SIGNS_IN.match(request.url.path):
+        # The sound is asked for by the player of the system, which sends no headers of ours
+        server = request.headers.get("x-leerio-server") or request.query_params.get("server")
+        is_sound = request.url.path.startswith("/api/audio/")
+        if not (server if is_sound else request.headers.get("x-leerio-app") == APP_PROTOCOL):
+            return JSONResponse(status_code=503, content={"detail": "This version of the app is too old"})
+        here = db.whose_numbers() if by_numbers else server
+        # A chapter goes on playing while books are added
+        if server != here and not (is_sound and server.split(".")[0] == here.split(".")[0]):
+            return JSONResponse(status_code=412, content={"detail": "Another server"})
     return await call_next(request)
 
 
@@ -435,7 +446,7 @@ app.add_middleware(
     allow_origins=_all_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
-    allow_headers=["Content-Type", "Accept", "X-Leerio-Account", "X-Leerio-App"],
+    allow_headers=["Content-Type", "Accept", "X-Leerio-Account", "X-Leerio-App", "X-Leerio-Server"],
 )
 
 # ── Rate limiting ─────────────────────────────────────────────────────────
@@ -1059,6 +1070,15 @@ def get_recommendations(user: dict = Depends(get_current_user)):
 
 
 # ── Books ───────────────────────────────────────────────────────────────────
+
+
+@app.get("/api/catalog")
+def get_catalog(user: dict | None = Depends(get_optional_user)):
+    """Every book and whose numbers they have: by it an app goes over to the numbers of this server."""
+    server = db.whose_numbers()
+    books = db.search_books() + (db.get_owned_books(user["user_id"]) if user else [])
+    cats_map = {c["name"]: c for c in db.get_all_categories()}
+    return {"server": server, "books": [_enrich_catalog_book(b, cats_map=cats_map) for b in books]}
 
 
 @app.get("/api/books")

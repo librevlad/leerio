@@ -37,8 +37,12 @@ def looked_at(monkeypatch):
     return names
 
 
+def the_book():
+    return db.search_books()[0]
+
+
 def lengths():
-    return [t["duration"] for t in db.get_book_tracks(1)]
+    return [t["duration"] for t in db.get_book_tracks(the_book()["id"])]
 
 
 EXPECTED = [pytest.approx(400 * SECONDS_PER_FRAME, abs=0.1), 0, pytest.approx(800 * SECONDS_PER_FRAME, abs=0.1)]
@@ -48,7 +52,7 @@ def test_a_new_book_learns_its_lengths_and_a_broken_file_does_not_stop_it(folder
     db.sync_books()
     db.measure_tracks()
     assert lengths() == EXPECTED
-    assert db.get_book_by_id(1)["duration_hours"] == pytest.approx(sum(lengths()) / 3600)
+    assert the_book()["duration_hours"] == pytest.approx(sum(lengths()) / 3600)
 
 
 def test_no_file_is_opened_twice(folder, looked_at):
@@ -66,7 +70,7 @@ def test_a_book_scanned_by_an_earlier_version_gets_its_lengths(folder):
     db._get_conn().commit()
     db.measure_tracks()
     assert lengths() == EXPECTED
-    assert db.get_book_by_id(1)["duration_hours"] == 1.5
+    assert the_book()["duration_hours"] == 1.5
 
 
 def test_a_known_length_is_kept(folder, looked_at):

@@ -1,5 +1,5 @@
 /** The server's side of the records, as server/records.py keeps them: versions, and writes over a known one only */
-import type { Book, RecordWrite, ServerRecord, ServerRecords, WriteAnswer } from '../types'
+import type { RecordWrite, ServerRecord, ServerRecords, WriteAnswer } from '../types'
 
 type Kind = 'statuses' | 'notes' | 'tags' | 'ratings' | 'progress'
 type List = 'quotes' | 'collections' | 'bookmarks'
@@ -57,7 +57,6 @@ export function recordsServer(name?: string) {
   const settings = {
     /** Books it does not have: null for any */
     books: null as number[] | null,
-    catalog: [] as Partial<Book>[],
   }
 
   let last = 0
@@ -86,6 +85,9 @@ export function recordsServer(name?: string) {
   function take({ kind, key, expected, value, mark }: RecordWrite): WriteAnswer {
     const list = kind as Kind | List
     if ((state.records[list][key]?.rev ?? null) !== expected) return { conflict: true }
+    const about = kind === 'bookmarks' ? (value as BookmarkRow | null)?.book_id : kind in ROW ? undefined : Number(key)
+    if (value !== null && about !== undefined && settings.books && !settings.books.includes(about))
+      return { refused: true }
     let kept = value ?? undefined
     if (kind === 'collections' && kept) {
       const { books, ...rest } = kept as CollectionRow
@@ -115,7 +117,6 @@ export function recordsServer(name?: string) {
       if (server !== state.name) throw new Error('409')
       return writes.map(take)
     },
-    getFreshBooks: async () => structuredClone(settings.catalog) as Book[],
   }
 
   return {

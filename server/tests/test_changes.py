@@ -2,6 +2,7 @@
 
 import shutil
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -127,31 +128,6 @@ def test_records_of_an_earlier_version_have_no_version(client, device):  # noqa:
     assert "rev" in device.write("notes", 1, "Тепер")
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("get", "/api/auth/me"),
-        ("post", "/api/auth/login"),
-        ("get", "/api/user/notes/all"),
-        ("get", "/api/quotes"),
-        ("delete", "/api/collections/1"),
-        ("put", "/api/books/1/notes"),
-        ("put", "/api/books/1/playback"),
-        ("get", "/api/progress"),
-        ("get", "/api/user/records"),
-    ],
-)
-def test_an_earlier_app_keeps_what_it_has(client, method, path):  # noqa: F811
-    """It takes what this server does not have for deleted. 503 makes it wait; at anything else it lets go."""
-    answer = client.request(method, path, headers={"X-Leerio-App": ""})
-    assert answer.status_code == 503
-
-
-def test_an_earlier_app_still_shows_the_catalog_and_signs_out(client):  # noqa: F811
-    for method, path in (("get", "/api/books"), ("get", "/api/books/1"), ("post", "/api/auth/logout")):
-        assert client.request(method, path, headers={"X-Leerio-App": ""}).status_code == 200
-
-
 def test_the_phone_may_read_the_refusal(client):  # noqa: F811
     answer = client.get("/api/auth/me", headers={"X-Leerio-App": "", "Origin": "https://localhost"})
     assert answer.headers["access-control-allow-origin"] == "https://localhost"
@@ -170,3 +146,14 @@ def test_a_failed_request_leaves_nothing_open_to_the_next(client):  # noqa: F811
     assert conn.in_transaction
     records.read(TEST_USER["user_id"])
     assert not conn.in_transaction
+
+
+def test_several_processes_may_start_at_once_on_an_old_database(tmp_data_dir):
+    db.init_db()
+    conn = db._get_conn()
+    for table, column in (("books", "owner_user_id"), ("users", "passwords"), ("user_changes", "rev")):
+        conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+    conn.commit()
+    with ThreadPoolExecutor(8) as pool:
+        for start in [pool.submit(db.init_db) for _ in range(8)]:
+            start.result()

@@ -4,6 +4,7 @@ import { useNetwork } from './composables/useNetwork'
 import { useOfflineCache } from './composables/useOfflineCache'
 import { useOfflineQueue } from './composables/useOfflineQueue'
 import { ApiError, toApiError } from './utils/apiError'
+import { byNumbersOfHere, serverHere } from './utils/serverNumbers'
 import { appHeaders, withinSession } from './utils/sessionAccount'
 
 const API_BASE = Capacitor.isNativePlatform() ? `${APP_URL}/api` : '/api'
@@ -17,31 +18,39 @@ const READ_TIMEOUT_MS = 20_000
 /** By then the answer from last time is shown */
 const PATIENCE_MS = 4_000
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  return withinSession(async (sessionEnd) => {
-    // What was read is of no use to the next person; what is being saved may still arrive
-    const reading = options?.method ? undefined : new AbortController()
-    sessionEnd.addEventListener('abort', () => reading?.abort(), { once: true })
-    const timeout = setTimeout(() => reading?.abort(new DOMException('No answer', 'TimeoutError')), READ_TIMEOUT_MS)
-    try {
-      const res = await fetch(apiUrl(path), {
-        headers: { 'Content-Type': 'application/json', ...appHeaders() },
-        credentials: 'include',
-        signal: reading?.signal,
-        ...options,
-      })
-      // 401 never redirects: guests use the app without an account
-      if (!res.ok) throw await toApiError(res)
-      try {
-        return await res.json()
-      } catch (e) {
-        if (reading?.signal.aborted) throw e
-        throw new ApiError(res.status, 'Invalid JSON response')
-      }
-    } finally {
-      clearTimeout(timeout)
-    }
+/** They are the same whatever numbers books have */
+const WITHOUT_NUMBERS = /^\/(auth\/|catalog$)/
+
+function request<T>(path: string, options?: RequestInit): Promise<T> {
+  return withinSession((sessionEnd) => {
+    const ask = () => send<T>(path, sessionEnd, options)
+    return WITHOUT_NUMBERS.test(path) ? ask() : byNumbersOfHere(ask)
   })
+}
+
+async function send<T>(path: string, sessionEnd: AbortSignal, options?: RequestInit): Promise<T> {
+  // What was read is of no use to the next person; what is being saved may still arrive
+  const reading = options?.method ? undefined : new AbortController()
+  sessionEnd.addEventListener('abort', () => reading?.abort(), { once: true })
+  const timeout = setTimeout(() => reading?.abort(new DOMException('No answer', 'TimeoutError')), READ_TIMEOUT_MS)
+  try {
+    const res = await fetch(apiUrl(path), {
+      headers: { 'Content-Type': 'application/json', ...appHeaders() },
+      credentials: 'include',
+      signal: reading?.signal,
+      ...options,
+    })
+    // 401 never redirects: guests use the app without an account
+    if (!res.ok) throw await toApiError(res)
+    try {
+      return await res.json()
+    } catch (e) {
+      if (reading?.signal.aborted) throw e
+      throw new ApiError(res.status, 'Invalid JSON response')
+    }
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
@@ -126,12 +135,15 @@ function del<T>(path: string): Promise<T> {
   return request<T>(path, { method: 'DELETE' })
 }
 
+/** The browser asks for sound and covers by itself, without our headers, and keeps them by the address */
+const ofServer = () => `?server=${serverHere()?.split('.')[0] ?? ''}`
+
 export function audioUrl(bookId: string, trackIndex: number): string {
-  return apiUrl(`/audio/${bookId}/${trackIndex}`)
+  return apiUrl(`/audio/${bookId}/${trackIndex}${ofServer()}`)
 }
 
 export function coverUrl(bookId: string): string {
-  return apiUrl(`/books/${bookId}/cover`)
+  return apiUrl(`/books/${bookId}/cover${ofServer()}`)
 }
 
 export function userBookCoverUrl(slug: string): string {
@@ -176,8 +188,8 @@ export const api = {
     const qs = params ? '?' + new URLSearchParams(params).toString() : ''
     return get<Book[]>(`/books${qs}`)
   },
-  /** By the server that answers now, not by what it answered before */
-  getFreshBooks: () => request<Book[]>('/books'),
+  /** Of the server that answers now, whatever numbers are here */
+  getCatalog: () => request<{ server: string; books: Book[] }>('/catalog'),
   getBook: (id: string) => get<Book>(`/books/${id}`),
   getSimilar: (id: string) => get<SimilarBook[]>(`/books/${id}/similar`),
 

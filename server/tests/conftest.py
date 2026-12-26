@@ -15,6 +15,22 @@ TEST_USER = {
 }
 
 
+def app_client(app, **options):
+    """Speaks as the app does, and goes by the numbers books have at that moment unless told otherwise."""
+    from starlette.testclient import TestClient
+
+    import server.api as api_mod
+    import server.db as db_mod
+
+    def say_whose_numbers(request):
+        if "x-leerio-server" not in request.headers:
+            request.headers["X-Leerio-Server"] = db_mod.whose_numbers()
+
+    client = TestClient(app, headers={"X-Leerio-App": api_mod.APP_PROTOCOL}, **options)
+    client.event_hooks["request"].append(say_whose_numbers)
+    return client
+
+
 @pytest.fixture()
 def tmp_data_dir(tmp_path, monkeypatch):
     """Patch server.core paths and server.db to use a temporary directory."""
@@ -59,8 +75,6 @@ def tmp_data_dir(tmp_path, monkeypatch):
 @pytest.fixture()
 def api_client(tmp_data_dir, monkeypatch):
     """TestClient with isolated data directories and mocked auth."""
-    from starlette.testclient import TestClient
-
     import server.api as api_mod
     import server.db as db_mod
     from server.auth import get_current_user, get_optional_user
@@ -75,7 +89,7 @@ def api_client(tmp_data_dir, monkeypatch):
     api_mod.app.dependency_overrides[get_current_user] = _mock_user
     api_mod.app.dependency_overrides[get_optional_user] = _mock_user
 
-    client = TestClient(api_mod.app, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
+    client = app_client(api_mod.app)
     yield client
 
     # Clean up overrides (also handled by _reset_overrides autouse fixture)
@@ -85,8 +99,6 @@ def api_client(tmp_data_dir, monkeypatch):
 @pytest.fixture()
 def anon_client(tmp_data_dir, monkeypatch):
     """TestClient with isolated data directories and NO auth (anonymous user)."""
-    from starlette.testclient import TestClient
-
     import server.api as api_mod
     import server.db as db_mod
     from server.auth import get_optional_user
@@ -96,7 +108,7 @@ def anon_client(tmp_data_dir, monkeypatch):
     # get_optional_user returns None (anonymous)
     api_mod.app.dependency_overrides[get_optional_user] = lambda: None
 
-    client = TestClient(api_mod.app, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
+    client = app_client(api_mod.app)
     yield client
 
     api_mod.app.dependency_overrides.clear()

@@ -173,7 +173,7 @@ describe('useDownloads', () => {
     expect(await dl.downloadBook({ ...book, has_cover: true }, tracks)).toBe(true)
     expect(dl.coverOf('7')).toBeUndefined()
 
-    await (await import('./useLocalData')).useLocalData().setBooks([{ ...book, has_cover: true }])
+    await (await import('./useLocalData')).useLocalData().setBooks([{ ...book, has_cover: true }], null)
     online = true
     dl = await openApp()
     await vi.waitFor(() => expect(dl.coverOf('7')).toBe('leerio/books/7/cover.jpg'))
@@ -183,21 +183,21 @@ describe('useDownloads', () => {
     const viy = { id: '8', title: 'Вий', author: 'Гоголь', category: '', folder: 'Вий' } as Book
     const kobzar = { ...book, folder: 'Кобзар', has_cover: true }
     const dl = await openApp()
-    const { useLocalData } = await import('./useLocalData')
-    await useLocalData().setBooks([kobzar, viy])
+    const { renumber, useLocalData } = await import('./useLocalData')
+    await useLocalData().setBooks([kobzar, viy], null)
     await dl.downloadBook(kobzar, tracks)
     await dl.downloadBook(viy, tracks)
     // Downloaded by an earlier version, which did not write the folder down
     delete dl.meta.value.books['8']!.folder
     const sound = async (id: string) => disk.get((await dl.getLocalAudioUrl(id, 1)) ?? '')
 
-    await useLocalData().setBooks([{ ...viy, id: '7' }])
+    await renumber([{ ...viy, id: '7' }], null)
     expect(await sound('7')).toBe('/audio/8/1')
     expect(await sound('was:Кобзар')).toBe('/audio/7/1')
     expect(disk.get(dl.coverOf('was:Кобзар')!)).toBe('/cover/7')
     expect(await useLocalData().getTrackMeta('was:Кобзар')).toEqual(tracks)
 
-    await useLocalData().setBooks([kobzar, { ...viy, id: '1' }])
+    await renumber([kobzar, { ...viy, id: '1' }], null)
     expect(await sound('1')).toBe('/audio/8/1')
     expect(await sound('7')).toBe('/audio/7/1')
     const kaidash = { ...book, id: '8', title: 'Кайдаш', folder: 'Кайдаш' }

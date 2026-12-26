@@ -156,10 +156,7 @@ def init_db():
             )
             """
         )
-        # Ensure owner_user_id column exists on existing databases
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(books)").fetchall()]
-        if "owner_user_id" not in cols:
-            conn.execute("ALTER TABLE books ADD COLUMN owner_user_id TEXT DEFAULT NULL")
+        _add_column(conn, "books", "owner_user_id", "TEXT DEFAULT NULL")
 
         conn.execute(
             """
@@ -404,9 +401,6 @@ def init_db():
         )
 
         conn.commit()
-        _migrate_password_column(conn)
-        _migrate_password_count(conn)
-        _migrate_active_column(conn)
         _migrate_columns(conn)
         _migrate_categories(conn)
         _migrate_history_titles(conn)
@@ -468,13 +462,16 @@ def _migrate_history_titles(conn: sqlite3.Connection):
         logger.info("Fixed %d history entries with incorrect book_title", updated)
 
 
-def _migrate_password_column(conn: sqlite3.Connection):
-    """Add password_hash column if missing (existing DBs)."""
-    cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
-    if "password_hash" not in cols:
-        conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
-        conn.commit()
-        logger.info("Added password_hash column to users table")
+def _add_column(conn: sqlite3.Connection, table: str, column: str, kind: str):
+    """A column that databases made by earlier versions lack. Another process may be adding it at the same moment."""
+    if column in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
+        return
+    try:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    except sqlite3.OperationalError as e:
+        if "duplicate column" not in str(e):
+            raise
+    conn.commit()
 
 
 def _migrate_columns(conn: sqlite3.Connection):
@@ -487,9 +484,12 @@ def _migrate_columns(conn: sqlite3.Connection):
         ("user_collections", "uid", "TEXT"),
         ("user_bookmarks", "uid", "TEXT"),
         ("user_changes", "rev", "TEXT"),
+        ("users", "password_hash", "TEXT"),
+        # How many times the password was changed: a session from before the last change is over
+        ("users", "passwords", "INTEGER NOT NULL DEFAULT 0"),
+        ("users", "active", "INTEGER DEFAULT 1"),
     ):
-        if column not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        _add_column(conn, table, column, kind)
     # Made of the row itself: the same entry gets the same name again when an old copy of the database is brought back
     for table, made in (("user_quotes", "ts"), ("user_collections", "created_at"), ("user_bookmarks", "created_at")):
         conn.execute(f"UPDATE {table} SET uid = id || ' ' || COALESCE({made}, '') WHERE uid IS NULL")
@@ -497,24 +497,6 @@ def _migrate_columns(conn: sqlite3.Connection):
     conn.execute("UPDATE user_changes SET rev = updated WHERE rev IS NULL")
     conn.execute("INSERT INTO server (id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM server)", (uuid.uuid4().hex,))
     conn.commit()
-
-
-def _migrate_password_count(conn: sqlite3.Connection):
-    """How many times the password was changed: a session from before the last change is over."""
-    cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
-    if "passwords" not in cols:
-        conn.execute("ALTER TABLE users ADD COLUMN passwords INTEGER NOT NULL DEFAULT 0")
-        conn.commit()
-
-
-def _migrate_active_column(conn: sqlite3.Connection):
-    """Add active column if missing (existing DBs)."""
-    try:
-        conn.execute("ALTER TABLE users ADD COLUMN active INTEGER DEFAULT 1")
-        conn.commit()
-        logger.info("Added active column to users table")
-    except Exception:
-        pass  # Column already exists
 
 
 def _hash_password(password: str) -> str:
@@ -803,6 +785,15 @@ def sync_books():
         _sync_books_from_filesystem()
 
 
+def book_number(conn: sqlite3.Connection, s3_prefix: str) -> int:
+    """The number of a new book is made of its place in the library: the same on any server, and never another book's,
+    as one after the last is once a book is deleted or an old copy of the database is brought back."""
+    number = int.from_bytes(hashlib.sha256(s3_prefix.encode()).digest()[:6], "big") | 1 << 47
+    while conn.execute("SELECT 1 FROM books WHERE id = ?", (number,)).fetchone():
+        number += 1
+    return number
+
+
 def _sync_books_from_s3(client):
     """Scan S3 bucket and insert any new books into the database."""
     import os
@@ -889,10 +880,22 @@ def _sync_books_from_s3(client):
                 slug = f"{slug}-{make_slug(reader)}"
 
             conn.execute(
-                """INSERT INTO books (slug, title, author, reader, category, folder,
+                """INSERT INTO books (id, slug, title, author, reader, category, folder,
                    s3_prefix, has_cover, mp3_count, language)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (slug, title, author, reader or "", display_cat, folder, s3_prefix, has_cover, len(mp3_keys), lang),
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    book_number(conn, s3_prefix),
+                    slug,
+                    title,
+                    author,
+                    reader or "",
+                    display_cat,
+                    folder,
+                    s3_prefix,
+                    has_cover,
+                    len(mp3_keys),
+                    lang,
+                ),
             )
             existing_slugs.add(slug)
             existing_prefixes.add(s3_prefix)
@@ -962,10 +965,11 @@ def _sync_books_from_filesystem():
             s3_prefix = f"{cat}/{folder}"
 
             conn.execute(
-                """INSERT INTO books (slug, title, author, reader, category, folder,
+                """INSERT INTO books (id, slug, title, author, reader, category, folder,
                    s3_prefix, has_cover, mp3_count, size_mb)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
+                    book_number(conn, s3_prefix),
                     slug,
                     title,
                     author,
@@ -1044,6 +1048,16 @@ def now(conn: sqlite3.Connection) -> str:
 def server_id(conn: sqlite3.Connection) -> str:
     """The name of this database. A copy that is brought back has the same one, a new database has another."""
     return conn.execute("SELECT id FROM server").fetchone()["id"]
+
+
+def whose_numbers() -> str:
+    """The server and what its numbers mean: an app that goes by them asks anew once a book was added or numbered
+    otherwise."""
+    conn = _get_conn()
+    digest = hashlib.sha256()
+    for number, folder in conn.execute("SELECT id, folder FROM books ORDER BY id"):
+        digest.update(f"{number} {folder}\n".encode())
+    return f"{server_id(conn)}.{digest.hexdigest()[:16]}"
 
 
 def version_of(conn: sqlite3.Connection, user_id: str, kind: str, key: int | str) -> str | None:
@@ -1226,7 +1240,12 @@ def search_books(
         q = f"%{escaped}%"
         params.extend([q, q, q])
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    allowed_sorts = {"title": "title", "author": "author", "created_at": "created_at", "recent": "id DESC"}
+    allowed_sorts = {
+        "title": "title",
+        "author": "author",
+        "created_at": "created_at",
+        "recent": "created_at DESC, id DESC",
+    }
     order = allowed_sorts.get(sort, "title")
     rows = conn.execute(f"SELECT * FROM books{where} ORDER BY {order}", params).fetchall()
     return [dict(r) for r in rows]
@@ -1775,10 +1794,11 @@ def insert_book_for_ingest(
     conn = _get_conn()
     cur = conn.execute(
         """INSERT INTO books
-        (slug, title, author, reader, category, folder, s3_prefix,
+        (id, slug, title, author, reader, category, folder, s3_prefix,
          language, source, fingerprint, has_cover, mp3_count, duration_hours, size_mb)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
+            book_number(conn, f"books/{slug}"),
             slug,
             title,
             author,

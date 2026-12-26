@@ -3,15 +3,17 @@ import { watch } from 'vue'
 import { useAuth } from './useAuth'
 import { isServerBook, useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
+import { meetServer } from './useServerNumbers'
 import { useOfflineQueue } from './useOfflineQueue'
-import { readServer, sides, syncRecords, takeFormerRequests } from './useRecords'
+import { sides, syncRecords, takeFormerRequests } from './useRecords'
 import { api } from '../api'
 import type { ServerRecord } from '../types'
 import { STORAGE } from '../constants/storage'
+import { isAbsentBook } from '../utils/bookNumbers'
 import { saveBookRate } from '../utils/listeningPreferences'
 import { merge, mergeValue, same } from '../utils/merge'
 import { timeOf } from '../utils/serverTime'
-import { tracked } from '../utils/sessionAccount'
+import { tracked, withinSession } from '../utils/sessionAccount'
 
 let synced = false
 let reconnectRegistered = false
@@ -46,6 +48,8 @@ export function useSync() {
 }
 
 async function syncAll() {
+  // A book this server did not have may be there by now, or be known only to the person who has just signed in
+  if (await useLocalData().hasAbsentBooks()) await withinSession(meetServer).catch(() => {}) // the next sync asks again
   // What was changed offline goes first: the server's older values would otherwise come back over it
   const queue = useOfflineQueue()
   await takeFormerRequests()
@@ -73,7 +77,7 @@ const settingsOf = ({ yearly_goal, playback_speed }: Settings): Settings => ({ y
 async function syncSettings() {
   const local = useLocalData()
   // Where no one has chosen anything, there is no record
-  const there = (await readServer(['settings'])).records.settings?.[''] as ServerRecord<Settings> | undefined
+  const there = (await api.getRecords(['settings'])).records.settings?.[''] as ServerRecord<Settings> | undefined
   const here = await local.getSettings()
   const row = (await local.getSyncRow<Settings>('settings', '')) ?? {}
   const { base, theirs } = sides(row, there)
@@ -95,9 +99,9 @@ async function syncSettings() {
 
 /** Places in books this server does not have, or has as they were before. The newer ones there are taken by the player. */
 async function syncPlaces() {
-  const { places } = await readServer(['places'])
+  const { places } = await api.getRecords(['places'])
   for (const [bookId, place] of Object.entries(await useLocalData().getPositions())) {
-    if (!isServerBook(bookId) || timeOf(place.updated) <= timeOf(places[bookId])) continue
+    if (!isServerBook(bookId) || isAbsentBook(bookId) || timeOf(place.updated) <= timeOf(places[bookId])) continue
     await api
       .setPlaybackPosition(bookId, place.track_index, place.position, place.filename, place.updated!)
       .catch(() => {}) // the next sync tries again

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { onAccountLeaving } from '../../composables/useAccountData'
 import { mergeText } from '../../utils/merge'
 
 /** Typed text saves itself, together with the one it was typed over: a note is not lost to a stray tap, a closed app or a sign-out in another window */
@@ -49,10 +50,15 @@ function remove() {
 }
 
 const onHide = () => document.visibilityState === 'hidden' && saveTyped()
-onMounted(() => document.addEventListener('visibilitychange', onHide))
+let offLeaving: (() => void) | undefined
+onMounted(() => {
+  document.addEventListener('visibilitychange', onHide)
+  offLeaving = onAccountLeaving(saveTyped)
+})
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onHide)
   clearTimeout(pause)
+  offLeaving?.()
   if (props.draft !== undefined) emit('save', text.value.trim(), saved)
   else save()
 })
