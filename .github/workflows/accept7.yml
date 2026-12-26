@@ -1,0 +1,38 @@
+name: Accept 7 (temporary)
+on:
+  push:
+    branches: [tmp/accept7]
+permissions:
+  contents: write
+jobs:
+  accept:
+    runs-on: ubuntu-24.04
+    strategy: {fail-fast: false, matrix: {target: ["4fe1d8f", "new"], old: ["791a38b", "34cce6c", "9621bba", "389fb04", "8822d77", "4fe1d8f"]}}
+    env: {TARGET: "${{ matrix.target }}", OLD: "${{ matrix.old }}"}
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: server/requirements.txt}
+      - uses: actions/setup-node@v6
+        with: {node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json}
+      - run: |
+          mkdir -p /tmp/out /tmp/books /tmp/v /tmp/d /tmp/walk
+          cp app/e2e/person.py app/e2e/swap_ids.py /tmp/
+          pip install -q -r server/requirements.txt &
+          for v in $OLD 4fe1d8f; do [ -d /tmp/v/$v ] || git worktree add -q /tmp/v/$v $v; done
+          git worktree add -q --detach /tmp/v/new HEAD
+          for v in $(ls /tmp/v); do (cd /tmp/v/$v/app && npm ci --legacy-peer-deps >/dev/null 2>&1 && npm run build > /tmp/out/build-$v.txt 2>&1 || echo "build $v failed") & done
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update -qq; sudo apt-get install -qq -y ffmpeg >/dev/null
+          wait
+          LEERIO_DATA=/tmp/d/seed LEERIO_BOOKS=/tmp/books LEERIO_DEV=1 python app/e2e/seed_walk.py >/tmp/out/seed.txt 2>&1 || true
+          python app/e2e/twins.py >> /tmp/out/seed.txt 2>&1
+          cd app && npm ci --legacy-peer-deps >/dev/null && npx playwright install chromium --with-deps >/dev/null
+          timeout 1500 npx playwright test -c accept.config.ts --reporter=list >/tmp/out/log-$TARGET-$OLD.txt 2>&1 || true
+          cp /tmp/walk/*.png /tmp/out/ || true
+          grep -v '" 200 \|" 304 ' /tmp/out/server-$TARGET-$OLD.txt | tail -c 60000 > /tmp/out/errors-$TARGET-$OLD.txt || true; rm -f /tmp/out/server-*.txt
+      - run: |
+          cd /tmp/out && git init -q -b shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" shots:tmp-accept7-out-$TARGET-$OLD
