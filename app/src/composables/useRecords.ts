@@ -14,7 +14,6 @@
  */
 import { ref } from 'vue'
 import { api } from '../api'
-import { STORAGE } from '../constants/storage'
 import type {
   BookRecords,
   Collection,
@@ -439,24 +438,11 @@ const BATCH = 200
 /** Other devices were first so many times in a row: the next sync goes on */
 const ATTEMPTS = 10
 
-/** Another server may know the books by other numbers: what is kept here goes by its numbers from now on */
-async function meetServer(server: string) {
-  if (localStorage.getItem(STORAGE.SERVER) === server) return
-  await local.setBooks(await api.getFreshBooks())
-  localStorage.setItem(STORAGE.SERVER, server)
-}
-
-export const readServer = async (kinds: string[]): Promise<ServerRecords> => {
-  const state = await api.getRecords(kinds)
-  await meetServer(state.server)
-  return state
-}
-
 const maySync = () => useAuth().isLoggedIn.value && useNetwork().isOnline.value
 
 /** False: another device was first with some of it */
 async function syncOnce(kinds: Kind[]): Promise<boolean> {
-  const state = await readServer(kinds)
+  const state = await api.getRecords(kinds)
   const steps = (await Promise.all(kinds.map((kind) => plan(kind, state)))).flat()
   for (const { write, settle } of steps) if (!write) await settle()
 
@@ -500,7 +486,7 @@ export function syncRecords(kinds: Kind[] = ALL_KINDS): Promise<void> {
 // ── Earlier versions ────────────────────────────────────────────────
 
 const FORMER_REQUEST =
-  /\/api\/(?:books\/(?<book>\d+)\/(?<own>notes|tags|progress)|user\/(?<other>book-status|rating)\/(?<rated>\d+)|(?:user\/)?(?<list>quotes|collections|bookmarks)\/(?<id>\d+))$/
+  /\/api\/(?:books\/(?<book>\d+|was:[^/]+)\/(?<own>notes|tags|progress)|user\/(?<other>book-status|rating)\/(?<rated>\d+|was:[^/]+)|(?:user\/)?(?<list>quotes|collections|bookmarks)\/(?<id>\d+))$/
 const FORMER_KINDS = {
   notes: ['notes', 'text'],
   tags: ['tags', 'tags'],
@@ -517,7 +503,7 @@ export async function takeFormerRequests(): Promise<void> {
   const queue = useOfflineQueue()
   const requests = queue.find(FORMER_REQUEST)
   if (requests.length) {
-    const { records } = await readServer(ALL_KINDS)
+    const { records } = await api.getRecords(ALL_KINDS)
     for (const { method, url, body } of requests) {
       const { book, own, other, rated, list, id } = FORMER_REQUEST.exec(url)!.groups!
       if (list) {
@@ -526,7 +512,7 @@ export async function takeFormerRequests(): Promise<void> {
         continue
       }
       const [kind, field] = FORMER_KINDS[(own ?? other) as keyof typeof FORMER_KINDS]
-      const bookId = (book ?? rated)!
+      const bookId = decodeURIComponent((book ?? rated)!)
       const here = await local.getRecord(kind, bookId)
       if (method === 'PUT') {
         const { [field]: value } = JSON.parse(body ?? '{}') as Record<string, never>

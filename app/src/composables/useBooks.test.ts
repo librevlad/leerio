@@ -71,7 +71,7 @@ describe('useBooks', () => {
   })
 
   it('without the server the kept catalog is shown', async () => {
-    await useLocalData().setBooks([make('1')])
+    await useLocalData().setBooks([make('1')], null)
     api.getBooks.mockRejectedValue(down)
     const b = useBooks()
     await b.load()

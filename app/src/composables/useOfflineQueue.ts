@@ -1,5 +1,6 @@
 import { onReconnectPermanent } from './useNetwork'
 import { STORAGE } from '../constants/storage'
+import { ANOTHER_SERVER } from '../utils/serverNumbers'
 import { appHeaders, sessionAccount, withinSession } from '../utils/sessionAccount'
 
 interface QueuedRequest {
@@ -10,8 +11,8 @@ interface QueuedRequest {
   id?: string
 }
 
-/** A refusal that can pass: signed out or another person's cookie, too slow, too often */
-const WORTH_REPEATING = [401, 408, 409, 425, 429]
+/** A refusal that can pass: signed out, another person's cookie, numbers of another server, too slow, too often */
+const WORTH_REPEATING = [401, 408, 409, ANOTHER_SERVER, 425, 429]
 const refusedForGood = (status: number) => status >= 400 && status < 500 && !WORTH_REPEATING.includes(status)
 
 const STORAGE_KEY = STORAGE.OFFLINE_QUEUE
@@ -24,6 +25,18 @@ function loadQueue(): QueuedRequest[] {
   } catch {
     return []
   }
+}
+
+/** The requests that wait, with the numbers books have from now on; `now` — of a book of that account */
+export function renumberedQueue(now: (bookId: string, account: string) => string): string {
+  const book = /(\/api\/(?:books|user\/(?:book-status|rating))\/)([^/]+)/
+  const renumber = (r: QueuedRequest) => ({
+    ...r,
+    url: r.url.replace(book, (_, path: string, id: string) => {
+      return path + encodeURIComponent(now(decodeURIComponent(id), r.account ?? '')).replace(/%3A/g, ':')
+    }),
+  })
+  return JSON.stringify(loadQueue().map(renumber))
 }
 
 function saveQueue(queue: QueuedRequest[]) {

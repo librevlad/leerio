@@ -13,10 +13,13 @@ import { STORAGE } from '../constants/storage'
 import { isAbsentBook, movedBooks, type KnownBook } from '../utils/bookNumbers'
 import { deviceBook } from '../utils/deviceBook'
 import { exclusive } from '../utils/exclusive'
-import { assertOwnData, tracked } from '../utils/sessionAccount'
+import { assertOwnData, sessionAccount, tracked } from '../utils/sessionAccount'
+import { beginNumbering, endNumbering, goBy, isNumberingUnderWay, serverHere } from '../utils/serverNumbers'
 import { mergeList, mergeText } from '../utils/merge'
 import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
+import { useOfflineCache } from './useOfflineCache'
+import { renumberedQueue } from './useOfflineQueue'
 import type {
   Bookmark,
   BookRecords,
@@ -160,17 +163,18 @@ export async function exportLocalData(): Promise<BackupData> {
 }
 
 /**
- * What was kept elsewhere under the numbers books have here; `books` — what its own numbers mean. A book that is not
- * known here yet is remembered, and the next sync asks the server for its number.
+ * What was kept elsewhere, by the numbers of the server `from`, by those of the server here; `books` — what its own
+ * numbers mean. Where nothing is known yet they become the numbers of here.
  */
-export async function inNumbersOfHere<T extends AccountData>(data: T, books: KnownBook[]): Promise<T> {
+export async function inNumbersOfHere<T extends AccountData>(data: T, books: KnownBook[], from: string | null = null) {
   const here = await numberedBooks()
-  const moved = movedBooks(books, [...here.values()])
+  const isNew = !here.size && serverHere() === null
+  if (isNew) goBy(from)
+  const moved = isNew ? new Map<string, string>() : movedBooks(books, [...here.values()], from !== serverHere())
   for (const book of books) {
     const id = moved.get(book.id) ?? book.id
-    if ((await get(id, booksStore)) === undefined) await idb.set(id, namedBook({ ...book, id }), booksStore)
+    if (!here.has(id)) await idb.set(id, namedBook({ ...book, id }), booksStore)
   }
-  localStorage.removeItem(STORAGE.SERVER)
   return renumbered(data, moved) as T
 }
 
@@ -282,6 +286,7 @@ export async function readAccountData(): Promise<AccountData> {
   }
   data[LOCAL] = accountLocalKeys().map((key) => [key, localStorage.getItem(key)])
   data[BOOKS] = (await booksMet(data)).map((book) => [book.id, book])
+  data[SERVER] = [['', serverHere()]]
   return data
 }
 
@@ -298,6 +303,8 @@ async function takeFormerPending(rows?: AccountData[string]): Promise<void> {
 
 /** Books by which the numbers in the dump are understood on another server */
 const BOOKS = 'books'
+/** The one that gave them the numbers */
+const SERVER = 'server'
 
 /** A book of which no more than that is known, in the shape of the others */
 const namedBook = (book: KnownBook): Book => ({
@@ -305,7 +312,9 @@ const namedBook = (book: KnownBook): Book => ({
   mp3_count: undefined,
   folder: book.folder,
 })
-const knownBook = ({ id, folder, title, author }: KnownBook): KnownBook => ({ id, folder, title, author })
+const knownBook = ({ id, folder, title, author, category }: KnownBook): KnownBook => {
+  return { id, folder, title, author, category }
+}
 
 async function readCatalog(): Promise<Book[]> {
   return (await get<Book[]>(CATALOG_KEY, booksStore)) ?? []
@@ -383,67 +392,131 @@ function renumbered(data: AccountData, moved: Map<string, string>): AccountData 
 const renumberStore = createStore('leerio-renumber', 'renumber')
 interface Renumbering {
   data: AccountData
+  server: string | null
+  catalog: Book[]
   /** Numbers that mean other books now */
   former: string[]
-  /** Books this server does not have */
-  absent: Book[]
+  /** Books that are not in the catalog */
+  others: Book[]
   /** Chapters of the books, by the new numbers */
   chapters: [string, Track[]][]
 }
 
-export async function finishRenumbering(): Promise<void> {
+const numbering = <T>(work: () => Promise<T>) => exclusive('leerio-numbering', work)
+
+/** Whether there was anything to finish */
+export const finishRenumbering = () => numbering(putNumbers)
+
+async function putNumbers(): Promise<boolean> {
   const unfinished = await get<Renumbering>('data', renumberStore)
-  if (!unfinished) return
-  const { data, former, absent, chapters } = unfinished
-  for (const [name, store] of Object.entries(personalStores)) {
-    const next = new Map((data[name] ?? []).map(([key, value]) => [String(key), [key, value] as const]))
-    for (const key of await keys(store)) {
-      if (belongsToAccount(name, String(key)) && !next.has(String(key))) await idb.del(key, store)
+  if (unfinished) {
+    const { data, server, catalog, former, others, chapters } = unfinished
+    for (const [name, store] of Object.entries(personalStores)) {
+      const next = new Map((data[name] ?? []).map(([key, value]) => [String(key), [key, value] as const]))
+      for (const key of await keys(store)) {
+        if (belongsToAccount(name, String(key)) && !next.has(String(key))) await idb.del(key, store)
+      }
+      for (const [key, value] of next.values()) await idb.set(key, value, store)
     }
-    for (const [key, value] of next.values()) await idb.set(key, value, store)
+    // Answers under the former numbers are about other books now
+    useOfflineCache().clear()
+    const local = new Map(data[LOCAL] as [string, string][])
+    for (const key of accountLocalKeys()) if (!local.has(key)) localStorage.removeItem(key)
+    for (const [key, value] of local) localStorage.setItem(key, value)
+    for (const id of former) await Promise.all([booksStore, trackMetaStore].map((store) => idb.del(id, store)))
+    for (const book of others) await idb.set(book.id, book, booksStore)
+    for (const [id, tracks] of chapters) await idb.set(id, tracks, trackMetaStore)
+    await idb.set(CATALOG_KEY, catalog, booksStore)
+    goBy(server)
+    await idb.del('data', renumberStore)
   }
-  const local = new Map(data[LOCAL] as [string, string][])
-  for (const key of accountLocalKeys()) if (!local.has(key)) localStorage.removeItem(key)
-  for (const [key, value] of local) localStorage.setItem(key, value)
-  // What was seen under the former numbers: it is another book's now
-  for (const id of former) await Promise.all([booksStore, trackMetaStore].map((store) => idb.del(id, store)))
-  for (const book of absent) await idb.set(book.id, book, booksStore)
-  for (const [id, tracks] of chapters) await idb.set(id, tracks, trackMetaStore)
-  await idb.del('data', renumberStore)
+  const underWay = isNumberingUnderWay()
+  if (underWay) endNumbering()
+  return underWay || !!unfinished
 }
 
-type CatalogListener = (known: Map<string, KnownBook>, catalog: KnownBook[]) => Promise<void>
+type CatalogListener = (known: Map<string, KnownBook>, catalog: KnownBook[], another: boolean) => Promise<void>
 const catalogListeners: CatalogListener[] = []
-/** Runs when the catalog of a server comes, which may know the books `known` here by other numbers */
+/** Runs when the whole catalog comes; the server may be `another` than the one that numbered the books `known` here */
 export const onCatalog = (listener: CatalogListener) => void catalogListeners.push(listener)
+async function tellListeners(...[known, catalog, another]: Parameters<CatalogListener>) {
+  for (const follow of catalogListeners) await follow(known, catalog, another).catch(() => {}) // the next one tries again
+}
 
-/** `books` as this server has them: what is kept about them goes by their numbers here. Returns the rest of the catalog. */
-async function takeNumbers(books: KnownBook[]): Promise<Book[]> {
-  assertOwnData()
-  await finishRenumbering()
-  const known = await numberedBooks()
-  for (const follow of catalogListeners) await follow(known, books).catch(() => {}) // the next catalog tries again
-  const moved = movedBooks([...known.values()], books)
-  const stay = (await readCatalog()).filter(({ id }) => !moved.has(id))
-  if (!moved.size) return stay
-  const absent = [...moved]
-    .filter(([, id]) => isAbsentBook(id))
-    .map(([was, id]) => namedBook({ ...known.get(was)!, id }))
-  const chapters = await Promise.all(
-    [...moved].map(async ([was, id]) => [id, await get<Track[]>(was, trackMetaStore)] as const),
+const isAnother = (server: string | null) => serverHere() !== null && serverHere() !== server
+
+/**
+ * Everything on this device goes by the numbers that `server` gives its `books`. The window may write nothing
+ * meanwhile, and holds the former numbers after that. Returns the new number of each book that has one.
+ */
+export const renumber = (books: Book[], server: string | null): Promise<Map<string, string>> =>
+  exclusive('leerio-records', () =>
+    numbering(async () => {
+      // Other windows write nothing from here on
+      beginNumbering()
+      try {
+        const known = await numberedBooks()
+        const another = isAnother(server)
+        await tellListeners(known, books, another)
+        const moved = movedBooks([...known.values()], books, another)
+        const now = (id: string) => moved.get(id) ?? id
+        const data = renumbered(await readAccountData(), moved)
+        const aside = await numbersAside()
+        const queue = renumberedQueue((id, account) => {
+          const own = account === (sessionAccount() ?? '') ? undefined : aside.get(account)
+          return own ? (movedBooks(own, books, another).get(id) ?? id) : now(id)
+        })
+        data[LOCAL]!.push([STORAGE.OFFLINE_QUEUE, queue])
+        const chapters = await Promise.all(
+          [...moved].map(async ([was, id]) => [id, await get<Track[]>(was, trackMetaStore)] as const),
+        )
+        const absent = [...moved]
+          .filter(([, id]) => isAbsentBook(id))
+          .map(([was, id]) => namedBook({ ...known.get(was)!, id }))
+        const next: Renumbering = {
+          data,
+          server,
+          catalog: books,
+          former: [...moved.keys()],
+          others: [...(await droppedFrom(books)).filter(({ id }) => !moved.has(id)), ...absent],
+          chapters: chapters.filter((row): row is [string, Track[]] => !!row[1]),
+        }
+        await idb.set('data', next, renumberStore)
+        await putNumbers().catch(() => {}) // the next start goes on with it
+        return moved
+      } catch (e) {
+        if (isNumberingUnderWay()) endNumbering()
+        throw e
+      }
+    }),
   )
-  const next: Renumbering = {
-    data: renumbered(await readAccountData(), moved),
-    former: [...moved.keys()],
-    absent,
-    chapters: chapters.filter((row): row is [string, Track[]] => !!row[1]),
+
+/** Books of the last catalog that are not in this one: their numbers still say what they are */
+async function droppedFrom(books: Book[]): Promise<Book[]> {
+  const here = new Set(books.map(({ id }) => id))
+  return (await readCatalog()).filter(({ id }) => !here.has(id))
+}
+
+/** What was put aside says what its numbers mean. Earlier versions did not write that down: they are those of here */
+async function numbersAside(): Promise<Map<string, KnownBook[]>> {
+  const aside = new Map<string, KnownBook[]>()
+  for (const account of await stashedAccounts()) {
+    const saved = (await readAccountStash(account))!
+    if (!saved[BOOKS]) {
+      saved[BOOKS] = (await booksMet(saved)).map((book) => [book.id, book])
+      await writeAccountStash(account, saved)
+    }
+    aside.set(
+      account,
+      saved[BOOKS].map(([, book]) => book as KnownBook),
+    )
   }
-  await idb.set('data', next, renumberStore)
-  await finishRenumbering()
-  return stay
+  return aside
 }
 
 export async function clearAccountData(): Promise<void> {
+  await numbersAside()
+  await tellListeners(await numberedBooks(), [], false)
   for (const [name, store] of Object.entries(personalStores)) {
     for (const key of await keys(store)) if (belongsToAccount(name, String(key))) await idb.del(key, store)
   }
@@ -451,6 +524,8 @@ export async function clearAccountData(): Promise<void> {
   for (const key of await keys(booksStore)) if (!String(key).startsWith('lb:')) await idb.del(key, booksStore)
   const cached = Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.CACHE_PREFIX))
   for (const key of [...accountLocalKeys(), ...cached]) localStorage.removeItem(key)
+  // Nothing is left that goes by numbers
+  goBy(null)
   // Where the browser refuses this storage, nothing is kept in it either
   if ('caches' in globalThis) await Promise.all(WORKER_CACHES.map((name) => caches.delete(name).catch(() => false)))
 }
@@ -505,6 +580,7 @@ export async function addAccountData(saved: AccountData): Promise<void> {
   const data = await inNumbersOfHere(
     saved,
     (saved[BOOKS] ?? []).map(([, book]) => book as KnownBook),
+    saved[SERVER]?.[0]?.[1] as string | null | undefined,
   )
   if (data.pending) await takeFormerPending(data.pending)
   for (const [name, store] of Object.entries(personalStores)) {
@@ -829,25 +905,35 @@ export function useLocalData() {
     return readCatalog()
   }
 
-  /** The catalog of this server; one the device has not met may have given its books other numbers */
-  const setBooks = (books: Book[]) =>
+  /** The whole catalog of `server`. False: some books have other numbers there, nothing is taken before `renumber` */
+  const setBooks = (books: Book[], server: string | null): Promise<boolean> =>
     tracked(
       exclusive('leerio-records', async () => {
-        const before = await takeNumbers(books)
-        const here = new Set(books.map(({ id }) => id))
-        // The number may be given to another book later
-        for (const book of before) if (!here.has(book.id)) await idb.set(book.id, book, booksStore)
+        assertOwnData()
+        const known = await numberedBooks()
+        const another = isAnother(server)
+        if (movedBooks([...known.values()], books, another).size) return false
+        await tellListeners(known, books, another)
+        await numbersAside()
+        for (const book of await droppedFrom(books)) await set(book.id, book, booksStore)
         await set(CATALOG_KEY, books, booksStore)
+        return true
       }),
     )
 
-  /** A server book that was opened or listened to, a book of a restored backup: neither is in the public catalog */
-  async function rememberBook(book: Book): Promise<void> {
+  /**
+   * A server book that was opened or listened to, a book of a restored backup: neither is in the public catalog.
+   * False: here the number is another book's.
+   */
+  async function rememberBook(book: Book): Promise<boolean> {
+    const known = isCatalogBook(book.id) ? (await numberedBooks()).get(book.id) : undefined
+    if (known?.folder && book.folder && known.folder !== book.folder) return false
     // A copy without Vue's proxies, which IndexedDB refuses
-    const copy = JSON.parse(JSON.stringify(book)) as Book
-    if (isCatalogBook(book.id)) await tracked(exclusive('leerio-records', () => takeNumbers([copy])))
-    await set(book.id, copy, booksStore)
+    await set(book.id, JSON.parse(JSON.stringify(book)), booksStore)
+    return true
   }
+
+  const hasAbsentBooks = async () => (await keys(booksStore)).some((id) => isAbsentBook(String(id)))
 
   async function getSeenBook(bookId: string): Promise<Book | undefined> {
     return get<Book>(bookId, booksStore)
@@ -919,6 +1005,7 @@ export function useLocalData() {
     getBooks,
     setBooks,
     rememberBook,
+    hasAbsentBooks,
     getSeenBook,
     getKnownBooks,
     // Settings

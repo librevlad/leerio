@@ -15,7 +15,8 @@ import { useCategories } from './composables/useCategories'
 import { useSync } from './composables/useSync'
 import { useFileScanner } from './composables/useFileScanner'
 import { useLocalBooks } from './composables/useLocalBooks'
-import { isServerBook, useLocalData } from './composables/useLocalData'
+import { isServerBook } from './composables/useLocalData'
+import { rememberBook } from './composables/useServerNumbers'
 import { useToast } from './composables/useToast'
 import { useTracking } from './composables/useTelemetry'
 import { usePro } from './composables/usePro'
@@ -119,7 +120,6 @@ function resumeBook(book: Book) {
 }
 
 // Memory names the books that were listened to, also when they are not in the public catalog
-const { rememberBook } = useLocalData()
 watch(player.currentBook, (book) => {
   if (book && isServerBook(book.id)) rememberBook(book).catch(() => {})
 })

@@ -128,14 +128,16 @@ async function settleOwners(): Promise<void> {
 }
 
 /** Another server may know the books by other numbers: the sound stays with its book */
-async function followCatalog(known: Map<string, KnownBook>, catalog: KnownBook[]): Promise<void> {
+async function followCatalog(known: Map<string, KnownBook>, catalog: KnownBook[], another: boolean): Promise<void> {
   if (!isNative.value) return
   await loaded
   const unnamed = Object.values(meta.value.books).filter((book) => !book.folder && known.get(book.bookId)?.folder)
   for (const book of unnamed) book.folder = known.get(book.bookId)!.folder
   const books = Object.values(meta.value.books)
-  const names = books.map(({ bookId: id, folder = '', title, author }) => ({ id, folder, title, author }))
-  const moved = movedBooks(names, catalog)
+  const names = books.map(({ bookId: id, folder = '', category, title, author }) => {
+    return { id, folder, category, title, author }
+  })
+  const moved = movedBooks(names, catalog, another)
   if (moved.size) {
     for (const id of moved.keys()) abandonDownload(id)
     const next = books.map((book) => {

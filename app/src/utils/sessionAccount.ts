@@ -9,6 +9,7 @@
  */
 import { ref } from 'vue'
 import { STORAGE } from '../constants/storage'
+import { hasOldNumbers, isNumberingUnderWay, serverHere } from './serverNumbers'
 
 const GUEST = 'guest'
 
@@ -27,15 +28,20 @@ let closed = false
 export const sessionAccount = () => account.value
 
 /** How the app and the server speak: the server refuses an app that writes over what it has not seen */
-export const APP_PROTOCOL = { 'X-Leerio-App': '2' }
+export const APP_PROTOCOL = { 'X-Leerio-App': '3' }
 
-/** With every request: the way of speaking and whose window it is */
+/** With every request: the way of speaking, whose window it is and whose numbers of books it goes by */
 export function appHeaders(): Record<string, string> {
-  return account.value === null ? APP_PROTOCOL : { ...APP_PROTOCOL, 'X-Leerio-Account': account.value || GUEST }
+  return {
+    ...APP_PROTOCOL,
+    ...(account.value !== null && { 'X-Leerio-Account': account.value || GUEST }),
+    'X-Leerio-Server': serverHere() ?? '',
+  }
 }
 
-/** Another window is putting another person's data in place, or has already done it */
+/** Another window is putting another person's data or other numbers of books in place, or has already done it */
 export function replacedElsewhere(): boolean {
+  if (hasOldNumbers() || isNumberingUnderWay()) return true
   if (account.value === null) return false
   return (
     localStorage.getItem(STORAGE.DATA_SWITCH) !== null || localStorage.getItem(STORAGE.DATA_OWNER) !== account.value
@@ -87,17 +93,22 @@ export async function endSession(): Promise<void> {
 export function startSession(owner: string) {
   localStorage.setItem(STORAGE.DATA_OWNER, owner)
   account.value = owner
+  resumeSession()
+}
+
+/** The data is still the same person's, and was not touched */
+export function resumeSession() {
   closed = false
   if (session.signal.aborted) session = new AbortController()
 }
 
-/** Calls back once another window has finished putting another person's data in place */
+/** Calls back once another window has finished putting other data in place */
 export function onReplacedElsewhere(callback: () => void) {
   const check = () => {
-    if (localStorage.getItem(STORAGE.DATA_SWITCH) === null && replacedElsewhere()) callback()
+    if (localStorage.getItem(STORAGE.DATA_SWITCH) === null && !isNumberingUnderWay() && replacedElsewhere()) callback()
   }
   window.addEventListener('storage', (e) => {
-    if (e.key === STORAGE.DATA_OWNER || e.key === STORAGE.DATA_SWITCH) check()
+    if ([STORAGE.DATA_OWNER, STORAGE.DATA_SWITCH, STORAGE.NUMBERING].some((key) => key === e.key)) check()
   })
   // "Back" can bring a page left before the change out of the browser's memory
   window.addEventListener('pageshow', (e) => {

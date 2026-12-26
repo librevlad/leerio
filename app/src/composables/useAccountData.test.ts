@@ -28,6 +28,9 @@ async function server(url: string, init: RequestInit = {}): Promise<Response> {
   const method = init.method ?? 'GET'
   const body = init.body ? JSON.parse(String(init.body)) : {}
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+  if (path === '/catalog') return json({ server: database, books: catalog })
+  const { 'X-Leerio-Server': numbers } = (init.headers ?? {}) as Record<string, string>
+  if (!path.startsWith('/auth/') && numbers !== database) return json({ detail: 'Another server' }, 412)
   if (path === '/auth/login') {
     cookie = ids[body.email as string] ?? (body.email as string)
     return json({ user_id: cookie, email: body.email, name: cookie, role: 'user' })
@@ -715,7 +718,7 @@ describe('a server that knows the books by other numbers', () => {
     expect((await app.local.getSeenBook(absent))?.title).toBe('Кобзар')
 
     catalog.push({ id: '3', ...kobzar })
-    await app.local.setBooks(catalog as Book[])
+    await app.local.setBooks(catalog as Book[], null)
     await sync()
     await isInPlace(app, '3', '1')
     expect(accounts.anna!.data.notes).toEqual({ '1': 'вий', '3': 'кобзар' })
