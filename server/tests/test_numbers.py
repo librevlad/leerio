@@ -56,6 +56,38 @@ def test_the_catalog_says_whose_numbers_these_are(api_client, sample_books):
     assert all(b["folder"] and b["category"] for b in answer["books"])
 
 
+def test_a_cover_of_another_server_is_not_given(api_client, sample_books):
+    cover = f"/api/books/{sample_books[0]}/cover"
+    assert api_client.get(cover, params={"server": "another.1"}).status_code == 412
+    assert api_client.get(cover, params={"server": db.whose_numbers()}).status_code == 200
+    assert api_client.get(cover).status_code == 200
+
+
+def test_a_book_has_the_same_key_on_any_server_and_no_other_book_has_it(api_client, tmp_data_dir):
+    """Folders of one name in two categories; two places that the library shows as one."""
+    conn = db._get_conn()
+    places = ("Бизнес/Двойник", "Саморазвитие/Двойник", "Художественная/Дубль", "books/Дубль")
+    for number, place in enumerate(places, 1):
+        category, folder = place.replace("books/", "Художественная/").split("/")
+        conn.execute(
+            "INSERT INTO books (id, slug, title, author, category, folder, s3_prefix) VALUES (?, ?, ?, 'А', ?, ?, ?)",
+            (number, f"b{number}", folder, category, folder, place),
+        )
+    conn.commit()
+
+    def keys():
+        books = api_client.get("/api/catalog").json()["books"]
+        assert all(api_client.get(f"/api/books/{b['id']}").json()["key"] == b["key"] for b in books)
+        return {b["id"]: b["key"] for b in books}
+
+    before, server = keys(), db.whose_numbers()
+    assert len(set(before.values())) == len(places)
+    conn.execute("UPDATE books SET id = id + 10, category = 'Другое'")
+    conn.commit()
+    assert keys() == {str(int(number) + 10): key for number, key in before.items()}
+    assert db.whose_numbers() != server
+
+
 def _library(books_dir, names):
     for name in names:
         (books_dir / core.CATEGORIES[0] / name).mkdir()

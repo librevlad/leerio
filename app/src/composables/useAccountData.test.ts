@@ -705,7 +705,7 @@ describe('a server that knows the books by other numbers', () => {
     expect(localStorage.getItem(`leerio_pos_${kobzarId}`)).toContain('кобзар')
     expect(localStorage.getItem(`leerio_pos_${viyId}`)).toContain('вий')
   }
-  const absent = `was:${kobzar.folder}`
+  const absent = `was:/${kobzar.folder}`
   let reload: ReturnType<typeof vi.spyOn>
   beforeEach(() => void (reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})))
 

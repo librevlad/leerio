@@ -31,6 +31,7 @@ interface BookMeta {
   cover?: true
   /** The book's name on any server. Missing in records of earlier versions */
   folder?: string
+  key?: string
   /** Where the files are, if not under the book's number: it was another one when they came */
   dir?: string
 }
@@ -131,13 +132,25 @@ async function settleOwners(): Promise<void> {
 async function followCatalog(known: Map<string, KnownBook>, catalog: KnownBook[], another: boolean): Promise<void> {
   if (!isNative.value) return
   await loaded
-  const unnamed = Object.values(meta.value.books).filter((book) => !book.folder && known.get(book.bookId)?.folder)
-  for (const book of unnamed) book.folder = known.get(book.bookId)!.folder
-  const books = Object.values(meta.value.books)
-  const names = books.map(({ bookId: id, folder = '', category, title, author }) => {
-    return { id, folder, category, title, author }
+  const unnamed = Object.values(meta.value.books).filter((book) => {
+    const met = known.get(book.bookId)
+    return met && ((met.folder && !book.folder) || (met.key && !book.key))
   })
-  const moved = movedBooks(names, catalog, another)
+  for (const book of unnamed) {
+    const { folder, key } = known.get(book.bookId)!
+    Object.assign(book, { folder, key })
+  }
+  const books = Object.values(meta.value.books)
+  const names = books.map(({ bookId: id, folder = '', category, title, author, key }) => {
+    return { id, folder, category, title, author, key }
+  })
+  // The others count too: one of them may look the same
+  const all = movedBooks(
+    [...new Map([...names.map((name) => [name.id, name] as const), ...known]).values()],
+    catalog,
+    another,
+  )
+  const moved = new Map([...all].filter(([id]) => id in meta.value.books))
   if (moved.size) {
     for (const id of moved.keys()) abandonDownload(id)
     const next = books.map((book) => {

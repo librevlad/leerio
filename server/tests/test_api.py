@@ -2,6 +2,8 @@
 
 import pytest
 
+from server import db
+
 from .conftest import app_client
 from .device import Device
 
@@ -49,6 +51,61 @@ class TestAccessControl:
         client = app_client(api_mod.app, raise_server_exceptions=False)
         r = client.post("/api/auth/google", json={"id_token": "fake"})
         assert r.status_code == 403
+
+    @staticmethod
+    def _sign_up(client, codes, email):
+        """The status of the registration and of the code from the letter."""
+        body = {"name": "Anna", "email": email, "password": "password-1"}
+        asked = client.post("/api/auth/register", json=body).status_code
+        code = {"email": email, "code": codes.get(email.lower(), "000000")}
+        return asked, client.post("/api/auth/verify-email", json=code).status_code
+
+    @pytest.fixture()
+    def closed(self, tmp_data_dir, monkeypatch):
+        """A server for one address, with letters; an outsider asked for an account before the list was there."""
+        import server.api as api_mod
+
+        codes = {}
+
+        async def send(email, code):
+            codes[email] = code
+
+        monkeypatch.setattr(api_mod, "send_verification_code", send)
+        monkeypatch.setattr(api_mod.limiter, "enabled", False)
+        monkeypatch.delenv("ALLOWED_EMAILS", raising=False)
+        db.init_db()
+        client = app_client(api_mod.app)
+        body = {"name": "Early", "email": "early@example.com", "password": "password-1"}
+        assert client.post("/api/auth/register", json=body).status_code == 200
+        monkeypatch.setenv("ALLOWED_EMAILS", " Admin@example.com ,")
+        db.init_db()
+        return client, codes
+
+    def test_the_list_closes_the_registration_by_mail_too(self, closed):
+        assert self._sign_up(*closed, "stranger@example.com") == (403, 403)
+        assert self._sign_up(*closed, "early@example.com") == (403, 403)
+        assert db.get_user_by_email("stranger@example.com") is None
+        assert self._sign_up(*closed, "admin@example.com") == (200, 200)
+
+    def test_an_outsider_who_asked_before_the_list_does_not_come_in_with_google(self, closed, monkeypatch):
+        account = {"email": "early@example.com", "name": "Early", "picture": ""}
+        monkeypatch.setattr("server.api.verify_google_token", lambda token: account)
+        assert closed[0].post("/api/auth/google", json={"id_token": "fake"}).status_code == 403
+
+    def test_the_only_one_in_the_list_is_gone_and_it_stays_closed(self, closed):
+        assert len(db.list_allowed_emails()) == 1
+        db.remove_allowed_email("Admin@example.com")
+        assert self._sign_up(*closed, "stranger@example.com") == (403, 403)
+
+    def test_whoever_has_an_account_keeps_it(self, closed):
+        db.register_user("old@example.com", "Old", "password-1")
+        db.activate_user("old@example.com")
+        assert db.is_email_allowed("old@example.com")
+
+    def test_without_a_list_it_is_open(self, tmp_data_dir, monkeypatch):
+        monkeypatch.delenv("ALLOWED_EMAILS", raising=False)
+        db.init_db()
+        assert db.is_email_allowed("stranger@example.com")
 
 
 class TestConstants:

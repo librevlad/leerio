@@ -20,11 +20,11 @@ const SIGN_IN: Causes = { noServer: 'login.noServer', 500: 'login.noServer', 503
 const ACTIONS = {
   signIn: { ...SIGN_IN, 401: 'login.invalidCredentials' },
   google: { ...SIGN_IN, 401: 'errors.google', 403: 'login.registrationClosed' },
-  register: { ...SIGN_IN, 400: 'errors.registerFields', 409: 'login.emailExists' },
+  register: { ...SIGN_IN, 400: 'errors.registerFields', 403: 'login.registrationClosed', 409: 'login.emailExists' },
   password: { 400: 'errors.wrongPassword' },
   email: { 400: 'errors.wrongPassword', 409: 'login.emailExists', 422: 'errors.email', 503: 'errors.mail' },
   emailCode: { 400: 'errors.wrongCode', 409: 'login.emailExists' },
-  code: { ...SIGN_IN, 400: 'errors.wrongCode', 503: 'errors.mail' },
+  code: { ...SIGN_IN, 400: 'errors.wrongCode', 403: 'login.registrationClosed', 503: 'errors.mail' },
   youtube: { 400: 'errors.video', 404: 'errors.video', 413: 'errors.videoTooLong' },
 } satisfies Record<string, Causes>
 
