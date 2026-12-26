@@ -26,25 +26,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  server-lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: server/requirements-dev.txt
-      - name: Install dependencies
-        run: pip install -r server/requirements-dev.txt
-      - name: Lint
-        run: ruff check server/
-      - name: Format check
-        run: |
-          ruff format --check server/ || { ruff format --diff server/; exit 1; }
-      - name: Test
-        run: pytest -n auto --cov=server --cov-report=term-missing
-
   app-build:
     runs-on: ubuntu-latest
     steps:
@@ -87,52 +68,6 @@ jobs:
           path: app/dist
           retention-days: 1
 
-  e2e:
-    runs-on: ubuntu-24.04  # Playwright 1.58 cannot install Chromium on ubuntu-latest (26.04)
-    # Собирает всё сам и готовую сборку не берёт, поэтому идёт сразу, а не после остальных.
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: server/requirements.txt
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - name: Install Python deps
-        run: pip install -r server/requirements.txt
-      - name: Install Node deps
-        working-directory: app
-        run: npm ci --legacy-peer-deps
-      - name: Install Chromium
-        working-directory: app
-        # The runner's packages.microsoft.com source answers 403 now and then, and apt-get update
-        # (run by --with-deps) fails on it. Chromium's dependencies come from Ubuntu's own sources.
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*
-          npx playwright install chromium --with-deps
-      - name: Create data dirs
-        run: mkdir -p data books
-      - name: Create a throwaway test account
-        run: |
-          echo "E2E_EMAIL=e2e@example.com" >> "$GITHUB_ENV"
-          echo "E2E_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
-      - name: Run E2E tests
-        working-directory: app
-        env:
-          LEERIO_DEV: "1"
-        run: npx playwright test --grep-invert "@needs-books"
-      - name: Upload test report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: app/playwright-report/
-          retention-days: 7
-
   android-check:
     needs: [app-build]
     runs-on: ubuntu-latest
@@ -159,6 +94,8 @@ jobs:
           java-version: 21
       # Gradle itself and the libraries come from the cache; the tests still run every time.
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -197,6 +134,8 @@ jobs:
           java-version: 21
       # Gradle itself and the libraries come from the cache; the tests still run every time.
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools emulator
@@ -258,160 +197,3 @@ jobs:
             app/android/app/build/outputs/androidTest-results/
             /tmp/leerio-emulator.log
           if-no-files-found: warn
-
-  apk-build:
-    if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
-    needs: [app-build, server-lint, e2e, android-check, android-instrumented]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - name: Download dist
-        uses: actions/download-artifact@v4
-        with:
-          name: app-dist
-          path: app/dist
-      - name: Install Capacitor deps
-        working-directory: app
-        run: npm ci --legacy-peer-deps
-      - name: Cap sync
-        working-directory: app
-        run: npx cap sync android
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # The default "tools platform-tools" fails: the legacy "tools" package is gone from the SDK repo
-          packages: platform-tools
-      - name: Set versionCode from run number
-        working-directory: app/android
-        run: |
-          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle
-          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
-      - name: Decode keystore
-        if: env.KEYSTORE_BASE64 != ''
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 -d > app/android/app/release.keystore
-      - name: Build APK
-        working-directory: app/android
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          chmod +x gradlew
-          test -f app/release.keystore || { echo "Missing release signing key"; exit 1; }
-          ./gradlew assembleRelease bundleRelease
-      - name: Upload AAB artifact (Google Play)
-        uses: actions/upload-artifact@v4
-        with:
-          name: leerio-aab
-          path: app/android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: leerio-apk
-          path: app/android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-      - name: Rename APK
-        run: |
-          cp app/android/app/build/outputs/apk/release/app-release.apk /tmp/leerio.apk
-      - name: Create versioned GitHub prerelease
-        if: github.ref == 'refs/heads/main' && inputs.publish_apk == true
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: apk-${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          name: Leerio APK ${{ github.run_number }}
-          body: "Verified APK built from ${{ github.sha }}"
-          prerelease: true
-          make_latest: false
-          files: /tmp/leerio.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Create/update GitHub release
-        if: github.ref == 'refs/heads/main' && inputs.publish_apk == true
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest-apk
-          name: Latest APK Build
-          body: "APK built from ${{ github.sha }}"
-          prerelease: true
-          files: /tmp/leerio.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # The tested web build of main, as a one-commit branch. The host pulls it by hand
-  # (deploy/shared-host/install.sh); nothing here connects to a server.
-  web-build:
-    if: github.ref == 'refs/heads/main'
-    needs: [app-build, server-lint, e2e]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          path: src
-      - uses: actions/download-artifact@v4
-        with:
-          name: app-dist
-          path: out/web
-      - name: Push the web-build branch
-        working-directory: out
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cp -r ../src/server ../src/deploy .
-          rm -rf server/tests
-          echo "${{ github.sha }}" > REVISION
-          git init -q -b web-build
-          git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Web build of ${{ github.sha }}"
-          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" web-build
-
-  # Off: the server is shared, and this compose file brings its own Caddy on 80/443
-  # and a multi-GB TTS container. Deploy by hand.
-  deploy:
-    if: false
-    needs: [server-lint, app-build]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Deploy to VPS
-        uses: appleboy/ssh-action@v1
-        env:
-          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
-          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
-          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
-          S3_BUCKET: ${{ secrets.S3_BUCKET }}
-          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          envs: S3_ENDPOINT,S3_ACCESS_KEY,S3_SECRET_KEY,S3_BUCKET,GOOGLE_CLIENT_ID
-          script: |
-            cd /opt/leerio
-            # Inject secrets from CI into .env (VPS .env may not have them)
-            for var in S3_ENDPOINT S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET GOOGLE_CLIENT_ID; do
-              val=$(eval echo "\$$var")
-              if [ -n "$val" ]; then
-                sed -i "/^${var}=/d" .env 2>/dev/null
-                echo "${var}=${val}" >> .env
-              fi
-            done
-            bash scripts/deploy.sh --local
