@@ -144,10 +144,12 @@ export async function adoptFormerAccount(email: string): Promise<void> {
   for (const former of await stashedAccounts()) {
     if (former === account) continue
     const saved = await readAccountStash(former)
-    if (emailOf(saved)?.toLowerCase() !== email.toLowerCase()) continue
+    // Its owner has asked to delete the account, whoever it is
+    const isToGo = emailOf(saved) === ''
+    if (!isToGo && emailOf(saved)?.toLowerCase() !== email.toLowerCase()) continue
     const { exists, deleted } = await api.accountExists(former)
     if (deleted) await deleteAccountStash(former)
-    if (exists || deleted) continue
+    if (isToGo || exists || deleted) continue
     await alone(async () => {
       assertOwnData()
       await addAccountData(unsyncedAccountData(saved!))

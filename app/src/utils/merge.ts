@@ -122,13 +122,15 @@ function inside(mine: Pieces, theirs: Pieces): Pieces | undefined {
 
 class Conflict extends Error {}
 
-/** Within a line: only what does not touch the same words */
-function mergeWords(base: string, mine: string, theirs: string): string | undefined {
+/** Within a line: only what does not touch the same words; two endings of texts that have never `met` stay apart */
+function mergeWords(base: string, mine: string, theirs: string, met: boolean): string | undefined {
   try {
     const merged = mergePieces(words(base), words(mine), words(theirs), (part, my, their) => {
-      if (part.length) throw new Conflict()
+      const whole = !part.length && inside(my, their)
+      if (whole) return whole
+      if (part.length || !met) throw new Conflict()
       const apart = /\S$/.test(their.join('')) && /^\S/.test(my.join('')) ? [' '] : []
-      return inside(my, their) ?? [...their, ...apart, ...my]
+      return [...their, ...apart, ...my]
     })
     return merged.join('')
   } catch (e) {
@@ -158,7 +160,7 @@ function mergeLines(base: Pieces, mine: Pieces, theirs: Pieces): Pieces {
     // Never met, but mostly the same words: two versions of one text
     const shared = part.length ? part.join('\n') : met ? undefined : sharedWords(a, b)
     if (shared !== undefined) {
-      const merged = mergeWords(shared, a, b)
+      const merged = mergeWords(shared, a, b, met)
       if (merged !== undefined) return lines(merged)
     }
     const apart = part.length || !met ? [''] : []
