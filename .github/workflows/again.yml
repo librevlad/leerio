@@ -33,7 +33,7 @@ jobs:
           $ANDROID_HOME/emulator/emulator -avd u -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/tmp/emu.log 2>&1 &
           export ANDROID_USER_HOME=$HOME/.android; mkdir -p $ANDROID_USER_HOME
           keytool -genkeypair -keystore $HOME/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 9000 -dname "CN=Android Debug,O=Android,C=US" 2>/dev/null
-          for d in . old; do sed -i 's/<application/<application android:usesCleartextTraffic="true"/' $d/app/android/app/src/main/AndroidManifest.xml; done
+          for d in . old; do sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' $d/app/android/app/src/main/AndroidManifest.xml; done
           prep() { (cd $1/app && npm ci --legacy-peer-deps >/dev/null 2>&1 && VITE_APP_URL=http://localhost:8000 npm run build >/tmp/out/build-$2.txt 2>&1 && npx cap sync android >>/tmp/out/build-$2.txt 2>&1; chmod +x android/gradlew); }
           prep . new & a=$!; prep old old & b=$!; wait $a; wait $b
           (cd old/app/android && ./gradlew -q assembleDebug >>/tmp/out/build-old.txt 2>&1)
