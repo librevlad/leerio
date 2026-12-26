@@ -14,7 +14,7 @@ async function serve(version: string, data: string, person: string, numbersOf = 
   if (server) { const old = server; await new Promise((r) => { old.once('exit', r); old.kill('SIGKILL') }) }
   mkdirSync(`/tmp/d/${TARGET}-${data}`, { recursive: true })
   execFileSync('python', ['/tmp/person.py', person, MAIL], { cwd: at(version), env: env(data) })
-  if (numbersOf) log('numbers', execFileSync('python', ['/tmp/numbers.py', `/tmp/d/${TARGET}-${numbersOf}/leerio.db`], { cwd: at(version), env: env(data) }).toString().trim())
+  if (numbersOf) log('numbers', execFileSync('python', ['/tmp/swap_ids.py', `/tmp/d/${TARGET}-${numbersOf}/leerio.db`], { cwd: at(version), env: env(data) }).toString().trim())
   const out = openSync(`/tmp/out/server-${TARGET}-${OLD}.txt`, 'a')
   server = spawn('python', ['-m', 'uvicorn', 'server.api:app', '--port', '8000'], { cwd: at(version), env: env(data), stdio: ['ignore', out, out] })
   for (let i = 0; i < 100; i++) {

@@ -18,7 +18,7 @@ jobs:
         with: {node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json}
       - run: |
           mkdir -p /tmp/out /tmp/books /tmp/v /tmp/d /tmp/walk
-          cp app/e2e/person.py app/e2e/numbers.py /tmp/
+          cp app/e2e/person.py app/e2e/swap_ids.py /tmp/
           pip install -q -r server/requirements.txt &
           for v in $OLD 8822d77; do [ -d /tmp/v/$v ] || git worktree add -q /tmp/v/$v $v; done
           git worktree add -q --detach /tmp/v/new HEAD
