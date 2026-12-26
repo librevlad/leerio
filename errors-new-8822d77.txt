@@ -1,0 +1,652 @@
+s?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:51926 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:51926 - "GET /api/books/22/cover?server=f9d60dafa04f49dcb9b4ca3d12849015 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:59458 - "GET /api/books/10/cover?server=f9d60dafa04f49dcb9b4ca3d12849015 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:59458 - "GET /api/books/1/cover?server=f9d60dafa04f49dcb9b4ca3d12849015 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:51926 - "GET /api/books/13/cover?server=f9d60dafa04f49dcb9b4ca3d12849015 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:51918 - "GET /api/books/7/cover?server=f9d60dafa04f49dcb9b4ca3d12849015 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:51930 - "GET /api/books/19/cover?server=f9d60dafa04f49dcb9b4ca3d12849015 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:51934 - "GET /api/books/16/cover?server=f9d60dafa04f49dcb9b4ca3d12849015 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:51942 - "GET /api/books/4/cover?server=f9d60dafa04f49dcb9b4ca3d12849015 HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:15:06 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:51930 - "GET /api/audio/1/1?server=49e739993253405ab7667249b696c571 HTTP/1.1" 206 Partial Content
+2026-12-26 11:15:11 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:51942 - "GET /api/audio/1/1?server=49e739993253405ab7667249b696c571 HTTP/1.1" 206 Partial Content
+2026-12-26 11:15:16 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:51942 - "GET /api/audio/1/1?server=49e739993253405ab7667249b696c571 HTTP/1.1" 206 Partial Content
+2026-12-26 11:15:22 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:56756 - "GET /api/audio/1/1?server=49e739993253405ab7667249b696c571 HTTP/1.1" 206 Partial Content
+2026-12-26 11:15:26 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:56742 - "GET /api/audio/1/1?server=49e739993253405ab7667249b696c571 HTTP/1.1" 206 Partial Content
+2026-12-26 11:15:29 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:56742 - "GET /api/audio/1/1?server=49e739993253405ab7667249b696c571 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [5235]
+INFO:     Waiting for application startup.
+2026-12-26 11:15:33 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-book1-swap-before/leerio.db
+2026-12-26 11:15:33 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:15:33 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:52850 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [5268]
+INFO:     Waiting for application startup.
+2026-12-26 11:15:50 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-book1-swap-after/leerio.db
+2026-12-26 11:15:50 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:41510 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:41510 - "GET /api/books/1 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:41514 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:41518 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:41522 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:41528 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:41528 - "GET /api/books/1/tracks HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:41528 - "GET /api/books/3 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:55304 - "GET /api/books/1 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:55304 - "GET /api/user/records?kinds=settings HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:41528 - "GET /api/user/records?kinds=places HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:55310 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:55310 - "GET /api/books/1/cover?server=0ec9e6b82b4f40398b65614469914ef5 HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:15:56 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55304 - "GET /api/audio/1/1?server=61f2f467fcc84d81a48a79783efb5256 HTTP/1.1" 206 Partial Content
+2026-12-26 11:16:01 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55328 - "GET /api/audio/1/1?server=61f2f467fcc84d81a48a79783efb5256 HTTP/1.1" 206 Partial Content
+2026-12-26 11:16:06 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55310 - "GET /api/audio/1/1?server=61f2f467fcc84d81a48a79783efb5256 HTTP/1.1" 206 Partial Content
+2026-12-26 11:16:11 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:48442 - "GET /api/audio/1/1?server=61f2f467fcc84d81a48a79783efb5256 HTTP/1.1" 206 Partial Content
+2026-12-26 11:16:16 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:48458 - "GET /api/audio/1/1?server=61f2f467fcc84d81a48a79783efb5256 HTTP/1.1" 206 Partial Content
+2026-12-26 11:16:19 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:48458 - "GET /api/audio/1/1?server=61f2f467fcc84d81a48a79783efb5256 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [5366]
+INFO:     Waiting for application startup.
+2026-12-26 11:16:22 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-book3-swap-before/leerio.db
+2026-12-26 11:16:22 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:16:22 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:33500 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [5406]
+INFO:     Waiting for application startup.
+2026-12-26 11:16:40 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-book3-swap-after/leerio.db
+2026-12-26 11:16:40 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:33162 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:33162 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:33174 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:33186 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:33200 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:33210 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:33210 - "GET /api/books/3/tracks HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:33210 - "GET /api/books/3 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:39504 - "GET /api/books/3 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:39504 - "GET /api/user/records?kinds=settings HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:33210 - "GET /api/user/records?kinds=places HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:39512 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:16:46 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:39522 - "GET /api/audio/1/1?server=c85b4f70fd6a47449f77b25d2b7db559 HTTP/1.1" 206 Partial Content
+2026-12-26 11:16:51 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:39522 - "GET /api/audio/1/1?server=c85b4f70fd6a47449f77b25d2b7db559 HTTP/1.1" 206 Partial Content
+2026-12-26 11:16:56 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:33210 - "GET /api/audio/1/1?server=c85b4f70fd6a47449f77b25d2b7db559 HTTP/1.1" 206 Partial Content
+2026-12-26 11:17:01 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:51726 - "GET /api/audio/1/1?server=c85b4f70fd6a47449f77b25d2b7db559 HTTP/1.1" 206 Partial Content
+2026-12-26 11:17:05 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:33210 - "GET /api/audio/1/1?server=c85b4f70fd6a47449f77b25d2b7db559 HTTP/1.1" 206 Partial Content
+2026-12-26 11:17:09 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:33210 - "GET /api/audio/1/1?server=c85b4f70fd6a47449f77b25d2b7db559 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [5508]
+INFO:     Waiting for application startup.
+2026-12-26 11:17:12 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-my-library-swap-before/leerio.db
+2026-12-26 11:17:12 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:17:12 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:34764 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [5545]
+INFO:     Waiting for application startup.
+2026-12-26 11:17:29 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-my-library-swap-after/leerio.db
+2026-12-26 11:17:29 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:55826 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:55854 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:55862 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:55874 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:55854 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:55838 - "GET /api/books HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:55838 - "GET /api/books/3 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:39800 - "GET /api/user/records?kinds=settings HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:39792 - "GET /api/user/records?kinds=places HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:39802 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:39802 - "GET /api/books/1/cover?server=ac73e90711f248d3a3b1a334b1cab9ae HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:39802 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:17:36 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:39792 - "GET /api/audio/1/1?server=b965f3a9f34042768fa988559f0e57b2 HTTP/1.1" 206 Partial Content
+2026-12-26 11:17:41 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55838 - "GET /api/audio/1/1?server=b965f3a9f34042768fa988559f0e57b2 HTTP/1.1" 206 Partial Content
+2026-12-26 11:17:46 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:39792 - "GET /api/audio/1/1?server=b965f3a9f34042768fa988559f0e57b2 HTTP/1.1" 206 Partial Content
+2026-12-26 11:17:51 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:47934 - "GET /api/audio/1/1?server=b965f3a9f34042768fa988559f0e57b2 HTTP/1.1" 206 Partial Content
+2026-12-26 11:17:55 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:39792 - "GET /api/audio/1/1?server=b965f3a9f34042768fa988559f0e57b2 HTTP/1.1" 206 Partial Content
+2026-12-26 11:17:59 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:47938 - "GET /api/audio/1/1?server=b965f3a9f34042768fa988559f0e57b2 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [5646]
+INFO:     Waiting for application startup.
+2026-12-26 11:18:02 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-book1-swap-before/leerio.db
+2026-12-26 11:18:02 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:18:02 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:44218 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:44216 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:44246 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:44246 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:44246 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:44246 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [5675]
+INFO:     Waiting for application startup.
+2026-12-26 11:18:16 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-book1-swap-after/leerio.db
+2026-12-26 11:18:16 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:47560 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:47560 - "GET /api/books/1 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:47570 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:47570 - "GET /api/books/1/tracks HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:47570 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:47570 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:18:22 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:47586 - "GET /api/audio/1/1?server=09de135b571644b2bbdbcca7100c6837 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:47586 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:18:27 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:47570 - "GET /api/audio/1/1?server=09de135b571644b2bbdbcca7100c6837 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:47586 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:47844 - "GET /api/tts/jobs HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:47874 - "GET /api/user/books HTTP/1.1" 401 Unauthorized
+2026-12-26 11:18:32 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:47860 - "GET /api/audio/1/1?server=09de135b571644b2bbdbcca7100c6837 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:47860 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:18:37 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:59826 - "GET /api/audio/1/1?server=09de135b571644b2bbdbcca7100c6837 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:59826 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:18:41 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:59826 - "GET /api/audio/1/1?server=09de135b571644b2bbdbcca7100c6837 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:59826 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:18:45 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:59826 - "GET /api/audio/1/1?server=09de135b571644b2bbdbcca7100c6837 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [5792]
+INFO:     Waiting for application startup.
+2026-12-26 11:18:48 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-library-swap-before/leerio.db
+2026-12-26 11:18:48 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:18:48 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:37382 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:37370 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:37370 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:37370 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:37370 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:37370 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [5824]
+INFO:     Waiting for application startup.
+2026-12-26 11:19:02 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-library-swap-after/leerio.db
+2026-12-26 11:19:02 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:58012 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58018 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58018 - "GET /api/books HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58018 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:44436 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:19:09 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44436 - "GET /api/audio/1/1?server=8be4b315301743ddb1dde8d7d992103a HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:44422 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:19:14 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44436 - "GET /api/audio/1/1?server=8be4b315301743ddb1dde8d7d992103a HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:44436 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:33834 - "GET /api/user/books HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:33844 - "GET /api/tts/jobs HTTP/1.1" 401 Unauthorized
+2026-12-26 11:19:19 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44436 - "GET /api/audio/1/1?server=8be4b315301743ddb1dde8d7d992103a HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:44436 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:19:24 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:33856 - "GET /api/audio/1/1?server=8be4b315301743ddb1dde8d7d992103a HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:33856 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:19:28 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:33856 - "GET /api/audio/1/1?server=8be4b315301743ddb1dde8d7d992103a HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:33856 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:19:32 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:39104 - "GET /api/audio/1/1?server=8be4b315301743ddb1dde8d7d992103a HTTP/1.1" 206 Partial Content
+INFO:     Started server process [5927]
+INFO:     Waiting for application startup.
+2026-12-26 11:19:35 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-2-book3-swap-before/leerio.db
+2026-12-26 11:19:35 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:19:35 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:57912 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [5961]
+INFO:     Waiting for application startup.
+2026-12-26 11:19:52 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-2-book3-swap-after/leerio.db
+2026-12-26 11:19:52 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:46718 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:46718 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:46722 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:46738 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:46752 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:46758 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:46758 - "GET /api/books/3/tracks HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:46758 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:46758 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:45762 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:45776 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:45816 - "GET /api/tts/jobs HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:45802 - "GET /api/user/books HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:45776 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:20:17 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:54674 - "GET /api/audio/1/1?server=ba626e356f044df2bffef66ab92bb818 HTTP/1.1" 206 Partial Content
+2026-12-26 11:20:22 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45776 - "GET /api/audio/1/1?server=ba626e356f044df2bffef66ab92bb818 HTTP/1.1" 206 Partial Content
+2026-12-26 11:20:25 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:54674 - "GET /api/audio/1/1?server=ba626e356f044df2bffef66ab92bb818 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [6045]
+INFO:     Waiting for application startup.
+2026-12-26 11:20:28 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-library-fresh-before/leerio.db
+2026-12-26 11:20:28 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:20:28 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:47370 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [6075]
+INFO:     Waiting for application startup.
+2026-12-26 11:20:45 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-library-fresh-after/leerio.db
+2026-12-26 11:20:45 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:20:45 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:42936 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:42944 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:42946 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:42954 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:42966 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:42936 - "GET /api/books HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:42936 - "GET /api/books/3 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42974 - "GET /api/user/records?kinds=settings HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42936 - "GET /api/user/records?kinds=places HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42978 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42978 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42978 - "GET /api/books/22/cover?server=2cf5fe51b79b4698a505413caa9fe6ab HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42936 - "GET /api/books/10/cover?server=2cf5fe51b79b4698a505413caa9fe6ab HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42974 - "GET /api/books/1/cover?server=2cf5fe51b79b4698a505413caa9fe6ab HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42986 - "GET /api/books/13/cover?server=2cf5fe51b79b4698a505413caa9fe6ab HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42998 - "GET /api/books/7/cover?server=2cf5fe51b79b4698a505413caa9fe6ab HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43014 - "GET /api/books/19/cover?server=2cf5fe51b79b4698a505413caa9fe6ab HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42978 - "GET /api/books/16/cover?server=2cf5fe51b79b4698a505413caa9fe6ab HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42974 - "GET /api/books/4/cover?server=2cf5fe51b79b4698a505413caa9fe6ab HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:20:52 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43014 - "GET /api/audio/209393504747181/1?server=420ec666460645b1aec737c4448aa420 HTTP/1.1" 206 Partial Content
+2026-12-26 11:20:57 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43014 - "GET /api/audio/209393504747181/1?server=420ec666460645b1aec737c4448aa420 HTTP/1.1" 206 Partial Content
+2026-12-26 11:21:02 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:37674 - "GET /api/audio/209393504747181/1?server=420ec666460645b1aec737c4448aa420 HTTP/1.1" 206 Partial Content
+2026-12-26 11:21:08 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:34164 - "GET /api/audio/209393504747181/1?server=420ec666460645b1aec737c4448aa420 HTTP/1.1" 206 Partial Content
+2026-12-26 11:21:12 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:37674 - "GET /api/audio/209393504747181/1?server=420ec666460645b1aec737c4448aa420 HTTP/1.1" 206 Partial Content
+2026-12-26 11:21:15 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:46338 - "GET /api/audio/209393504747181/1?server=420ec666460645b1aec737c4448aa420 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [6174]
+INFO:     Waiting for application startup.
+2026-12-26 11:21:18 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-book1-fresh-before/leerio.db
+2026-12-26 11:21:18 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:21:18 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:46404 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:46446 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:46404 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:46404 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:46404 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:46404 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [6210]
+INFO:     Waiting for application startup.
+2026-12-26 11:21:32 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-book1-fresh-after/leerio.db
+2026-12-26 11:21:32 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:21:32 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:47394 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:47394 - "GET /api/books/1 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:47398 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:47398 - "GET /api/books/1/tracks HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:47398 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:47398 - "GET /api/books/1/cover?server= HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:47398 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:21:38 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:47398 - "GET /api/audio/209393504747181/1?server=6a9db3ea52ad4218a196da32be0a944f HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:47398 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:21:43 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:47398 - "GET /api/audio/209393504747181/1?server=6a9db3ea52ad4218a196da32be0a944f HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:47398 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:52004 - "GET /api/user/books HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:52010 - "GET /api/tts/jobs HTTP/1.1" 401 Unauthorized
+2026-12-26 11:21:48 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:51996 - "GET /api/audio/209393504747181/1?server=6a9db3ea52ad4218a196da32be0a944f HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:51996 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:21:54 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43242 - "GET /api/audio/209393504747181/1?server=6a9db3ea52ad4218a196da32be0a944f HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:43242 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:21:58 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43242 - "GET /api/audio/209393504747181/1?server=6a9db3ea52ad4218a196da32be0a944f HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:43242 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:22:01 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:36968 - "GET /api/audio/209393504747181/1?server=6a9db3ea52ad4218a196da32be0a944f HTTP/1.1" 206 Partial Content
+INFO:     Started server process [6308]
+INFO:     Waiting for application startup.
+2026-12-26 11:22:05 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-tab-library-swap-before/leerio.db
+2026-12-26 11:22:05 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:22:05 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:44908 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:22:21 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44908 - "GET /api/audio/3/1 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [6347]
+INFO:     Waiting for application startup.
+2026-12-26 11:22:24 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-tab-library-swap-after/leerio.db
+2026-12-26 11:22:24 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:43606 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:43614 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:43626 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:43634 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:43644 - "GET /api/books/3 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:43644 - "GET /api/books HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:43644 - "GET /api/user/records?kinds=progress HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:43644 - "PUT /api/books/3/playback HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:43644 - "GET /api/books/3 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43648 - "GET /api/user/records?kinds=settings HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43644 - "GET /api/user/records?kinds=places HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43662 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43662 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43662 - "GET /api/books/22/cover?server=542c9f3b7b814bef82b7f3d855bb563f HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43644 - "GET /api/books/10/cover?server=542c9f3b7b814bef82b7f3d855bb563f HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43648 - "GET /api/books/1/cover?server=542c9f3b7b814bef82b7f3d855bb563f HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43662 - "GET /api/books/13/cover?server=542c9f3b7b814bef82b7f3d855bb563f HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43674 - "GET /api/books/7/cover?server=542c9f3b7b814bef82b7f3d855bb563f HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43690 - "GET /api/books/19/cover?server=542c9f3b7b814bef82b7f3d855bb563f HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43692 - "GET /api/books/16/cover?server=542c9f3b7b814bef82b7f3d855bb563f HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:43692 - "GET /api/books/4/cover?server=542c9f3b7b814bef82b7f3d855bb563f HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:22:31 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43648 - "GET /api/audio/1/1?server=8598c992ad6d431e8b3aadcb7463639b HTTP/1.1" 206 Partial Content
+2026-12-26 11:22:31 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43648 - "GET /api/audio/1/1?server=8598c992ad6d431e8b3aadcb7463639b HTTP/1.1" 206 Partial Content
+2026-12-26 11:22:36 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43648 - "GET /api/audio/1/1?server=8598c992ad6d431e8b3aadcb7463639b HTTP/1.1" 206 Partial Content
+2026-12-26 11:22:41 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43648 - "GET /api/audio/1/1?server=8598c992ad6d431e8b3aadcb7463639b HTTP/1.1" 206 Partial Content
+2026-12-26 11:22:46 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43032 - "GET /api/audio/1/1?server=8598c992ad6d431e8b3aadcb7463639b HTTP/1.1" 206 Partial Content
+2026-12-26 11:22:50 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43022 - "GET /api/audio/1/1?server=8598c992ad6d431e8b3aadcb7463639b HTTP/1.1" 206 Partial Content
+2026-12-26 11:22:54 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43022 - "GET /api/audio/1/1?server=8598c992ad6d431e8b3aadcb7463639b HTTP/1.1" 206 Partial Content
+INFO:     Started server process [6446]
+INFO:     Waiting for application startup.
+2026-12-26 11:22:57 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-library-twin-before/leerio.db
+2026-12-26 11:22:57 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:22:57 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:46358 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [6476]
+INFO:     Waiting for application startup.
+2026-12-26 11:23:14 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-library-twin-second/leerio.db
+2026-12-26 11:23:14 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:23:14 [INFO] leerio.db: Synced 23 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:45748 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45748 - "GET /api/books HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45748 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45760 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45762 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45770 - "GET /api/books/8 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45770 - "GET /api/books/8 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45770 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45762 - "GET /api/user/records?kinds=settings HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45760 - "GET /api/user/records?kinds=places HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45748 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45748 - "GET /api/books/4/cover?server=c20c82fa86de4381a47d89c03194346a HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45770 - "GET /api/books/22/cover?server=c20c82fa86de4381a47d89c03194346a HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45760 - "GET /api/books/10/cover?server=c20c82fa86de4381a47d89c03194346a HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45762 - "GET /api/books/13/cover?server=c20c82fa86de4381a47d89c03194346a HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45784 - "GET /api/books/6/cover?server=c20c82fa86de4381a47d89c03194346a HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45790 - "GET /api/books/19/cover?server=c20c82fa86de4381a47d89c03194346a HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45770 - "GET /api/books/16/cover?server=c20c82fa86de4381a47d89c03194346a HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:45762 - "GET /api/books/3/cover?server=c20c82fa86de4381a47d89c03194346a HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:23:19 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45770 - "GET /api/audio/261957096030750/1?server=248c49b1749949a4bac28a5e2d390fd5 HTTP/1.1" 206 Partial Content
+2026-12-26 11:23:23 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45748 - "GET /api/audio/261957096030750/1?server=248c49b1749949a4bac28a5e2d390fd5 HTTP/1.1" 206 Partial Content
+2026-12-26 11:23:27 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45760 - "GET /api/audio/261957096030750/1?server=248c49b1749949a4bac28a5e2d390fd5 HTTP/1.1" 206 Partial Content
+2026-12-26 11:23:31 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45770 - "GET /api/audio/261957096030750/1?server=248c49b1749949a4bac28a5e2d390fd5 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [6563]
+INFO:     Waiting for application startup.
+2026-12-26 11:23:39 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-library-twin-third/leerio.db
+2026-12-26 11:23:39 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:23:39 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:54978 - "GET /api/books/261957096030750 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:54978 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:23:40 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55000 - "GET /api/audio/261957096030750/1?server=58ba34840a894af8900cd763f416c316 HTTP/1.1" 206 Partial Content
+2026-12-26 11:23:44 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:54986 - "GET /api/audio/261957096030750/1?server=58ba34840a894af8900cd763f416c316 HTTP/1.1" 206 Partial Content
+2026-12-26 11:23:48 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:54986 - "GET /api/audio/261957096030750/1?server=58ba34840a894af8900cd763f416c316 HTTP/1.1" 206 Partial Content
+2026-12-26 11:23:52 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:33974 - "GET /api/audio/261957096030750/1?server=58ba34840a894af8900cd763f416c316 HTTP/1.1" 206 Partial Content
+2026-12-26 11:23:56 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:33974 - "GET /api/audio/261957096030750/1?server=58ba34840a894af8900cd763f416c316 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [6642]
+INFO:     Waiting for application startup.
+2026-12-26 11:24:04 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-library-twin-before/leerio.db
+2026-12-26 11:24:04 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:24:04 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:50290 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50308 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50308 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50308 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50308 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:50308 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [6671]
+INFO:     Waiting for application startup.
+2026-12-26 11:24:17 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-library-twin-second/leerio.db
+2026-12-26 11:24:17 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:24:17 [INFO] leerio.db: Synced 23 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:45938 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45938 - "GET /api/books HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45938 - "GET /api/books/8 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:45938 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:45938 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:22 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45954 - "GET /api/audio/261957096030750/1?server=ce093ce168d34d10920eba7cf52567ee HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:45992 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:45978 - "GET /api/tts/jobs HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:45992 - "GET /api/user/books HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:26 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45954 - "GET /api/audio/261957096030750/1?server=ce093ce168d34d10920eba7cf52567ee HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:45954 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:31 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45954 - "GET /api/audio/261957096030750/1?server=ce093ce168d34d10920eba7cf52567ee HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:45954 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:35 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:45954 - "GET /api/audio/261957096030750/1?server=ce093ce168d34d10920eba7cf52567ee HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:45954 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [6754]
+INFO:     Waiting for application startup.
+2026-12-26 11:24:42 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-guest-library-twin-third/leerio.db
+2026-12-26 11:24:42 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:24:42 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:42762 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:42762 - "GET /api/books/261957096030750 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42762 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:42762 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:43 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:42776 - "GET /api/audio/261957096030750/1?server=729a1d204dd54b5089d5e3402dbfdaf7 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:42818 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:47 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:42818 - "GET /api/audio/261957096030750/1?server=729a1d204dd54b5089d5e3402dbfdaf7 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:42818 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:42818 - "GET /api/user/books HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:57784 - "GET /api/tts/jobs HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:51 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:57774 - "GET /api/audio/261957096030750/1?server=729a1d204dd54b5089d5e3402dbfdaf7 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:57774 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:55 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:57774 - "GET /api/audio/261957096030750/1?server=729a1d204dd54b5089d5e3402dbfdaf7 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:57774 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:24:59 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:57774 - "GET /api/audio/261957096030750/1?server=729a1d204dd54b5089d5e3402dbfdaf7 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:57774 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [6834]
+INFO:     Waiting for application startup.
+2026-12-26 11:25:07 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-second-twin-before/leerio.db
+2026-12-26 11:25:07 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:25:07 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:55688 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [6863]
+INFO:     Waiting for application startup.
+2026-12-26 11:25:24 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-second-twin-second/leerio.db
+2026-12-26 11:25:24 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:25:24 [INFO] leerio.db: Synced 23 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:44632 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:44632 - "GET /api/books/8 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:44632 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:44638 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:44640 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:44652 - "GET /api/books/8 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:44652 - "GET /api/books/8/tracks HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:44652 - "GET /api/books/8 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44652 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44640 - "GET /api/user/records?kinds=settings HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44638 - "GET /api/user/records?kinds=places HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44632 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44652 - "GET /api/books/4/cover?server=d4c087ad35344af3a10b98ef567d9967 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44632 - "GET /api/books/22/cover?server=d4c087ad35344af3a10b98ef567d9967 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44638 - "GET /api/books/10/cover?server=d4c087ad35344af3a10b98ef567d9967 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44640 - "GET /api/books/13/cover?server=d4c087ad35344af3a10b98ef567d9967 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44658 - "GET /api/books/6/cover?server=d4c087ad35344af3a10b98ef567d9967 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44668 - "GET /api/books/19/cover?server=d4c087ad35344af3a10b98ef567d9967 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44632 - "GET /api/books/16/cover?server=d4c087ad35344af3a10b98ef567d9967 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:44668 - "GET /api/books/3/cover?server=d4c087ad35344af3a10b98ef567d9967 HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:25:29 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44638 - "GET /api/audio/261957096030750/1?server=7b4de55cca014293bad34e2c913d0ccc HTTP/1.1" 206 Partial Content
+2026-12-26 11:25:33 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44658 - "GET /api/audio/261957096030750/1?server=7b4de55cca014293bad34e2c913d0ccc HTTP/1.1" 206 Partial Content
+2026-12-26 11:25:37 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44638 - "GET /api/audio/261957096030750/1?server=7b4de55cca014293bad34e2c913d0ccc HTTP/1.1" 206 Partial Content
+2026-12-26 11:25:41 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44640 - "GET /api/audio/261957096030750/1?server=7b4de55cca014293bad34e2c913d0ccc HTTP/1.1" 206 Partial Content
+INFO:     Started server process [6951]
+INFO:     Waiting for application startup.
+2026-12-26 11:25:49 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-second-twin-third/leerio.db
+2026-12-26 11:25:49 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:25:49 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:46666 - "GET /api/books/261957096030750 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:46666 - "GET /api/books/8 HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:25:50 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:46680 - "GET /api/audio/261957096030750/1?server=7712b2cbaa7845378479d963cacb0936 HTTP/1.1" 206 Partial Content
+2026-12-26 11:25:54 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:46704 - "GET /api/audio/261957096030750/1?server=7712b2cbaa7845378479d963cacb0936 HTTP/1.1" 206 Partial Content
+2026-12-26 11:25:58 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:46694 - "GET /api/audio/261957096030750/1?server=7712b2cbaa7845378479d963cacb0936 HTTP/1.1" 206 Partial Content
+2026-12-26 11:26:02 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:46704 - "GET /api/audio/261957096030750/1?server=7712b2cbaa7845378479d963cacb0936 HTTP/1.1" 206 Partial Content
+2026-12-26 11:26:06 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:46694 - "GET /api/audio/261957096030750/1?server=7712b2cbaa7845378479d963cacb0936 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [7030]
+INFO:     Waiting for application startup.
+2026-12-26 11:26:14 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-my-library-twin-before/leerio.db
+2026-12-26 11:26:14 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:26:14 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:47528 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     Started server process [7066]
+INFO:     Waiting for application startup.
+2026-12-26 11:26:31 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-my-library-twin-second/leerio.db
+2026-12-26 11:26:31 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:26:31 [INFO] leerio.db: Synced 23 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:58040 - "GET /api/auth/me HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58052 - "GET /api/books HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58072 - "GET /api/user/records?kinds=settings HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58074 - "GET /api/user/records?kinds=places HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58076 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58052 - "GET /api/books/8 HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:58058 - "GET /api/books/8 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58058 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58040 - "GET /api/user/records?kinds=settings HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58052 - "GET /api/user/records?kinds=places HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58076 - "GET /api/user/records?kinds=statuses&kinds=notes&kinds=tags&kinds=ratings&kinds=progress&kinds=bookmarks&kinds=quotes&kinds=collections HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58058 - "GET /api/books/4/cover?server=eb0011f7622248dea77bf74da1544b07 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58076 - "GET /api/books/22/cover?server=eb0011f7622248dea77bf74da1544b07 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58052 - "GET /api/books/10/cover?server=eb0011f7622248dea77bf74da1544b07 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58040 - "GET /api/books/13/cover?server=eb0011f7622248dea77bf74da1544b07 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58074 - "GET /api/books/6/cover?server=eb0011f7622248dea77bf74da1544b07 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58072 - "GET /api/books/19/cover?server=eb0011f7622248dea77bf74da1544b07 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58058 - "GET /api/books/16/cover?server=eb0011f7622248dea77bf74da1544b07 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:58058 - "GET /api/books/3/cover?server=eb0011f7622248dea77bf74da1544b07 HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:26:36 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:58074 - "GET /api/audio/261957096030750/1?server=0e6a7353e5f64d8cabdf8c592684a4e6 HTTP/1.1" 206 Partial Content
+2026-12-26 11:26:40 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:58074 - "GET /api/audio/261957096030750/1?server=0e6a7353e5f64d8cabdf8c592684a4e6 HTTP/1.1" 206 Partial Content
+2026-12-26 11:26:44 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:58074 - "GET /api/audio/261957096030750/1?server=0e6a7353e5f64d8cabdf8c592684a4e6 HTTP/1.1" 206 Partial Content
+2026-12-26 11:26:48 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:58074 - "GET /api/audio/261957096030750/1?server=0e6a7353e5f64d8cabdf8c592684a4e6 HTTP/1.1" 206 Partial Content
+INFO:     Started server process [7146]
+INFO:     Waiting for application startup.
+2026-12-26 11:26:56 [INFO] leerio.db: Database initialized at /tmp/d/new-8822d77-anna-my-library-twin-third/leerio.db
+2026-12-26 11:26:56 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+2026-12-26 11:26:56 [INFO] leerio.db: Synced 24 new books from filesystem
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:55800 - "GET /api/books/261957096030750 HTTP/1.1" 412 Precondition Failed
+INFO:     127.0.0.1:55806 - "GET /api/books HTTP/1.1" 412 Precondition Failed
+2026-12-26 11:26:57 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55806 - "GET /api/audio/261957096030750/1?server=15f4120031324cc586f04024e61fff43 HTTP/1.1" 206 Partial Content
+2026-12-26 11:27:01 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55822 - "GET /api/audio/261957096030750/1?server=15f4120031324cc586f04024e61fff43 HTTP/1.1" 206 Partial Content
+2026-12-26 11:27:05 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55836 - "GET /api/audio/261957096030750/1?server=15f4120031324cc586f04024e61fff43 HTTP/1.1" 206 Partial Content
+2026-12-26 11:27:09 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:33536 - "GET /api/audio/261957096030750/1?server=15f4120031324cc586f04024e61fff43 HTTP/1.1" 206 Partial Content
+2026-12-26 11:27:13 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:55834 - "GET /api/audio/261957096030750/1?server=15f4120031324cc586f04024e61fff43 HTTP/1.1" 206 Partial Content

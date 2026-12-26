@@ -1,0 +1,110 @@
+
+Running 14 tests using 1 worker
+
+WALK new 8822d77-anna-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 8822d77-anna-library-swap /library OLD build → /library
+WALK new 8822d77-anna-library-swap /library new build → /library
+WALK new 8822d77-anna-library-swap /library new build → /library
+WALK new 8822d77-anna-library-swap /my-library new build → /my-library
+WALK new 8822d77-anna-library-swap OK | device: [] | server: []
+  ✓   1 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, anna, /library first, swap numbers (50.5s)
+WALK new 8822d77-anna-book1-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 8822d77-anna-book1-swap /book/1 OLD build → /book/1
+WALK new 8822d77-anna-book1-swap /book/1 new build → /book/3
+WALK new 8822d77-anna-book1-swap /library new build → /library
+WALK new 8822d77-anna-book1-swap /my-library new build → /my-library
+WALK new 8822d77-anna-book1-swap OK | device: [] | server: []
+  ✓   2 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, anna, /book/1 first, swap numbers (49.9s)
+WALK new 8822d77-anna-book3-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 8822d77-anna-book3-swap /book/3 OLD build → /book/3
+WALK new 8822d77-anna-book3-swap /book/3 new build → /book/1
+WALK new 8822d77-anna-book3-swap /library new build → /library
+WALK new 8822d77-anna-book3-swap /my-library new build → /my-library
+WALK new 8822d77-anna-book3-swap OK | device: [] | server: []
+  ✓   3 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, anna, /book/3 first, swap numbers (49.8s)
+WALK new 8822d77-anna-my-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 8822d77-anna-my-library-swap /my-library OLD build → /my-library
+WALK new 8822d77-anna-my-library-swap /my-library new build → /my-library
+WALK new 8822d77-anna-my-library-swap /library new build → /library
+WALK new 8822d77-anna-my-library-swap /my-library new build → /my-library
+WALK new 8822d77-anna-my-library-swap OK | device: [] | server: []
+  ✓   4 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, anna, /my-library first, swap numbers (49.8s)
+WALK new 8822d77-guest-book1-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 8822d77-guest-book1-swap /book/1 OLD build → /book/1
+WALK new 8822d77-guest-book1-swap /book/1 new build → /book/3
+WALK new 8822d77-guest-book1-swap /library new build → /library
+WALK new 8822d77-guest-book1-swap /my-library new build → /my-library
+WALK new 8822d77-guest-book1-swap OK | device: [] | server: []
+  ✓   5 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, guest, /book/1 first, swap numbers (46.2s)
+WALK new 8822d77-guest-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 8822d77-guest-library-swap /library OLD build → /library
+WALK new 8822d77-guest-library-swap /library new build → /library
+WALK new 8822d77-guest-library-swap /library new build → /library
+WALK new 8822d77-guest-library-swap /my-library new build → /my-library
+WALK new 8822d77-guest-library-swap OK | device: [] | server: []
+  ✓   6 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, guest, /library first, swap numbers (47.0s)
+WALK new 8822d77-anna-2-book3-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 8822d77-anna-2-book3-swap /book/3 OLD build → /book/3
+WALK new 8822d77-anna-2-book3-swap /book/3 new build → /book/3
+WALK new 8822d77-anna-2-book3-swap /library new build → /library
+WALK new 8822d77-anna-2-book3-swap /my-library new build → /my-library
+WALK new 8822d77-anna-2-book3-swap OK | device: [] | server: []
+  ✓   7 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, anna-2, /book/3 first, swap numbers (53.1s)
+WALK new 8822d77-anna-library-fresh BEFORE []
+WALK new 8822d77-anna-library-fresh /library OLD build → /library
+WALK new 8822d77-anna-library-fresh /library new build → /library
+WALK new 8822d77-anna-library-fresh /library new build → /library
+WALK new 8822d77-anna-library-fresh /my-library new build → /my-library
+WALK new 8822d77-anna-library-fresh OK | device: [] | server: []
+  ✓   8 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, anna, /library first, fresh numbers (50.1s)
+WALK new 8822d77-guest-book1-fresh BEFORE []
+WALK new 8822d77-guest-book1-fresh /book/1 OLD build → /book/1
+WALK new 8822d77-guest-book1-fresh /book/1 new build → /book/231478560313531
+WALK new 8822d77-guest-book1-fresh /library new build → /library
+WALK new 8822d77-guest-book1-fresh /my-library new build → /my-library
+WALK new 8822d77-guest-book1-fresh OK | device: [] | server: []
+  ✓   9 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, guest, /book/1 first, fresh numbers (46.0s)
+WALK new 8822d77-tab-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 8822d77-tab-library-swap /library OLD build → /library
+WALK new 8822d77-tab-library-swap /library new build → /library
+WALK new 8822d77-tab-library-swap /library new build → /library
+WALK new 8822d77-tab-library-swap /my-library new build → /my-library
+WALK new 8822d77-tab-library-swap the open window has the new build http://localhost:8000/book/3
+WALK new 8822d77-tab-library-swap OK | device: [] | server: []
+  ✓  10 [phone] › e2e/walk/accept7.spec.ts:126:3 › 8822d77, tab, /library first, swap numbers (52.7s)
+WALK new 8822d77-anna-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["notes «\"третя\\n\\nперша\"» at Отношения/Двойник","notes: only 1","tags «[\"перша\",\"третя\"]» at Отношения/Двойник","tags: only 1","ratings: only 1","quote «цитата перша» at Отношения/Двойник"]
+WALK new 8822d77-anna-library-twin (one-of-two) BAD | device: [] | server: ["третя: [\"третя\\n\\nперша\",2]"]
+WALK new 8822d77-anna-library-twin (both) BAD | device: [] | server: ["перша: [null,null]","третя: [\"третя\\n\\nперша\",2]","notes: {\"261957096030750\":{\"value\":\"третя\\n\\nперша\",\"updated\":\"2026-12-26 11:23:40.426\",\"rev\":\"2026-12-26 11:23:40.426~2a42dadf59a3ca98b363d707285830b0\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  11 [phone] › e2e/walk/accept7.spec.ts:171:3 › 8822d77, anna, /library first, twin folders (1.1m)
+WALK new 8822d77-guest-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["notes «\"третя\\n\\nперша\"» at Отношения/Двойник","notes: only 1","tags «[\"перша\",\"третя\"]» at Отношения/Двойник","tags: only 1","ratings: only 1"]
+WALK new 8822d77-guest-library-twin (one-of-two) OK | device: [] | server: []
+WALK new 8822d77-guest-library-twin (both) OK | device: [] | server: []
+  ✓  12 [phone] › e2e/walk/accept7.spec.ts:171:3 › 8822d77, guest, /library first, twin folders (1.0m)
+WALK new 8822d77-anna-second-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["notes «\"третя\\n\\nперша\"» at Отношения/Двойник","notes: only 1","tags «[\"перша\",\"третя\"]» at Отношения/Двойник","tags: only 1","ratings: only 1","quote «цитата перша» at Отношения/Двойник"]
+WALK new 8822d77-anna-second-twin (one-of-two) BAD | device: [] | server: ["третя: [\"третя\\n\\nперша\",2]"]
+WALK new 8822d77-anna-second-twin (both) BAD | device: [] | server: ["перша: [null,null]","третя: [\"третя\\n\\nперша\",2]","notes: {\"261957096030750\":{\"value\":\"третя\\n\\nперша\",\"updated\":\"2026-12-26 11:25:50.296\",\"rev\":\"2026-12-26 11:25:50.296~bc500f5de1dc83c65fce5bc79a93209e\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  13 [phone] › e2e/walk/accept7.spec.ts:171:3 › 8822d77, anna, second first, twin folders (1.1m)
+WALK new 8822d77-anna-my-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] ["notes «\"третя\\n\\nперша\"» at Отношения/Двойник","notes: only 1","tags «[\"перша\",\"третя\"]» at Отношения/Двойник","tags: only 1","ratings: only 1","quote «цитата перша» at Отношения/Двойник"]
+WALK new 8822d77-anna-my-library-twin (one-of-two) BAD | device: [] | server: ["третя: [\"третя\\n\\nперша\",2]"]
+WALK new 8822d77-anna-my-library-twin (both) BAD | device: [] | server: ["перша: [null,null]","третя: [\"третя\\n\\nперша\",2]","notes: {\"261957096030750\":{\"value\":\"третя\\n\\nперша\",\"updated\":\"2026-12-26 11:26:57.261\",\"rev\":\"2026-12-26 11:26:57.261~e089fe76919aeceb151b3b004049cf2d\",\"deleted\":false,\"history\":[],\"trimmed\":false}}"]
+  ✓  14 [phone] › e2e/walk/accept7.spec.ts:171:3 › 8822d77, anna, /my-library first, twin folders (1.1m)
+
+  Slow test file: [phone] › e2e/walk/accept7.spec.ts (12.6m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  14 passed (12.7m)
