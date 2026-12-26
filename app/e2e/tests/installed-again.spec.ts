@@ -49,6 +49,14 @@ async function signIn(page: Page) {
 const placeOf = (page: Page, folder: string) =>
   page.evaluate((id) => JSON.parse(localStorage.getItem(`leerio_pos_${id}`) ?? 'null'), `fs:${folder}`)
 
+/** As the player saves it after so many seconds of listening */
+const listenedTo = (page: Page, folder: string, track_index: number, position: number, heard: number) =>
+  page.evaluate(
+    ([id, place]) =>
+      localStorage.setItem(`leerio_pos_${id}`, JSON.stringify({ ...place, updated: new Date().toISOString() })),
+    [`fs:${folder}`, { track_index, position, heard, by: `phone-${heard}` }] as const,
+  )
+
 test('a guest writes, signs in, installs the app again and has it all', async ({ browser, viewport }) => {
   test.slow()
   const phone = { viewport }
@@ -72,6 +80,9 @@ test('a guest writes, signs in, installs the app again and has it all', async ({
   await sheet(page).getByRole('textbox').press('Enter')
   await expect(sheet(page).getByRole('checkbox', { name: 'дорога' })).toBeChecked()
 
+  await page.goto('/my-library')
+  await expect(page.getByTestId('only-here')).toBeVisible()
+
   await signIn(page)
   await expect
     .poll(() => page.evaluate(() => fetch('/api/auth/me', { headers: { 'X-Leerio-App': '5' } }).then((r) => r.status)))
@@ -80,6 +91,8 @@ test('a guest writes, signs in, installs the app again and has it all', async ({
   await page.context().close()
 
   const again = await installed(browser, phone)
+  // Played for a moment before the sign-in: the place of the account stays
+  await listenedTo(again, folder, 0, 10, 8)
   await signIn(again)
   await expect.poll(() => placeOf(again, folder)).toMatchObject({ track_index: 2, position: 125 })
   // The folder is not scanned yet: the note is there under its name
@@ -92,6 +105,15 @@ test('a guest writes, signs in, installs the app again and has it all', async ({
   await expect(again.getByRole('button', { name: 'Оценка: 4 из 5' })).toHaveAttribute('aria-pressed', 'true')
   await expect(again.getByTestId('open-note')).toContainText('Взаимный обмен')
   await expect(again.getByTestId('open-tags')).toContainText('дорога')
+
+  // Listened to longer without a connection, it is the later place, and the former one is a tap away
+  await listenedTo(again, folder, 0, 300, 290)
+  await again.reload()
+  await expect(again.getByTestId('former-place')).toHaveText('Вернуться · Трек 3 из 3 · 2:05')
+  await again.goto('/my-library')
+  await expect(again.getByText(folder.split(' - ')[1]!).first()).toBeVisible()
+  await expect(again.getByTestId('only-here')).toBeHidden()
+  await again.goto(path)
 
   // Deleted by the listener, it does not come back
   again.on('dialog', (dialog) => void dialog.accept())

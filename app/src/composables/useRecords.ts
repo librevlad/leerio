@@ -197,6 +197,9 @@ interface ListApi<T extends SyncedEntry<C>, Row, C> {
   toRow: (entry: T, content: C) => Row
   contentOfRow: (row: Row) => C
   fromRow: (row: Row) => Omit<T, 'id'>
+  /** What they are tied to is not their content: the entry tied as both sides agree, and whether the row is behind */
+  tied?: (entry: T, row: Row) => T
+  isTiedAs?: (entry: T, row: Row) => boolean
   both: (mine: C, theirs: C, base: C | undefined, mineIsNewer: boolean) => C
 }
 
@@ -242,6 +245,8 @@ interface QuoteRow {
   ts: string
 }
 
+const linkOf = ({ book_id }: Pick<QuoteRow, 'book_id'>) => (book_id ? String(book_id) : undefined)
+
 const quoteApi: ListApi<Quote, QuoteRow, string> = {
   kind: 'quotes',
   stored: local.storedQuotes,
@@ -259,7 +264,15 @@ const quoteApi: ListApi<Quote, QuoteRow, string> = {
     ts,
   }),
   contentOfRow: ({ text }) => text,
-  fromRow: ({ book_id, ...quote }) => ({ ...quote, bookId: book_id ? String(book_id) : undefined }),
+  fromRow: ({ book_id, ...quote }) => ({ ...quote, bookId: linkOf({ book_id }), link: linkOf({ book_id }) }),
+  tied(quote, row) {
+    const theirs = linkOf(row)
+    // Until the book is deleted on one of the sides, it is the same on both
+    const isTheirs = quote.bookId === theirs || quote.bookId === quote.link
+    return isTheirs ? { ...quote, bookId: theirs, link: theirs } : quote
+  },
+  // The server refuses a book of the catalog it does not have
+  isTiedAs: ({ bookId }, row) => bookId === linkOf(row) || !!(bookId && !isFolderBook(bookId)),
   both: joinTexts,
 }
 
@@ -327,6 +340,7 @@ async function planList<T extends SyncedEntry<C>, Row, C>(
     const mine = contentOf(entry)
     const mineIsNewer = (entry.at ?? -Infinity) + clock > timeOf(row?.updated)
     const merged = mergeContents({ base, mine, theirs }, mineIsNewer)
+    const tied = row?.value ? (list.tied?.(entry, row.value) ?? entry) : entry
 
     /** Gone on both sides, unless it was changed here meanwhile: then it is a new one */
     const settleGone = (answer?: WriteAnswer) =>
@@ -344,10 +358,11 @@ async function planList<T extends SyncedEntry<C>, Row, C>(
     async function settle(answer?: WriteAnswer) {
       const content = merged!
       // The server may not have a book yet: it is told of it again
+      const value = (answer?.value ?? row?.value) as Row | undefined
       const base = answer ? list.contentOfRow(answer.value as Row) : content
       const agreed = { uid, base, sent: undefined, ...agreedAt(row, answer?.rev) }
       const settled = (now: T, next: C) => ({
-        ...fromServer(now, next),
+        ...fromServer(value ? (list.tied?.(now, value) ?? now) : now, next),
         ...agreed,
         at: same(next, content) ? undefined : now.at,
         deleted: undefined,
@@ -365,13 +380,14 @@ async function planList<T extends SyncedEntry<C>, Row, C>(
       })
     }
 
-    if (same(merged, there?.value)) return { settle: merged === undefined ? settleGone : settle }
+    const isBehind = !!row?.value && list.isTiedAs?.(tied, row.value) === false
+    if (same(merged, there?.value) && !isBehind) return { settle: merged === undefined ? settleGone : settle }
     return {
       write: {
         kind,
         key: uid,
         expected: row?.rev ?? null,
-        value: merged === undefined ? null : list.toRow(entry, merged),
+        value: merged === undefined ? null : list.toRow(tied, merged),
       },
       async sending(mark) {
         const now = await stored(entry)
@@ -674,7 +690,8 @@ async function forgetBook(bookId: string) {
     await local.forgetBook(bookId)
     for (const mark of marks) if (mark.seen || mark.sent) await local.saveMark({ ...mark, deleted: true })
     for (const quote of await local.storedQuotes()) {
-      if (quote.bookId === bookId) await local.saveQuote({ ...quote, bookId: undefined })
+      if (quote.bookId === bookId)
+        await local.saveQuote({ ...quote, bookId: undefined, link: isFolderBook(bookId) ? bookId : quote.link })
     }
   })
   for (const col of await local.getCollections()) {

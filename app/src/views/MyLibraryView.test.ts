@@ -17,7 +17,7 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => ({}),
 }))
 vi.mock('@/composables/useAuth', () => ({
-  useAuth: () => ({ serverReachable: ref(env.server), isLoggedIn: ref(env.signedIn) }),
+  useAuth: () => ({ serverReachable: ref(env.server), isLoggedIn: ref(env.signedIn), isGuest: ref(!env.signedIn) }),
 }))
 const { records, api } = await vi.hoisted(async () => {
   const records = (await import('../test/server')).fakeServer()

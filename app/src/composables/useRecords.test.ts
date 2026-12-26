@@ -165,6 +165,39 @@ describe('note, tags, rating', () => {
   })
 })
 
+describe('quotes of a book in a folder', () => {
+  const FOLDER = 'fs:Кобзар'
+  const linkHere = async () => (await records.getQuotes()).map(({ bookId }) => bookId)
+
+  it('sent by an earlier version without the book, they are tied to it', async () => {
+    server.keep('quotes', 'u1', { ...quote('Рядок'), book_id: null })
+    await useLocalData().saveQuote({ ...quote('Рядок'), bookId: FOLDER, id: 1, uid: 'u1', base: 'Рядок' })
+    await syncRecords(['quotes'])
+    expect(server.data.quotes).toMatchObject([{ text: 'Рядок', book_id: FOLDER }])
+    server.api.writeRecords.mockClear()
+    await syncRecords(['quotes'])
+    expect(server.api.writeRecords).not.toHaveBeenCalled()
+  })
+
+  it('the book is deleted: nowhere are they tied to it', async () => {
+    await records.addQuote({ ...quote('Рядок'), bookId: FOLDER })
+    await syncRecords(['quotes'])
+    await records.forgetBook(FOLDER)
+    await syncRecords(['quotes'])
+    expect(server.data.quotes).toMatchObject([{ text: 'Рядок', book_id: null }])
+    expect(await linkHere()).toEqual([undefined])
+  })
+
+  it('the book is deleted on another device: it is not tied again', async () => {
+    await records.addQuote({ ...quote('Рядок'), bookId: FOLDER })
+    await syncRecords(['quotes'])
+    server.keep('quotes', (await quoteOf('Рядок')).uid!, { ...quote('Рядок'), book_id: null })
+    await syncRecords(['quotes'])
+    expect(await linkHere()).toEqual([undefined])
+    expect(server.data.quotes).toMatchObject([{ book_id: null }])
+  })
+})
+
 describe('quotes', () => {
   it('are added once, changed and deleted on the server', async () => {
     await Promise.all([records.addQuote(quote('Рядок')), syncRecords(['quotes'])])

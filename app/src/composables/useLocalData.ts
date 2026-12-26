@@ -791,13 +791,14 @@ export function useLocalData() {
   async function moveChapters(bookId: string, order: number[]): Promise<() => Promise<void>> {
     const placeOf = new Map(order.map((from, to) => [from, to]))
     function movedPlace(place: PlaybackPosition): PlaybackPosition {
-      const { track_index: was, finished } = place
+      const { track_index: was, finished, former } = place
       const next = [...placeOf.keys()].filter((index) => index > was).sort((a, b) => a - b)[0]
       const now = placeOf.get(was)
       const moved = {
         ...place,
         track_index: now ?? placeOf.get(next ?? -1) ?? 0,
-        ...(now === undefined && { position: 0 }),
+        ...(now === undefined && { position: 0, filename: undefined }),
+        ...(former && { former: { ...former, ...movedPlace(former) } }),
       }
       // Chapters added after the end: the book goes on
       return finished && moved.track_index !== order.length - 1 ? { ...moved, finished: false } : moved
