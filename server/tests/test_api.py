@@ -2,6 +2,7 @@
 
 import pytest
 
+from .conftest import app_headers
 from .device import Device
 
 
@@ -13,7 +14,7 @@ class TestAuth:
         import server.api as api_mod
 
         # No dependency override — real auth check
-        client = TestClient(api_mod.app, raise_server_exceptions=False, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
+        client = TestClient(api_mod.app, raise_server_exceptions=False, headers=app_headers())
         r = client.get("/api/auth/me")
         assert r.status_code == 401
 
@@ -49,7 +50,7 @@ class TestAccessControl:
 
         monkeypatch.setattr(api_mod, "verify_google_token", mock_verify)
 
-        client = TestClient(api_mod.app, raise_server_exceptions=False, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
+        client = TestClient(api_mod.app, raise_server_exceptions=False, headers=app_headers())
         r = client.post("/api/auth/google", json={"id_token": "fake"})
         assert r.status_code == 403
 

@@ -803,6 +803,15 @@ def sync_books():
         _sync_books_from_filesystem()
 
 
+def book_number(conn: sqlite3.Connection, s3_prefix: str) -> int:
+    """The number of a new book is made of its place in the library: the same on any server, and never another book's,
+    as one after the last is once a book is deleted or an old copy of the database is brought back."""
+    number = int.from_bytes(hashlib.sha256(s3_prefix.encode()).digest()[:6], "big") | 1 << 47
+    while conn.execute("SELECT 1 FROM books WHERE id = ?", (number,)).fetchone():
+        number += 1
+    return number
+
+
 def _sync_books_from_s3(client):
     """Scan S3 bucket and insert any new books into the database."""
     import os
@@ -889,10 +898,22 @@ def _sync_books_from_s3(client):
                 slug = f"{slug}-{make_slug(reader)}"
 
             conn.execute(
-                """INSERT INTO books (slug, title, author, reader, category, folder,
+                """INSERT INTO books (id, slug, title, author, reader, category, folder,
                    s3_prefix, has_cover, mp3_count, language)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (slug, title, author, reader or "", display_cat, folder, s3_prefix, has_cover, len(mp3_keys), lang),
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    book_number(conn, s3_prefix),
+                    slug,
+                    title,
+                    author,
+                    reader or "",
+                    display_cat,
+                    folder,
+                    s3_prefix,
+                    has_cover,
+                    len(mp3_keys),
+                    lang,
+                ),
             )
             existing_slugs.add(slug)
             existing_prefixes.add(s3_prefix)
@@ -962,10 +983,11 @@ def _sync_books_from_filesystem():
             s3_prefix = f"{cat}/{folder}"
 
             conn.execute(
-                """INSERT INTO books (slug, title, author, reader, category, folder,
+                """INSERT INTO books (id, slug, title, author, reader, category, folder,
                    s3_prefix, has_cover, mp3_count, size_mb)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
+                    book_number(conn, s3_prefix),
                     slug,
                     title,
                     author,
@@ -1044,6 +1066,10 @@ def now(conn: sqlite3.Connection) -> str:
 def server_id(conn: sqlite3.Connection) -> str:
     """The name of this database. A copy that is brought back has the same one, a new database has another."""
     return conn.execute("SELECT id FROM server").fetchone()["id"]
+
+
+def this_server() -> str:
+    return server_id(_get_conn())
 
 
 def version_of(conn: sqlite3.Connection, user_id: str, kind: str, key: int | str) -> str | None:
@@ -1226,7 +1252,12 @@ def search_books(
         q = f"%{escaped}%"
         params.extend([q, q, q])
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    allowed_sorts = {"title": "title", "author": "author", "created_at": "created_at", "recent": "id DESC"}
+    allowed_sorts = {
+        "title": "title",
+        "author": "author",
+        "created_at": "created_at",
+        "recent": "created_at DESC, id DESC",
+    }
     order = allowed_sorts.get(sort, "title")
     rows = conn.execute(f"SELECT * FROM books{where} ORDER BY {order}", params).fetchall()
     return [dict(r) for r in rows]
@@ -1775,10 +1806,11 @@ def insert_book_for_ingest(
     conn = _get_conn()
     cur = conn.execute(
         """INSERT INTO books
-        (slug, title, author, reader, category, folder, s3_prefix,
+        (id, slug, title, author, reader, category, folder, s3_prefix,
          language, source, fingerprint, has_cover, mp3_count, duration_hours, size_mb)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
+            book_number(conn, f"books/{slug}"),
             slug,
             title,
             author,

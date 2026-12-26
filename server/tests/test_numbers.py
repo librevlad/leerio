@@ -1,0 +1,92 @@
+"""A book is a number to the app, and the number is worth something only with the server that gave it."""
+
+import shutil
+
+import pytest
+
+from server import api, core, db
+
+# Say nothing of a book by its number: signing in, the shop, settings of the app, one's own files by their names
+WITHOUT_NUMBERS = (
+    "/api/auth/",
+    "/api/admin/",
+    "/api/catalog",
+    "/api/categories",
+    "/api/config/",
+    "/api/ingest",
+    "/api/jarvis",
+    "/api/payments",
+    "/api/telemetry",
+    "/api/tts/",
+    "/api/user/books",
+    "/api/youtube/",
+)
+
+
+def _requests():
+    for route in api.app.routes:
+        path = getattr(route, "path", "")
+        if path.startswith("/api/") and not path.startswith(WITHOUT_NUMBERS) and not path.endswith("/cover"):
+            for method in route.methods:
+                yield (
+                    method,
+                    path.replace("{book_id}", "1").replace("{track_index}", "0").replace("{", "").replace("}", ""),
+                )
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(_requests()))
+def test_numbers_of_another_server_are_not_taken_for_ours(api_client, method, path):
+    for server in ("another", ""):
+        answer = api_client.request(method, path, headers={"X-Leerio-Server": server}, params={"server": server})
+        assert answer.status_code == (503 if not server and "/audio/" in path else 412)
+    # An earlier app has no way to tell whose numbers it has. At 503 it waits and keeps all; at anything else it lets go
+    assert api_client.request(method, path, headers={"X-Leerio-App": "2", "X-Leerio-Server": ""}).status_code == 503
+
+
+def test_an_earlier_app_may_not_sign_in_but_signs_out(anon_client):
+    before = {"X-Leerio-App": "", "X-Leerio-Server": ""}
+    assert anon_client.get("/api/auth/me", headers=before).status_code == 503
+    assert anon_client.post("/api/auth/logout", headers=before).status_code == 200
+
+
+def test_the_catalog_says_whose_numbers_these_are(api_client, sample_books):
+    answer = api_client.get("/api/catalog", headers={"X-Leerio-Server": "another"}).json()
+    assert answer["server"] == db.this_server()
+    assert [b["id"] for b in answer["books"]] == [b["id"] for b in api_client.get("/api/books").json()]
+    assert all(b["folder"] and b["category"] for b in answer["books"])
+
+
+def _library(books_dir, names):
+    for name in names:
+        (books_dir / core.CATEGORIES[0] / name).mkdir()
+        (books_dir / core.CATEGORIES[0] / name / "01.mp3").write_bytes(b"x")
+
+
+def _numbers():
+    return {row["folder"]: row["id"] for row in db._get_conn().execute("SELECT id, folder FROM books")}
+
+
+def test_a_book_has_the_same_number_on_any_server(tmp_data_dir, monkeypatch):
+    books = tmp_data_dir["books"]
+    _library(books, ["Б - Друга", "В - Третя"])
+    db.init_db()
+    db._sync_books_from_filesystem()
+    first, copy = _numbers(), tmp_data_dir["data"] / "copy.db"
+    db._get_conn().execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    shutil.copy(db.DB_PATH, copy)
+    _library(books, ["А - Перша"])
+    db._sync_books_from_filesystem()
+    second = _numbers()
+    assert second.items() >= first.items() and len(set(second.values())) == 3
+    assert all(2**47 <= number < 2**53 for number in second.values())
+
+    # Set up anew, and an old copy brought back, to which another book comes first
+    monkeypatch.setattr(db, "DB_PATH", tmp_data_dir["data"] / "new.db")
+    db.init_db()
+    db._sync_books_from_filesystem()
+    assert _numbers() == second
+    monkeypatch.setattr(db, "DB_PATH", copy)
+    db.init_db()
+    _library(books, ["Аа - Ще одна"])
+    db._sync_books_from_filesystem()
+    assert _numbers().items() >= second.items()

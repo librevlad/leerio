@@ -15,6 +15,15 @@ TEST_USER = {
 }
 
 
+def app_headers() -> dict[str, str]:
+    """What the app tells with every request: how it speaks and whose numbers of books it goes by"""
+    import server.api as api_mod
+    import server.db as db_mod
+
+    db_mod.init_db()
+    return {"X-Leerio-App": api_mod.APP_PROTOCOL, "X-Leerio-Server": db_mod.this_server()}
+
+
 @pytest.fixture()
 def tmp_data_dir(tmp_path, monkeypatch):
     """Patch server.core paths and server.db to use a temporary directory."""
@@ -75,7 +84,7 @@ def api_client(tmp_data_dir, monkeypatch):
     api_mod.app.dependency_overrides[get_current_user] = _mock_user
     api_mod.app.dependency_overrides[get_optional_user] = _mock_user
 
-    client = TestClient(api_mod.app, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
+    client = TestClient(api_mod.app, headers=app_headers())
     yield client
 
     # Clean up overrides (also handled by _reset_overrides autouse fixture)
@@ -96,7 +105,7 @@ def anon_client(tmp_data_dir, monkeypatch):
     # get_optional_user returns None (anonymous)
     api_mod.app.dependency_overrides[get_optional_user] = lambda: None
 
-    client = TestClient(api_mod.app, headers={"X-Leerio-App": api_mod.APP_PROTOCOL})
+    client = TestClient(api_mod.app, headers=app_headers())
     yield client
 
     api_mod.app.dependency_overrides.clear()

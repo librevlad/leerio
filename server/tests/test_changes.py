@@ -7,7 +7,7 @@ import pytest
 
 from server import db, records
 
-from .conftest import TEST_USER
+from .conftest import TEST_USER, app_headers
 from .test_records import OTHER, act_as, client, device  # noqa: F401
 
 
@@ -59,7 +59,7 @@ def test_a_copy_is_the_same_server_and_a_new_database_is_another(client, device,
     db.init_db()
     assert device.read().seen["server"] == here
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "new.db")
-    db.init_db()
+    client.headers.update(app_headers())
     assert device.read().seen["server"] != here
 
 
@@ -125,31 +125,6 @@ def test_records_of_an_earlier_version_have_no_version(client, device):  # noqa:
     row = record(device, "notes", 1)
     assert row["value"] == "Раніше" and "rev" not in row
     assert "rev" in device.write("notes", 1, "Тепер")
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("get", "/api/auth/me"),
-        ("post", "/api/auth/login"),
-        ("get", "/api/user/notes/all"),
-        ("get", "/api/quotes"),
-        ("delete", "/api/collections/1"),
-        ("put", "/api/books/1/notes"),
-        ("put", "/api/books/1/playback"),
-        ("get", "/api/progress"),
-        ("get", "/api/user/records"),
-    ],
-)
-def test_an_earlier_app_keeps_what_it_has(client, method, path):  # noqa: F811
-    """It takes what this server does not have for deleted. 503 makes it wait; at anything else it lets go."""
-    answer = client.request(method, path, headers={"X-Leerio-App": ""})
-    assert answer.status_code == 503
-
-
-def test_an_earlier_app_still_shows_the_catalog_and_signs_out(client):  # noqa: F811
-    for method, path in (("get", "/api/books"), ("get", "/api/books/1"), ("post", "/api/auth/logout")):
-        assert client.request(method, path, headers={"X-Leerio-App": ""}).status_code == 200
 
 
 def test_the_phone_may_read_the_refusal(client):  # noqa: F811
