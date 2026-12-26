@@ -1,0 +1,1 @@
+import{C as s,R as o,s as r}from"./index-DEHdf3tW.js";const e=r(!1);let t;function i(){return s.isNativePlatform()||(t??=o.getConstants().then(a=>{e.value=a.youtube},()=>t=void 0)),{youtube:e}}export{i as u};
