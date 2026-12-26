@@ -199,7 +199,7 @@ export default {
     nativeEngine: 'Android player',
     deleteRequest: 'Request account deletion',
     deleteHint:
-      'Books on this device stay, what you keep about them is erased with the account after the request is processed. Cancel a paid subscription separately.',
+      'Books on this device stay, but not what you keep about them. Server data is erased after the request is processed. Cancel a paid subscription separately.',
     deleteCode: 'Email confirmation code',
     deleteConfirm: 'Confirm deletion request',
     deletePending: 'Deletion request recorded. It is awaiting processing.',

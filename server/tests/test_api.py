@@ -105,11 +105,11 @@ class TestAccessControl:
         assert db.is_email_allowed("other@example.com") and db.is_email_allowed("friend@example.com")
 
     def test_the_owner_written_with_capital_letters_is_one_account(self, tmp_data_dir, monkeypatch):
-        monkeypatch.setattr(db, "ADMIN_EMAIL", "vlad@example.com")
-        monkeypatch.setenv("ALLOWED_EMAILS", "Vlad@Example.com")
+        monkeypatch.setattr(db, "ADMIN_EMAIL", "anna@example.com")
+        monkeypatch.setenv("ALLOWED_EMAILS", "Anna@Example.com")
         db.init_db()
         db.init_db()
-        db._get_conn().execute("UPDATE users SET email = 'Vlad@Example.com'").connection.commit()
+        db._get_conn().execute("UPDATE users SET email = 'Anna@Example.com'").connection.commit()
         db.init_db()
         assert db._get_conn().execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
 
