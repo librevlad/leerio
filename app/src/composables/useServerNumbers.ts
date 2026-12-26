@@ -4,7 +4,7 @@ import type { Book } from '../types'
 import { ApiError } from '../utils/apiError'
 import { exclusive } from '../utils/exclusive'
 import { catchUp, endSession, resumeSession, replacedElsewhere, SessionEnded } from '../utils/sessionAccount'
-import { goBy, onAnotherServer, serverHere } from '../utils/serverNumbers'
+import { goBy, goByForNow, isSameServer, onAnotherServer, serverHere } from '../utils/serverNumbers'
 import { stopAccountWork } from './useAccountData'
 import { finishRenumbering, renumber, useLocalData } from './useLocalData'
 
@@ -28,7 +28,13 @@ export function takeCatalog(books: Book[], server = serverHere()): Promise<void>
       throw new SessionEnded()
     }
     if (replacedElsewhere()) throw new SessionEnded() // it opens anew by itself
-    if (await local.setBooks(books, server)) return goBy(server)
+    const taken = await local.setBooks(books, server).catch((e: unknown) => {
+      if (e instanceof SessionEnded || !(serverHere() === null || isSameServer(serverHere(), server))) throw e
+      return 'refused' as const
+    })
+    // Without a storage there is still the server's side of the app
+    if (taken === 'refused') return goByForNow(server)
+    if (taken) return goBy(server)
 
     stopAccountWork()
     // What has just been typed is on its way to the storage

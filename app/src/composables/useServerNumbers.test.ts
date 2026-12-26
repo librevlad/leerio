@@ -273,6 +273,18 @@ for (const person of ['anna', null]) {
   }
 }
 
+it('a storage that refuses does not take the server away', async () => {
+  server = serverOf('one', THREE)
+  const app = await openApp()
+  storage.beforeWrite = () => Promise.reject(new DOMException('', 'InvalidStateError'))
+  expect((await app.open('1'))?.title).toBe('Кобзар')
+  await app.catalog()
+  expect(localStorage.getItem('leerio_server')).toBeNull()
+  storage.beforeWrite = undefined
+  await (await start()).open('1')
+  expect(localStorage.getItem('leerio_server')).not.toBeNull()
+})
+
 it('another window, of an earlier version too, writes nothing by the former numbers', async () => {
   await annaWrites()
   const open = await start()
