@@ -27,7 +27,7 @@ async function serve(version: string, data: string, person: string, numbersOf = 
 test.afterAll(() => void server?.kill('SIGKILL'))
 
 const call = (ctx: BrowserContext, method: string, path: string, data?: unknown, more: Record<string, string> = {}) =>
-  ctx.request.fetch('/api' + path, { method, data, headers: { 'X-Leerio-App': '3', ...more } }).then(async (r) => { if (r.status() >= 400) log('API', r.status(), method, path); return r.json().catch(() => null) })
+  ctx.request.fetch('/api' + path, { method, data, headers: { 'X-Leerio-App': TARGET === 'new' ? '4' : '3', ...more } }).then(async (r) => { if (r.status() >= 400) log('API', r.status(), method, path); return r.json().catch(() => null) })
 const build = (page: Page) => page.evaluate(() => document.querySelector('script[src*="assets/index"]')?.getAttribute('src'))
 
 async function device(browser: Browser, version = 'x') {
