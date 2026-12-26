@@ -41,7 +41,8 @@ def test_numbers_of_another_server_are_not_taken_for_ours(api_client, method, pa
         assert answer.status_code == (503 if not server and "/audio/" in path else 412)
     # An earlier app has no way to tell whose numbers it has. At 503 it waits and keeps all; at anything else it lets go
     # The one before this knows whose numbers it has, and yet takes folders of one name for one book
-    for app, server in (("2", ""), ("3", db.whose_numbers())):
+    # (the player of the system asks for the sound and says nothing of the app)
+    for app, server in (("2", ""), ("3", "" if "/audio/" in path else db.whose_numbers())):
         answer = api_client.request(method, path, headers={"X-Leerio-App": app, "X-Leerio-Server": server})
         assert answer.status_code == 503
 
