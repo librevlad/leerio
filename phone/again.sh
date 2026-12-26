@@ -22,4 +22,14 @@ js "(async()=>{const b=[...document.querySelectorAll('button')].filter(b=>/До�
 $C dump $O/again.json; echo "after the scan"; $C compare $O/before.json $O/again.json; $A exec-out screencap -p > $O/3-library.png
 js "(async()=>{location.href='/book/'+encodeURIComponent('fs:Трейси Брайан - Нет оправданий!')})()"; sleep 6; $A exec-out screencap -p > $O/4-book.png
 $A shell am force-stop $P; start; $C dump $O/again2.json; echo "second start"; $C compare $O/before.json $O/again2.json
+echo "== installed once more, listened to for a moment before the sign-in"; $A shell am force-stop $P; $A uninstall $P; $A install /tmp/new.apk; grant; start
+js "(async()=>{localStorage.setItem('leerio_onboarded','1'); localStorage.setItem('leerio_locale','ru'); location.href='/scan-results'})()"; sleep 12
+js "(async()=>{const b=[...document.querySelectorAll('button')].filter(b=>/Добавить|Додати|Add/.test(b.textContent)).pop();b.click();await new Promise(r=>setTimeout(r,3000));return location.pathname})()"
+$A exec-out screencap -p > $O/5-guest.png
+js "(async()=>{location.href='/book/'+encodeURIComponent('fs:Трейси Брайан - Нет оправданий!')})()"; sleep 6
+js "(async()=>{document.querySelector('button.btn-primary').click();await new Promise(r=>setTimeout(r,4000));return Object.entries(localStorage).filter(([k])=>k.startsWith('leerio_pos_')).map(String).join(' ')})()"
+$A shell input keyevent 127; sleep 2; $A shell am force-stop $P; start
+signin; sleep 5; $C dump $O/listened.json; $C compare $O/before.json $O/listened.json
+js "(async()=>{location.href='/book/'+encodeURIComponent('fs:Трейси Брайан - Нет оправданий!')})()"; sleep 6; $A exec-out screencap -p > $O/6-book.png
+js "Object.entries(localStorage).filter(([k])=>k.startsWith('leerio_pos_')).map(String).join(' ')"
 $A logcat -d -t 600 | grep -iE 'FATAL|AndroidRuntime' | head
