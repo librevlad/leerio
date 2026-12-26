@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { ref } from 'vue'
 import type { ProOffer } from './usePro'
 
 const play = {
@@ -9,6 +10,8 @@ const play = {
   addListener: vi.fn(() => Promise.resolve({ remove: vi.fn() })),
 }
 let native = true
+const isAdmin = ref(false)
+vi.mock('./useAuth', () => ({ useAuth: () => ({ isAdmin }) }))
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => native },
@@ -40,6 +43,7 @@ async function load() {
 beforeEach(() => {
   localStorage.clear()
   native = true
+  isAdmin.value = false
   vi.clearAllMocks()
 })
 
@@ -67,6 +71,16 @@ describe('proPlans', () => {
 })
 
 describe('free plan limits', () => {
+  it('are off for the owner of the server', async () => {
+    play.getEntitlement.mockResolvedValue({ available: true, active: false })
+    play.getOffers.mockResolvedValue({ available: true, offers: [yearly] })
+    const { limited, refresh } = (await load()).usePro()
+    await refresh()
+    expect(limited.value).toBe(true)
+    isAdmin.value = true
+    expect(limited.value).toBe(false)
+  })
+
   it('are off while Pro cannot be bought', async () => {
     const { usePro } = await load()
     const pro = usePro()
