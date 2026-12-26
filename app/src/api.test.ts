@@ -94,13 +94,13 @@ afterEach(() => {
 
 describe('audioUrl', () => {
   it('uses relative path', () => {
-    expect(audioUrl('book-1', 2)).toBe('/api/audio/book-1/2')
+    expect(audioUrl('book-1', 2)).toBe('/api/audio/book-1/2?server=')
   })
 })
 
 describe('coverUrl', () => {
   it('uses relative path', () => {
-    expect(coverUrl('book-1')).toBe('/api/books/book-1/cover')
+    expect(coverUrl('book-1')).toBe('/api/books/book-1/cover?server=')
   })
 })
 
@@ -133,7 +133,7 @@ describe('request (via api methods)', () => {
     expect(globalThis.fetch).toHaveBeenCalledWith(
       '/api/books/1',
       expect.objectContaining({
-        headers: { 'Content-Type': 'application/json', 'X-Leerio-App': '2' },
+        headers: { 'Content-Type': 'application/json', 'X-Leerio-App': '3', 'X-Leerio-Server': '' },
         credentials: 'include',
       }),
     )

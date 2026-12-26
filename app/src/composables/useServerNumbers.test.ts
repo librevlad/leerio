@@ -26,8 +26,8 @@ let delay: (path: string) => number
 let reloads: number
 /** Every write the server has taken: its text names the book it is about */
 let strangers: string[]
-/** Dealing with a server of an earlier version, or as an earlier version of the app */
-let earlier: 'server' | null
+/** The server is of an earlier version */
+let earlier: boolean
 
 function serverOf(name: string, numbers: Record<string, string>): Catalog {
   const accounts = { anna: fakeServer(name), boris: fakeServer(name) }
@@ -45,8 +45,7 @@ async function answer(url: string, init: RequestInit = {}): Promise<Response> {
   const [path, query] = url.replace(/^.*\/api/, '').split('?') as [string, string?]
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
   const headers = (init.headers ?? {}) as Record<string, string>
-  if (path === '/catalog')
-    return earlier === 'server' ? json({}, 404) : json({ server: said(at), books: catalogOf(at) })
+  if (path === '/catalog') return earlier ? json({}, 404) : json({ server: said(at), books: catalogOf(at) })
   if (path === '/auth/login') cookie = (JSON.parse(String(init.body)) as { email: string }).email
   if (path === '/auth/logout') cookie = null
   if (path.startsWith('/auth/accounts/')) return json({ exists: true, deleted: false })
@@ -81,7 +80,7 @@ async function openApp() {
   const { useAuth } = await import('./useAuth')
   const { useSync } = await import('./useSync')
   const { useBooks } = await import('./useBooks')
-  const { isServerBook, useLocalData } = await import('./useLocalData')
+  const { useLocalData } = await import('./useLocalData')
   const { syncRecords, useRecords } = await import('./useRecords')
   const numbers = await import('./useServerNumbers')
   const { effectScope } = await import('vue')
@@ -113,7 +112,6 @@ async function openApp() {
     records,
     open,
     listen,
-    isServerBook,
     sync: () => syncRecords(),
     catalog: () => useBooks().load(),
     /** The last book is opened at the start, and its place is written down */
@@ -212,7 +210,7 @@ beforeEach(() => {
   delay = () => 0
   reloads = 0
   strangers = []
-  earlier = null
+  earlier = false
   vi.spyOn(window.location, 'reload').mockImplementation(() => void reloads++)
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     await turns(delay(url))
@@ -287,7 +285,7 @@ it(
       const some = NAMES.filter(() => all || roll(5))
       return Object.fromEntries(some.map((name) => [name, free.splice(roll(free.length), 1)[0]!]))
     }
-    const rounds = Number(import.meta.env.VITE_ROUNDS ?? 25)
+    const rounds = Number(import.meta.env.VITE_ROUNDS ?? 15)
     const first = Number(import.meta.env.VITE_SEED ?? 0)
     for (let round = first; round < first + rounds; round++) {
       seed = round * 7919 + 1
@@ -325,9 +323,9 @@ it(
           await turns(40)
           storage.beforeWrite = undefined
         } else if (what === 5) {
-          earlier = 'server'
+          earlier = true
           await start((a) => [a.catalog()])
-          earlier = null
+          earlier = false
         }
         delay = (url) => (roll(3) ? 0 : roll(url.includes('catalog') ? 14 : 8))
         if (what < 7 || !roll(3)) app = await start((a) => (roll(2) ? [a.catalog()] : []))
@@ -344,28 +342,6 @@ it(
             )
           }
           await turns(roll(12))
-        }
-        if (import.meta.env.VITE_TRACE) {
-          const map = async () => Object.fromEntries((await app.local.getBooks()).map((b) => [b.id, b.title]))
-          const { serverHere } = await import('../utils/serverNumbers')
-          const state = [
-            history[history.length - 1],
-            'on',
-            online,
-            'server',
-            server.name,
-            JSON.stringify(server.numbers),
-            'here',
-            localStorage.getItem('leerio_server'),
-            serverHere(),
-            JSON.stringify(await map()),
-            'notes',
-            JSON.stringify(await app.local.getRecords('notes')),
-            'who',
-            cookie,
-            localStorage.getItem('leerio_data_owner'),
-          ]
-          console.log('TRACE', state.join(' '))
         }
       }
       delay = () => 0

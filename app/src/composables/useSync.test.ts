@@ -30,7 +30,7 @@ const mockLocal = {
   getSyncRow: vi.fn(async () => settingsRow),
   setSyncRow: vi.fn(async (_kind: string, _key: string, row: typeof settingsRow) => void (settingsRow = row)),
   getPositions: vi.fn(async () => positions),
-  setBooks: vi.fn(async () => {}),
+  hasAbsentBooks: vi.fn(async () => false),
 }
 
 vi.mock('./useLocalData', async (original) => ({
@@ -64,7 +64,6 @@ const usual = { yearly_goal: 24, playback_speed: 1 }
 const mockApi = {
   updateUserSettings: vi.fn(async () => usual),
   setPlaybackPosition: vi.fn(async () => ({ ok: true })),
-  getFreshBooks: vi.fn(async () => []),
   getRecords: vi.fn(async (_kinds: string[]) => ({ server: 's1', now: new Date().toISOString(), records, places })),
 }
 /** How many times the settings of the server were read */

@@ -416,10 +416,10 @@ describe('the ways one person could still reach the data of another', () => {
 
 /** Windows of one browser take their turns */
 function shareLocks() {
-  let last: Promise<unknown> = Promise.resolve()
-  const request = (_name: string, _options: object, work: () => Promise<unknown>) => {
-    const result = last.then(work)
-    last = result.catch(() => {})
+  const last: Record<string, Promise<unknown>> = {}
+  const request = (name: string, _options: object, work: () => Promise<unknown>) => {
+    const result = (last[name] ?? Promise.resolve()).then(work)
+    last[name] = result.catch(() => {})
     return result
   }
   vi.stubGlobal('navigator', { onLine: true, userAgent: '', locks: { request } })
@@ -703,24 +703,31 @@ describe('a server that knows the books by other numbers', () => {
     expect(localStorage.getItem(`leerio_pos_${viyId}`)).toContain('вий')
   }
   const absent = `was:${kobzar.folder}`
+  let reload: ReturnType<typeof vi.spyOn>
+  beforeEach(() => void (reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})))
+
+  /** Opened, and once more if the app asks for it */
+  async function start(): Promise<Awaited<ReturnType<typeof openApp>>> {
+    reload.mockClear()
+    const app = await openApp()
+    await app.auth.checkAuth()
+    await app.settle()
+    return reload.mock.calls.length ? start() : app
+  }
 
   it('what was written stays with its book; a book it does not have waits for a server that has', async () => {
     await annaWrites()
     moveServer()
-    const app = await openApp()
-    await app.auth.checkAuth()
-    await app.settle()
-    await isInPlace(app, absent, '1')
+    await isInPlace(await start(), absent, '1')
     const { notes, bookmarks, collections } = accounts.anna!.data
     expect(notes).toEqual({ '1': 'вий' })
     expect(bookmarks).toMatchObject([{ book_id: 1, note: 'вий' }])
     expect(collections).toMatchObject([{ books: [1] }])
-    expect((await app.local.getSeenBook(absent))?.title).toBe('Кобзар')
+    const before = await start()
+    expect((await before.local.getSeenBook(absent))?.title).toBe('Кобзар')
 
     catalog.push({ id: '3', ...kobzar })
-    await app.local.setBooks(catalog as Book[], null)
-    await sync()
-    await isInPlace(app, '3', '1')
+    await isInPlace(await start(), '3', '1')
     expect(accounts.anna!.data.notes).toEqual({ '1': 'вий', '3': 'кобзар' })
     expect(accounts.anna!.data.collections[0]!.books).toEqual([3, 1])
   })
@@ -732,9 +739,8 @@ describe('a server that knows the books by other numbers', () => {
     const other = await openApp()
     await other.signIn('boris')
     await other.auth.logout()
-    const app = await openApp()
-    await app.signIn('anna')
-    await isInPlace(app, absent, '1')
+    await (await openApp()).signIn('anna')
+    await isInPlace(await start(), absent, '1')
     expect(accounts.anna!.data.notes).toEqual({ '1': 'вий' })
     expect(accounts.boris!.data).toEqual(NOTHING)
   })
@@ -754,10 +760,7 @@ describe('a server that knows the books by other numbers', () => {
       await app.settle()
       finished = left > 0
       storage.beforeWrite = undefined
-      const next = await openApp()
-      await next.auth.checkAuth()
-      await next.settle()
-      await isInPlace(next, absent, '1')
+      await isInPlace(await start(), absent, '1')
       expect(accounts.anna!.data.notes, `after ${writes} writes`).toEqual({ '1': 'вий' })
     }
   }, 20_000)
