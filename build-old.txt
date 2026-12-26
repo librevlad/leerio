@@ -1,0 +1,94 @@
+
+> web@2.1.0 build
+> vue-tsc -b && vite build
+
+[36mvite v7.3.1 [32mbuilding client environment for production...[36m[39m
+transforming...
+[32m✓[39m 258 modules transformed.
+rendering chunks...
+[33m[plugin vite:reporter] 
+(!) /home/runner/work/leerio/leerio/old/app/src/i18n/index.ts is dynamically imported by /home/runner/work/leerio/leerio/old/app/src/composables/useNetwork.ts, /home/runner/work/leerio/leerio/old/app/src/composables/usePlayer.ts but also statically imported by /home/runner/work/leerio/leerio/old/app/src/composables/useCategories.ts, /home/runner/work/leerio/leerio/old/app/src/composables/useLocale.ts, /home/runner/work/leerio/leerio/old/app/src/composables/useYouTubeImport.ts, /home/runner/work/leerio/leerio/old/app/src/main.ts, /home/runner/work/leerio/leerio/old/app/src/router.ts, /home/runner/work/leerio/leerio/old/app/src/utils/errorText.ts, dynamic import will not move module into another chunk.
+[39m
+computing gzip size...
+[2mdist/[22m[32mindex.html                                                           [39m[1m[2m  2.09 kB[22m[1m[22m[2m │ gzip:   0.87 kB[22m
+[2mdist/[22m[2massets/[22m[32mworker-BAOIWoxA.js                                            [39m[1m[2m  2.53 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[35mLoginView-DYssOrHY.css                                        [39m[1m[2m  0.18 kB[22m[1m[22m[2m │ gzip:   0.13 kB[22m
+[2mdist/[22m[2massets/[22m[35mAddBookFab-Df5fYJj_.css                                       [39m[1m[2m  0.48 kB[22m[1m[22m[2m │ gzip:   0.20 kB[22m
+[2mdist/[22m[2massets/[22m[35mDmcaView-Bs9HpvvO.css                                         [39m[1m[2m  0.95 kB[22m[1m[22m[2m │ gzip:   0.36 kB[22m
+[2mdist/[22m[2massets/[22m[35mSettingsView-CSkMsNFN.css                                     [39m[1m[2m  2.54 kB[22m[1m[22m[2m │ gzip:   0.80 kB[22m
+[2mdist/[22m[2massets/[22m[35mLandingView-fh-xu_6C.css                                      [39m[1m[2m  2.96 kB[22m[1m[22m[2m │ gzip:   0.90 kB[22m
+[2mdist/[22m[2massets/[22m[35mindex-hVTmooFx.css                                            [39m[1m[2m 62.43 kB[22m[1m[22m[2m │ gzip:  11.96 kB[22m
+[2mdist/[22m[2massets/[22m[36mpackage-BwySb0UE.js                                           [39m[1m[2m  0.03 kB[22m[1m[22m[2m │ gzip:   0.05 kB[22m
+[2mdist/[22m[2massets/[22m[36mbookStatus-D1cpXqcG.js                                        [39m[1m[2m  0.18 kB[22m[1m[22m[2m │ gzip:   0.13 kB[22m
+[2mdist/[22m[2massets/[22m[36museServerFeatures-CKeBdRL5.js                                 [39m[1m[2m  0.21 kB[22m[1m[22m[2m │ gzip:   0.19 kB[22m
+[2mdist/[22m[2massets/[22m[36museKnownBooks-NO4wYV3d.js                                     [39m[1m[2m  0.63 kB[22m[1m[22m[2m │ gzip:   0.40 kB[22m
+[2mdist/[22m[2massets/[22m[36mProgressBar.vue_vue_type_script_setup_true_lang-D1pUkNzR.js   [39m[1m[2m  0.63 kB[22m[1m[22m[2m │ gzip:   0.42 kB[22m
+[2mdist/[22m[2massets/[22m[36mCoverThumb.vue_vue_type_script_setup_true_lang-1HRqDDmV.js    [39m[1m[2m  0.64 kB[22m[1m[22m[2m │ gzip:   0.43 kB[22m
+[2mdist/[22m[2massets/[22m[36mcover-DePUKKC-.js                                             [39m[1m[2m  0.70 kB[22m[1m[22m[2m │ gzip:   0.44 kB[22m
+[2mdist/[22m[2massets/[22m[36museUserBooks-DpgNncJI.js                                      [39m[1m[2m  0.70 kB[22m[1m[22m[2m │ gzip:   0.39 kB[22m
+[2mdist/[22m[2massets/[22m[36mLongText.vue_vue_type_script_setup_true_lang-BmAoCVKU.js      [39m[1m[2m  0.73 kB[22m[1m[22m[2m │ gzip:   0.50 kB[22m
+[2mdist/[22m[2massets/[22m[36museBooks-CbjIjDZh.js                                          [39m[1m[2m  0.74 kB[22m[1m[22m[2m │ gzip:   0.46 kB[22m
+[2mdist/[22m[2massets/[22m[36mFilterChips.vue_vue_type_script_setup_true_lang-3Eq5Qj7w.js   [39m[1m[2m  0.79 kB[22m[1m[22m[2m │ gzip:   0.51 kB[22m
+[2mdist/[22m[2massets/[22m[36mEmptyState.vue_vue_type_script_setup_true_lang-B4pt-mUl.js    [39m[1m[2m  0.79 kB[22m[1m[22m[2m │ gzip:   0.48 kB[22m
+[2mdist/[22m[2massets/[22m[36mweb-CqqJ7WjT.js                                               [39m[1m[2m  0.83 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
+[2mdist/[22m[2massets/[22m[36museDeleteBook-Dy-MF-ip.js                                     [39m[1m[2m  1.28 kB[22m[1m[22m[2m │ gzip:   0.66 kB[22m
+[2mdist/[22m[2massets/[22m[36mNotFoundView-BUjNhwVR.js                                      [39m[1m[2m  1.30 kB[22m[1m[22m[2m │ gzip:   0.74 kB[22m
+[2mdist/[22m[2massets/[22m[36mFileList.vue_vue_type_script_setup_true_lang-Cbo_fUe3.js      [39m[1m[2m  1.35 kB[22m[1m[22m[2m │ gzip:   0.78 kB[22m
+[2mdist/[22m[2massets/[22m[36mCoverPicker.vue_vue_type_script_setup_true_lang-D92cf_q_.js   [39m[1m[2m  1.38 kB[22m[1m[22m[2m │ gzip:   0.80 kB[22m
+[2mdist/[22m[2massets/[22m[36musePullToRefresh-BTfbL1xh.js                                  [39m[1m[2m  1.60 kB[22m[1m[22m[2m │ gzip:   0.80 kB[22m
+[2mdist/[22m[2massets/[22m[36mEntryEditor.vue_vue_type_script_setup_true_lang-B3yWJsLp.js   [39m[1m[2m  1.70 kB[22m[1m[22m[2m │ gzip:   0.91 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-607UPNXL.js                                             [39m[1m[2m  1.79 kB[22m[1m[22m[2m │ gzip:   0.93 kB[22m
+[2mdist/[22m[2massets/[22m[36mDmcaView-B9cNxH9K.js                                          [39m[1m[2m  1.92 kB[22m[1m[22m[2m │ gzip:   0.72 kB[22m
+[2mdist/[22m[2massets/[22m[36mSearchInput.vue_vue_type_script_setup_true_lang-Jv4qQZte.js   [39m[1m[2m  2.08 kB[22m[1m[22m[2m │ gzip:   1.18 kB[22m
+[2mdist/[22m[2massets/[22m[36mLandingView-jgWMGrve.js                                       [39m[1m[2m  2.18 kB[22m[1m[22m[2m │ gzip:   1.01 kB[22m
+[2mdist/[22m[2massets/[22m[36mChapterList.vue_vue_type_script_setup_true_lang-BHJR7bVN.js   [39m[1m[2m  2.91 kB[22m[1m[22m[2m │ gzip:   1.25 kB[22m
+[2mdist/[22m[2massets/[22m[36mCollectionsView-BWL7ck3S.js                                   [39m[1m[2m  2.92 kB[22m[1m[22m[2m │ gzip:   1.54 kB[22m
+[2mdist/[22m[2massets/[22m[36mCheckList.vue_vue_type_script_setup_true_lang-Dthu9vLn.js     [39m[1m[2m  3.07 kB[22m[1m[22m[2m │ gzip:   1.49 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-CUxsIblL.js                                             [39m[1m[2m  3.11 kB[22m[1m[22m[2m │ gzip:   1.26 kB[22m
+[2mdist/[22m[2massets/[22m[36mCloudView-BRfwb3S5.js                                         [39m[1m[2m  4.24 kB[22m[1m[22m[2m │ gzip:   1.84 kB[22m
+[2mdist/[22m[2massets/[22m[36mScanResultsView-CRJ2yzcJ.js                                   [39m[1m[2m  5.59 kB[22m[1m[22m[2m │ gzip:   2.45 kB[22m
+[2mdist/[22m[2massets/[22m[36mCarModeView-jDrjMeBC.js                                       [39m[1m[2m  5.64 kB[22m[1m[22m[2m │ gzip:   2.09 kB[22m
+[2mdist/[22m[2massets/[22m[36museCloud-DED6gflT.js                                          [39m[1m[2m  5.74 kB[22m[1m[22m[2m │ gzip:   2.64 kB[22m
+[2mdist/[22m[2massets/[22m[36mCollectionView-D4r0YaLz.js                                    [39m[1m[2m  5.77 kB[22m[1m[22m[2m │ gzip:   2.28 kB[22m
+[2mdist/[22m[2massets/[22m[36mAddBookFab-XhPo7vWJ.js                                        [39m[1m[2m  5.97 kB[22m[1m[22m[2m │ gzip:   2.01 kB[22m
+[2mdist/[22m[2massets/[22m[36mWelcomeView-DidK9ofd.js                                       [39m[1m[2m  6.24 kB[22m[1m[22m[2m │ gzip:   2.45 kB[22m
+[2mdist/[22m[2massets/[22m[36mHistoryView-CWV7JrHY.js                                       [39m[1m[2m  7.17 kB[22m[1m[22m[2m │ gzip:   3.01 kB[22m
+[2mdist/[22m[2massets/[22m[36mMemoryView-ODI18x-6.js                                        [39m[1m[2m  7.21 kB[22m[1m[22m[2m │ gzip:   3.05 kB[22m
+[2mdist/[22m[2massets/[22m[36mPaywallModal.vue_vue_type_script_setup_true_lang-CZU0zTX8.js  [39m[1m[2m  7.62 kB[22m[1m[22m[2m │ gzip:   2.93 kB[22m
+[2mdist/[22m[2massets/[22m[36mweb-BteOqK5D.js                                               [39m[1m[2m  8.68 kB[22m[1m[22m[2m │ gzip:   2.96 kB[22m
+[2mdist/[22m[2massets/[22m[36mYouTubeImportView-CegFscbL.js                                 [39m[1m[2m 10.35 kB[22m[1m[22m[2m │ gzip:   4.15 kB[22m
+[2mdist/[22m[2massets/[22m[36mNarrateView-Pgax5RyC.js                                       [39m[1m[2m 11.64 kB[22m[1m[22m[2m │ gzip:   4.16 kB[22m
+[2mdist/[22m[2massets/[22m[36mLibraryView-qeZI7H-O.js                                       [39m[1m[2m 12.85 kB[22m[1m[22m[2m │ gzip:   4.68 kB[22m
+[2mdist/[22m[2massets/[22m[36mLoginView-CN4Yi3zD.js                                         [39m[1m[2m 12.92 kB[22m[1m[22m[2m │ gzip:   3.50 kB[22m
+[2mdist/[22m[2massets/[22m[36mMyLibraryView-wNOTKDBB.js                                     [39m[1m[2m 13.72 kB[22m[1m[22m[2m │ gzip:   5.29 kB[22m
+[2mdist/[22m[2massets/[22m[36museNarration-CrhXVjVM.js                                      [39m[1m[2m 15.85 kB[22m[1m[22m[2m │ gzip:   6.72 kB[22m
+[2mdist/[22m[2massets/[22m[36mUploadView-B4Eq32gk.js                                        [39m[1m[2m 18.65 kB[22m[1m[22m[2m │ gzip:   5.84 kB[22m
+[2mdist/[22m[2massets/[22m[36mSettingsView-CYcIaR6M.js                                      [39m[1m[2m 29.80 kB[22m[1m[22m[2m │ gzip:   9.24 kB[22m
+[2mdist/[22m[2massets/[22m[36mBookDetailView-D-8B0xX1.js                                    [39m[1m[2m 34.81 kB[22m[1m[22m[2m │ gzip:  11.86 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-B0CqhFun.js                                             [39m[1m[2m433.86 kB[22m[1m[22m[2m │ gzip: 145.85 kB[22m
+[32m✓ built in 6.41s[39m
+Browserslist: browsers data (caniuse-lite) is 10 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+
+[36mPWA v1.2.0[39m
+mode      [35mgenerateSW[39m
+precache  [32m60 entries[39m [2m(1048.00 KiB)[22m
+files generated
+  [2mdist/sw.js[22m
+  [2mdist/workbox-9e95da1d.js[22m
+✔ Copying web assets from dist to android/app/src/main/assets/public in 13.74ms
+✔ Creating capacitor.config.json in android/app/src/main/assets in 482.67μs
+✔ copy android in 41.17ms
+✔ Updating Android plugins in 4.33ms
+[info] Found 2 Capacitor plugins for android:
+       @capacitor/filesystem@8.1.2
+       @jofr/capacitor-media-session@4.0.0
+✔ update android in 40.22ms
+[info] Sync finished in 0.107s
+Note: Some input files use unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+Note: /home/runner/work/leerio/leerio/old/app/node_modules/@jofr/capacitor-media-session/android/src/main/java/io/github/jofr/capacitor/mediasessionplugin/MediaSessionService.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: /home/runner/work/leerio/leerio/old/app/android/app/src/main/java/com/leerio/app/AudioFocusPlugin.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.

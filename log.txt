@@ -1,0 +1,97 @@
+
+[notice] A new release of pip is available: 26.3 -> 26.3.1
+[notice] To update, run: pip install --upgrade pip
+/tmp/a/./: 9 files pushed, 0 skipped. 88.2 MB/s (36621774 bytes in 0.396s)
+8000
+== the version before, a guest
+Performing Streamed Install
+Success
+seeded 3
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'status': 3, 'tags': 1}
+== the new one over it
+Performing Streamed Install
+Success
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'status': 3, 'tags': 1}
+OK, nothing lost
+== signed in
+None
+/library 
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'settings': 1, 'status': 3, 'synced': 12, 'tags': 1}
+OK, nothing lost
+== uninstalled, installed
+Success
+Performing Streamed Install
+Success
+books on the phone 0 chapters 0 | places 0 | waiting to be sent 0
+{'books-meta': 1}
+None
+/library 
+books on the phone 0 chapters 0 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'settings': 1, 'status': 3, 'synced': 12, 'tags': 1}
+before the scan
+DIFFERENT leerio_fs_books -> None
+DIFFERENT leerio_pos_fs:Трейси Брайан - Нет оправданий! -> {"track_index":1,"position":64.25,"filename":"2.mp3","updated":"2026-12-26T18:51:39.839Z","seen":"2026-12-26T18:51:39.636705+00:00","sent":"2026-12-26T18:51:39.839Z","heard":0}
+DIFFERENT leerio_last_played -> None
+DIFFERENT leerio_playback_rate -> 1
+DIFFERENT leerio-bookmarks/bookmarks fs:Трейси Брайан - Нет оправданий! lost ['1795773600000'] -> [{"track": 1, "time": 4.5, "note": "важное место", "ts": "2026-11-27T12:40:00.000Z", "uid": "56e4a1d250bb475885b9f8a95e3fe0e3", "base": "важное место", "seen": "2026-12-26 18:52:08.309~b59ce411e67dca6
+DIFFERENT leerio-position/position fs:Трейси Брайан - Нет оправданий! lost ['2026-12-26T18:51:39.764Z'] -> {"track_index": 1, "position": 64.25, "filename": "2.mp3", "updated": "2026-12-26T18:51:39.839Z", "seen": "2026-12-26T18:51:39.636705+00:00", "sent": "2026-12-26T18:51:39.839Z", "heard": 0}
+DIFFERENT leerio-quotes/quotes 1795773600001 lost ['1795773600001', 'Цитата из книги', 'Харизма', 'Кабейн Оливия', '2026-11-27T12:40:00.000Z'] -> null
+DIFFERENT leerio-status/book-status fs:O'Reilly - Ёжик в тумане й lost ['2026-11-27T12:40:00.000Z'] -> {"status": "reading", "updated": "2026-12-26T18:52:37.809Z"}
+DIFFERENT leerio-status/book-status fs:Кабейн Оливия - Харизма lost ['2026-11-27T12:40:00.000Z'] -> {"status": "done", "updated": "2026-12-26T18:52:37.847Z"}
+DIFFERENT leerio-status/book-status fs:Трейси Брайан - Нет оправданий! lost ['2026-11-27T12:40:00.000Z'] -> {"status": "reading", "updated": "2026-12-26T18:52:37.849Z"}
+10 differences
+None
+/my-library
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'settings': 1, 'status': 3, 'synced': 12, 'tags': 1}
+after the scan
+DIFFERENT leerio_pos_fs:Трейси Брайан - Нет оправданий! -> {"track_index":1,"position":64.25,"filename":"2.mp3","updated":"2026-12-26T18:51:39.839Z","seen":"2026-12-26T18:51:39.636705+00:00","sent":"2026-12-26T18:51:39.839Z","heard":0}
+DIFFERENT leerio_last_played -> None
+DIFFERENT leerio_playback_rate -> 1
+DIFFERENT leerio-bookmarks/bookmarks fs:Трейси Брайан - Нет оправданий! lost ['1795773600000'] -> [{"track": 1, "time": 4.5, "note": "важное место", "ts": "2026-11-27T12:40:00.000Z", "uid": "56e4a1d250bb475885b9f8a95e3fe0e3", "base": "важное место", "seen": "2026-12-26 18:52:08.309~b59ce411e67dca6
+DIFFERENT leerio-position/position fs:Трейси Брайан - Нет оправданий! lost ['2026-12-26T18:51:39.764Z'] -> {"track_index": 1, "position": 64.25, "filename": "2.mp3", "updated": "2026-12-26T18:51:39.839Z", "seen": "2026-12-26T18:51:39.636705+00:00", "sent": "2026-12-26T18:51:39.839Z", "heard": 0}
+DIFFERENT leerio-quotes/quotes 1795773600001 lost ['1795773600001', 'Цитата из книги', 'Харизма', 'Кабейн Оливия', '2026-11-27T12:40:00.000Z'] -> null
+DIFFERENT leerio-status/book-status fs:O'Reilly - Ёжик в тумане й lost ['2026-11-27T12:40:00.000Z'] -> {"status": "reading", "updated": "2026-12-26T18:52:37.809Z"}
+DIFFERENT leerio-status/book-status fs:Кабейн Оливия - Харизма lost ['2026-11-27T12:40:00.000Z'] -> {"status": "done", "updated": "2026-12-26T18:52:37.847Z"}
+DIFFERENT leerio-status/book-status fs:Трейси Брайан - Нет оправданий! lost ['2026-11-27T12:40:00.000Z'] -> {"status": "reading", "updated": "2026-12-26T18:52:37.849Z"}
+9 differences
+None
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'settings': 1, 'status': 3, 'synced': 12, 'tags': 1}
+second start
+DIFFERENT leerio_pos_fs:Трейси Брайан - Нет оправданий! -> {"track_index":1,"position":64.25,"filename":"2.mp3","updated":"2026-12-26T18:51:39.839Z","seen":"2026-12-26T18:51:39.636705+00:00","sent":"2026-12-26T18:51:39.839Z","heard":0}
+DIFFERENT leerio_last_played -> None
+DIFFERENT leerio_playback_rate -> 1
+DIFFERENT leerio-bookmarks/bookmarks fs:Трейси Брайан - Нет оправданий! lost ['1795773600000'] -> [{"track": 1, "time": 4.5, "note": "важное место", "ts": "2026-11-27T12:40:00.000Z", "uid": "56e4a1d250bb475885b9f8a95e3fe0e3", "base": "важное место", "seen": "2026-12-26 18:52:08.309~b59ce411e67dca6
+DIFFERENT leerio-position/position fs:Трейси Брайан - Нет оправданий! lost ['2026-12-26T18:51:39.764Z'] -> {"track_index": 1, "position": 64.25, "filename": "2.mp3", "updated": "2026-12-26T18:51:39.839Z", "seen": "2026-12-26T18:51:39.636705+00:00", "sent": "2026-12-26T18:51:39.839Z", "heard": 0}
+DIFFERENT leerio-quotes/quotes 1795773600001 lost ['1795773600001', 'Цитата из книги', 'Харизма', 'Кабейн Оливия', '2026-11-27T12:40:00.000Z'] -> null
+DIFFERENT leerio-status/book-status fs:O'Reilly - Ёжик в тумане й lost ['2026-11-27T12:40:00.000Z'] -> {"status": "reading", "updated": "2026-12-26T18:52:37.809Z"}
+DIFFERENT leerio-status/book-status fs:Кабейн Оливия - Харизма lost ['2026-11-27T12:40:00.000Z'] -> {"status": "done", "updated": "2026-12-26T18:52:37.847Z"}
+DIFFERENT leerio-status/book-status fs:Трейси Брайан - Нет оправданий! lost ['2026-11-27T12:40:00.000Z'] -> {"status": "reading", "updated": "2026-12-26T18:52:37.849Z"}
+9 differences
+== installed once more, listened to for a moment before the sign-in
+Success
+Performing Streamed Install
+Success
+None
+/my-library
+None
+leerio_pos_fs:Трейси Брайан - Нет оправданий!,{"track_index":0,"position":6.265729,"filename":"1.mp3","updated":"2026-12-26T18:54:02.898Z","by":"e0a37b5c-43e6-4e51-b9d7-34a1b1ce6b03","heard":6}
+None
+/library 
+books on the phone 3 chapters 9 | places 3 | waiting to be sent 0
+{'bookmarks': 1, 'books-meta': 1, 'notes': 2, 'position': 3, 'progress': 3, 'quotes': 1, 'ratings': 2, 'settings': 1, 'status': 3, 'synced': 12, 'tags': 1}
+DIFFERENT leerio_pos_fs:Трейси Брайан - Нет оправданий! -> {"track_index":1,"position":64.25,"filename":"2.mp3","updated":"2026-12-26T18:51:39.797Z","seen":"2026-12-26T18:51:39.636705+00:00","sent":"2026-12-26T18:51:39.797Z","heard":0}
+DIFFERENT leerio_playback_rate -> 1
+DIFFERENT leerio-bookmarks/bookmarks fs:Трейси Брайан - Нет оправданий! lost ['1795773600000'] -> [{"track": 1, "time": 4.5, "note": "важное место", "ts": "2026-11-27T12:40:00.000Z", "uid": "56e4a1d250bb475885b9f8a95e3fe0e3", "base": "важное место", "seen": "2026-12-26 18:52:08.309~b59ce411e67dca6
+DIFFERENT leerio-position/position fs:Трейси Брайан - Нет оправданий! lost ['2026-12-26T18:51:39.764Z'] -> {"track_index": 1, "position": 64.25, "filename": "2.mp3", "updated": "2026-12-26T18:51:39.797Z", "seen": "2026-12-26T18:51:39.636705+00:00", "sent": "2026-12-26T18:51:39.797Z", "heard": 0}
+DIFFERENT leerio-quotes/quotes 1795773600001 lost ['1795773600001', 'Цитата из книги', 'Харизма', 'Кабейн Оливия', '2026-11-27T12:40:00.000Z'] -> null
+DIFFERENT leerio-status/book-status fs:O'Reilly - Ёжик в тумане й lost ['2026-11-27T12:40:00.000Z'] -> {"status": "reading", "updated": "2026-12-26T18:54:24.982Z"}
+DIFFERENT leerio-status/book-status fs:Кабейн Оливия - Харизма lost ['2026-11-27T12:40:00.000Z'] -> {"status": "done", "updated": "2026-12-26T18:54:25.030Z"}
+DIFFERENT leerio-status/book-status fs:Трейси Брайан - Нет оправданий! lost ['2026-11-27T12:40:00.000Z'] -> {"status": "reading", "updated": "2026-12-26T18:53:55.749Z"}
+8 differences
+None
+leerio_pos_fs:Трейси Брайан - Нет оправданий!,{"track_index":1,"position":64.25,"filename":"2.mp3","updated":"2026-12-26T18:51:39.797Z","seen":"2026-12-26T18:51:39.636705+00:00","sent":"2026-12-26T18:51:39.797Z","heard":0} leerio_pos_fs:Кабейн Оливия - Харизма,{"track_index":0,"position":63.25,"filename":"","updated":"1970-01-01T00:00:00.164Z","seen":"1970-01-01T00:00:00+00:00","sent":"1970-01-01T00:00:00.164Z","heard":0} leerio_pos_fs:O'Reilly - Ёжик в тумане й,{"track_index":2,"position":65.25,"filename":"","updated":"1970-01-01T00:00:00.177Z","seen":"1970-01-01T00:00:00+00:00","sent":"1970-01-01T00:00:00.177Z","heard":0}
