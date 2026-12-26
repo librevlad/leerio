@@ -42,7 +42,7 @@ async function signIn(page: Page) {
   await page.locator('input[type=email]').first().fill(MAIL)
   await page.locator('input[type=password]').first().fill('password-1')
   await page.locator('button[type=submit]').first().click()
-  await expect(page).not.toHaveURL(/login/)
+  await expect(page).not.toHaveURL(/login/).catch(async () => { await page.screenshot({ path: `/tmp/walk/${TARGET}-${OLD}-signin.png` }); throw new Error('no sign-in') })
   await page.waitForTimeout(3000)
 }
 const look = async (page: Page, path: string, ms = 3000) => { await page.goto(path); await page.waitForTimeout(ms) }
@@ -53,8 +53,7 @@ const A = { word: 'перша', stars: 5, chapter: 2, second: 12 }, B = { word: 
 const held = (page: Page) => page.evaluate(async () => {
   const found: Record<string, [string, unknown][]> = {}
   for (const [name, store] of [['leerio-notes', 'notes'], ['leerio-tags', 'tags'], ['leerio-ratings', 'ratings'], ['leerio-quotes', 'quotes'], ['leerio-collections', 'collections'], ['leerio-position', 'position']] as const) {
-    const db = await new Promise<IDBDatabase>((r) => { const q = indexedDB.open(name); q.onsuccess = () => r(q.result) })
-    if (!db.objectStoreNames.contains(store)) { db.close(); continue }
+    const db = await new Promise<IDBDatabase>((r) => { const q = indexedDB.open(name); q.onupgradeneeded = () => void q.result.createObjectStore(store); q.onsuccess = () => r(q.result) })
     const all = (what: 'getAll' | 'getAllKeys') => new Promise<unknown[]>((r) => { const q = db.transaction(store).objectStore(store)[what](); q.onsuccess = () => r(q.result as unknown[]) })
     const keys = await all('getAllKeys'), rows = await all('getAll')
     found[store] = rows.map((row, i) => [String(keys[i]), row])
