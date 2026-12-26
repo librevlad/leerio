@@ -415,7 +415,7 @@ _all_origins = list({o.strip() for o in _cors_origins} | set(_apk_origins))
 
 # ── Earlier versions of the app ───────────────────────────────────
 # They write a record whole, whatever it replaces, and take a record this server does not have for a deleted one.
-# A book is a number to them, whichever server gave it
+# A book is a number to them, whichever server gave it, or a folder, whichever category that is in
 APP_PROTOCOL = "4"
 _GOES_BY_NUMBERS = re.compile(
     r"/api/(user/(?!books)|audio/|books(/(?!.*/cover$)|$)"
