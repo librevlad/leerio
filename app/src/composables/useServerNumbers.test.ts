@@ -362,6 +362,20 @@ it('an earlier version kept the catalog among the answers of the server only', a
   expect(found.notes).toHaveLength(2)
 })
 
+it('and what it knew of a book is not lost while the server lacks it', async () => {
+  await writesAboutBoth()
+  clearStore('leerio-books-meta')
+  localStorage.removeItem('leerio_server')
+  const kept = { data: catalogOf(server).map((book) => ({ ...book, key: undefined })), ts: 0, ttl: 1 }
+  localStorage.setItem('leerio_cache_/books_sort_title', JSON.stringify(kept))
+  for (const numbers of [{ Вий: '7' }, { Вий: '7', Кобзар: '9' }] as Record<string, string>[]) {
+    server = serverOf(`next ${Object.keys(numbers).length}`, numbers)
+    for (let twice = 0; twice < 2; twice++) await (await start((app) => [app.catalog()])).sync()
+  }
+  expect((await inPlace(await start())).notes).toHaveLength(2)
+  expect(Object.keys(server.accounts.anna!.data.notes).sort()).toEqual(['7', '9'])
+})
+
 it('a storage that refuses does not take the server away', async () => {
   server = serverOf('one', THREE)
   const app = await openApp()
