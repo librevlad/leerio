@@ -6,7 +6,7 @@ grant() { $A shell pm grant $P android.permission.READ_MEDIA_AUDIO; $A shell pm 
 for d in 'Кабейн Оливия - Харизма' 'Трейси Брайан - Нет оправданий!' "O'Reilly - Ёжик в тумане й"; do
   for n in 1 2 10; do mkdir -p "/tmp/a/$d"; cp app/e2e/test-audio.mp3 "/tmp/a/$d/$n.mp3"; done; done
 $A shell mkdir -p /sdcard/Audiobooks; $A push /tmp/a/. /sdcard/Audiobooks/ | tail -1; $A shell "ls /sdcard/Audiobooks"
-echo "== old"; $A install -r /tmp/old.apk; grant; start; $C seed phone/seed.js; $A shell am force-stop $P; start; $A exec-out screencap -p > $O/1-old.png
+echo "== old"; $A install -r /tmp/old.apk; grant; start; $C seed phone/seed.js; sleep 12; $A shell am force-stop $P; start; $A exec-out screencap -p > $O/1-old.png
 echo "== look"; STEADY=1 bash phone/look.sh
 echo "== copy"; bash phone/backup.sh /tmp/copy; cp /tmp/copy/before.json $O/
 echo "== foreign signature"; $A install -r /tmp/foreign.apk
