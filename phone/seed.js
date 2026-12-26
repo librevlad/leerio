@@ -16,7 +16,7 @@
     const id = 'fs:' + d
     fs[id] = {id, title: d.split(' - ')[1], author: d.split(' - ')[0], folderPath: 'Audiobooks/' + d, sizeBytes: 1000, synced: false, addedAt: now,
       tracks: [1, 2, 10].map((n, j) => ({index: j, filename: n + '.mp3', path: `Audiobooks/${d}/${n}.mp3`, duration: 0}))}
-    pos[id] = {track_index: i, position: 3.25 + i}
+    pos[id] = {track_index: i, position: 63.25 + i}
     localStorage.setItem('leerio_pos_' + id, JSON.stringify(pos[id]))
     prog[id] = 20 + i; status[id] = {status: i ? 'reading' : 'done', updated: now}
   })
