@@ -1203,12 +1203,9 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
           // The sound is here: a slow connection does not hold it
           const timeout = setTimeout(() => controller.abort(), 1500)
           const { signal } = controller
-          const edition = activeEdition
-          await meetPlace(book.id, { signal, opening: true })
-            .catch(() => {})
-            .then(() => edition && meetEdition(edition, book.id, signal))
-            .catch(() => {})
-            .finally(() => clearTimeout(timeout))
+          await meetPlace(book.id, { signal, opening: true }).catch(() => {})
+          if (activeEdition) await meetEdition(activeEdition, book.id, signal).catch(() => {})
+          clearTimeout(timeout)
         }
         const kept = await keptPlace(book.id)
         if (loadOpId !== opId) return

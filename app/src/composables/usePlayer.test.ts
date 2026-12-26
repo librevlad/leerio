@@ -1470,7 +1470,7 @@ describe('position across switches', () => {
       ])
     })
 
-    const sentPlaces = () => vi.mocked(api.setPlaybackPosition).mock.calls.map(([, place]) => place)
+    const sentLast = () => vi.mocked(api.setPlaybackPosition).mock.calls.slice(-1)[0]![1]
     /** The server keeps its own place, or takes the one that is sent */
     const answers = (place?: object) =>
       vi
@@ -1499,7 +1499,7 @@ describe('position across switches', () => {
     it('after the app was installed again, the place comes with the first sync', async () => {
       await meetPlace(FOLDER)
       expect(saved(FOLDER)).toMatchObject({ track_index: 2, position: 33, seen: there.updated })
-      expect(sentPlaces()).toEqual([])
+      expect(api.setPlaybackPosition).not.toHaveBeenCalled()
       vi.mocked(api.getPlaybackPosition).mockClear()
       await meetPlace(FOLDER)
       expect(resumePosition(FOLDER)?.trackIndex).toBe(2)
@@ -1538,9 +1538,9 @@ describe('position across switches', () => {
       outside.offer.mockClear()
       await listen(12)
       expect(p.currentTrackIndex.value).toBe(0)
-      expect(sentPlaces().at(-1)).toMatchObject({ track_index: 0, by: expect.any(String) })
-      expect(sentPlaces().at(-1)!.heard).toBeGreaterThan(5)
-      expect(sentPlaces().at(-1)!.heard).toBeLessThan(13)
+      expect(sentLast()).toMatchObject({ track_index: 0, by: expect.any(String) })
+      expect(sentLast().heard).toBeGreaterThan(5)
+      expect(sentLast().heard).toBeLessThan(13)
       expect(outside.offer).toHaveBeenCalledTimes(1)
       outside.offer.mock.calls[0]![2].run()
       expect(p.currentTrackIndex.value).toBe(2)
@@ -1574,7 +1574,7 @@ describe('position across switches', () => {
       answers({ former: { ...there, filename: files[2]!.filename } })
       outside.offer.mockClear()
       await meetPlace(FOLDER)
-      expect(sentPlaces().at(-1)!.heard).toBeGreaterThan(30)
+      expect(sentLast().heard).toBeGreaterThan(30)
       expect(p.currentTrackIndex.value).toBe(0)
       expect(outside.offer).toHaveBeenCalledTimes(1)
       outside.offer.mock.calls[0]![2].run()
@@ -1593,8 +1593,8 @@ describe('position across switches', () => {
       mockAudio._emit('loadedmetadata')
       p.isLoading.value = false
       await listen(6)
-      expect(sentPlaces().at(-1)).toMatchObject({ track_index: 0, former: { track_index: 7, position: 900 } })
-      expect(sentPlaces().at(-1)!.seen).toBeUndefined()
+      expect(sentLast()).toMatchObject({ track_index: 0, former: { track_index: 7, position: 900 } })
+      expect(sentLast().seen).toBeUndefined()
       p.closePlayer()
     })
 
