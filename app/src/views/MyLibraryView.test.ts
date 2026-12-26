@@ -70,6 +70,7 @@ vi.mock('@/composables/useFileScanner', () => {
 const current = ref<{ id: string } | null>(null)
 const closePlayer = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/usePlayer', () => ({
+  forgetPlaceElsewhere: async () => {},
   usePlayer: () => ({ currentBook: current, closePlayer }),
   resumePosition: () => null,
 }))

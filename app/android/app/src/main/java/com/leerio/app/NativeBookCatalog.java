@@ -190,6 +190,16 @@ final class NativeBookCatalog {
         } catch (JSONException ignored) {}
     }
 
+    /** The place and the speed of a book; of every one, when another person has come */
+    void forget(String id) {
+        SharedPreferences.Editor editor = prefs.edit();
+        for (String key : prefs.getAll().keySet()) {
+            boolean own = key.startsWith("pos:") || key.startsWith("rate:");
+            if (own && (id.isEmpty() || id.equals(key.substring(key.indexOf(':') + 1)))) editor.remove(key);
+        }
+        editor.apply();
+    }
+
     void saveRate(String id, float rate) {
         if (!id.isEmpty() && Float.isFinite(rate) && rate >= 0.25f && rate <= 4f) {
             prefs.edit().putFloat("rate:" + id, rate).apply();

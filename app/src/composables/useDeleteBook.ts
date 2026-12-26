@@ -5,8 +5,8 @@ import { useDownloads } from './useDownloads'
 import { useFileScanner } from './useFileScanner'
 import { useLocalBooks } from './useLocalBooks'
 import { useBookStatus } from './useBookStatus'
-import { isCatalogBook, isServerBook, useLocalData } from './useLocalData'
-import { usePlayer } from './usePlayer'
+import { isCatalogBook, isFolderBook, isServerBook, useLocalData } from './useLocalData'
+import { forgetPlaceElsewhere, usePlayer } from './usePlayer'
 import { useRecords } from './useRecords'
 import { useToast } from './useToast'
 import { useUserBooks } from './useUserBooks'
@@ -46,6 +46,8 @@ export function useDeleteBook() {
       // Closing saves the place once more: the rest is forgotten after it
       if (player.currentBook.value?.id === id) player.closePlayer()
       await forgetBook(id)
+      // The server deletes the place of a book of its own by itself
+      if (isFolderBook(id)) await forgetPlaceElsewhere(id).catch(() => {})
     } catch (e) {
       toast.error(isServerBook(id) ? errorText(e) : t('myLibrary.deleteError'))
       return false

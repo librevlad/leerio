@@ -199,7 +199,7 @@ export default {
     nativeEngine: 'Android player',
     deleteRequest: 'Request account deletion',
     deleteHint:
-      'Books on this device stay. Server data is erased after the request is processed. Cancel a paid subscription separately.',
+      'Books on this device stay, but not what you keep about them. Server data is erased after the request is processed. Cancel a paid subscription separately.',
     deleteCode: 'Email confirmation code',
     deleteConfirm: 'Confirm deletion request',
     deletePending: 'Deletion request recorded. It is awaiting processing.',
@@ -409,6 +409,7 @@ export default {
     forbidden: 'Not available for your account',
     notFound: 'Not found. It may have been deleted',
     tooLarge: 'The file is too large',
+    tooOld: 'Update Leerio: the server works with the new version only',
     tooMany: 'Too many attempts. Try again in a minute',
     noSpace: 'Not enough space on the device',
     google: 'Could not sign in with Google',

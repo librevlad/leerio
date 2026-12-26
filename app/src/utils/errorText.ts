@@ -11,6 +11,7 @@ const COMMON: Causes = {
   403: 'errors.forbidden',
   404: 'errors.notFound',
   413: 'errors.tooLarge',
+  426: 'errors.tooOld',
   429: 'errors.tooMany',
 }
 

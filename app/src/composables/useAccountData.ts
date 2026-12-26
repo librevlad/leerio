@@ -47,6 +47,11 @@ export function stopAccountWork() {
   for (const callback of beforeSwitch) callback()
 }
 
+const afterSwitch = new Set<() => Promise<void>>()
+
+/** Runs when the leaving person's data is gone from its usual place: what else is kept of them elsewhere goes too */
+export const onAccountLeft = (callback: () => Promise<void>) => void afterSwitch.add(callback)
+
 /** The last one signed in */
 function lastUser(): Partial<User> {
   try {
@@ -77,6 +82,7 @@ async function bringBack(account: string) {
 /** The leaving person's data is put aside by now. Stopped at any point, it is done again from the start. */
 async function finishSwitch(to: string) {
   await clearAccountData()
+  for (const callback of afterSwitch) await callback().catch(() => {})
   await bringBack(to)
   stopAccountWork() // started meanwhile, it would go on as the next one's
   startSession(to)
@@ -121,7 +127,7 @@ async function claim(account: string, asked: boolean): Promise<boolean> {
     if (user_id === owner && email && localStorage.getItem(STORAGE.DATA_EMAIL) === null) {
       localStorage.setItem(STORAGE.DATA_EMAIL, email)
     }
-    await writeAccountStash(owner, await readAccountData())
+    await writeAccountStash(owner, await readAccountData(owner))
     localStorage.setItem(STORAGE.DATA_SWITCH, account)
   } catch (e) {
     startSession(owner) // it is still theirs

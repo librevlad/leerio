@@ -3,7 +3,7 @@ import { STORAGE } from '../constants/storage'
 import { ANOTHER_SERVER } from '../utils/serverNumbers'
 import { appHeaders, sessionAccount, withinSession } from '../utils/sessionAccount'
 
-interface QueuedRequest {
+export interface QueuedRequest {
   method: string
   url: string
   body?: string
@@ -12,7 +12,7 @@ interface QueuedRequest {
 }
 
 /** A refusal that can pass: signed out, another person's cookie, numbers of another server, too slow, too often */
-const WORTH_REPEATING = [401, 408, 409, ANOTHER_SERVER, 425, 429]
+const WORTH_REPEATING = [401, 408, 409, ANOTHER_SERVER, 425, 426, 429]
 const refusedForGood = (status: number) => status >= 400 && status < 500 && !WORTH_REPEATING.includes(status)
 
 const STORAGE_KEY = STORAGE.OFFLINE_QUEUE
@@ -27,16 +27,31 @@ function loadQueue(): QueuedRequest[] {
   }
 }
 
+const BOOK_IN = /(\/api\/(?:books|user\/(?:book-status|rating))\/)([^/]+)/
+
+export const bookIn = ({ url }: QueuedRequest) => decodeURIComponent(BOOK_IN.exec(url)?.[2] ?? '')
+
+/** The same request, by the number the book has now */
+export const renumberedRequest = (r: QueuedRequest, now: (bookId: string) => string): QueuedRequest => ({
+  ...r,
+  url: r.url.replace(BOOK_IN, (_, path: string, id: string) => {
+    return path + encodeURIComponent(now(decodeURIComponent(id))).replace(/%3A/g, ':')
+  }),
+})
+
 /** The requests that wait, with the numbers books have from now on; `now` — of a book of that account */
 export function renumberedQueue(now: (bookId: string, account: string) => string): string {
-  const book = /(\/api\/(?:books|user\/(?:book-status|rating))\/)([^/]+)/
-  const renumber = (r: QueuedRequest) => ({
-    ...r,
-    url: r.url.replace(book, (_, path: string, id: string) => {
-      return path + encodeURIComponent(now(decodeURIComponent(id), r.account ?? '')).replace(/%3A/g, ':')
-    }),
-  })
-  return JSON.stringify(loadQueue().map(renumber))
+  return JSON.stringify(loadQueue().map((r) => renumberedRequest(r, (id) => now(id, r.account ?? ''))))
+}
+
+/** What waits for `account` to be back */
+export const queueOf = (account: string) => loadQueue().filter((r) => (r.account ?? '') === account)
+
+/** Put aside with the rest of a person's data, the requests come back by the numbers of here */
+export function takeQueue(requests: QueuedRequest[]) {
+  if (!requests.length) return
+  const ids = new Set(requests.map(({ id }) => id))
+  saveQueue([...loadQueue().filter(({ id }) => !ids.has(id)), ...requests])
 }
 
 function saveQueue(queue: QueuedRequest[]) {

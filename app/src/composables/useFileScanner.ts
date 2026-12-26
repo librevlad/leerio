@@ -367,6 +367,16 @@ export function filesystemPathId(path: string): string {
   return `fs:path:${hex}`
 }
 
+/** What the name of the folder tells of a book that is not on this device, or was not scanned yet */
+export function folderBook(id: string): { title: string; author: string } | undefined {
+  if (!id.startsWith('fs:')) return undefined
+  const [, hex] = /^fs:path:((?:[0-9a-f]{2})+)$/.exec(id) ?? []
+  const bytes = hex?.match(/../g)?.map((byte) => parseInt(byte, 16))
+  const path = bytes ? new TextDecoder().decode(new Uint8Array(bytes)) : id.slice('fs:'.length)
+  const name = stripAudioExtension(path.slice(path.lastIndexOf('/') + 1))
+  return { title: cleanTitle(name), author: extractAuthor(name) }
+}
+
 async function folderState(path: string): Promise<'present' | 'missing' | 'unknown'> {
   try {
     await Filesystem.stat({ path, directory: Directory.ExternalStorage })

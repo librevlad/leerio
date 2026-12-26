@@ -22,10 +22,11 @@ splice() {
   python3 -I - "$CADDY" "$1" <<'PY'
 import sys
 text, block = (open(p, encoding="utf-8").read() for p in sys.argv[1:3])
+text = "\n" + text  # the site may be the first line
 assert text.count("\napp.leerio.app {") == 1
 start = text.index("\napp.leerio.app {") + 1
 end = text.index("\n}\n", start) + 3
-sys.stdout.write(text[:start] + block.rstrip("\n") + "\n" + text[end:])
+sys.stdout.write(text[1:start] + block.rstrip("\n") + "\n" + text[end:])
 PY
 }
 
@@ -118,7 +119,10 @@ if ! healthy; then
     rollback || say "the previous version does not answer either"
     # One step back is again the version before this one
     if [ -n "$before" ]; then ln -sfn "$before" "$BASE/previous"; fi
-  else systemctl disable --now leerio-api; fi
+  else
+    # Nothing to roll back to: the next install is the first one again
+    systemctl disable --now leerio-api; rm -f -- "$BASE/current"
+  fi
   exit 1
 fi
 

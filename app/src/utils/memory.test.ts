@@ -21,6 +21,22 @@ describe('local memory', () => {
     expect(searchMemory(entries, 'nonexistent')).toEqual([])
   })
 
+  it('names a folder that is not on this device by the folder itself', () => {
+    const path = 'Audiobooks/Нэнси Колиер - Мысли.m4b'
+    const hex = Array.from(new TextEncoder().encode(path), (b) => b.toString(16).padStart(2, '0')).join('')
+    const notes: [string, string][] = [
+      ['fs:Роберт Чалдини - Психология влияния', 'а'],
+      [`fs:path:${hex}`, 'б'],
+      ['lb:1', 'в'],
+    ]
+    const entries = collectMemory({ notes, bookmarks: [], quotes: [] }, [])
+    expect(entries.map(({ title, author }) => [title, author])).toEqual([
+      ['Психология влияния', 'Роберт Чалдини'],
+      ['Мысли', 'Нэнси Колиер'],
+      ['', ''],
+    ])
+  })
+
   it('rejects malformed bookmarks and never assigns a guessed source to a quote', () => {
     const entries = collectMemory(
       {

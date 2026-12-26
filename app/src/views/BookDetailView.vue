@@ -27,7 +27,7 @@ import { useDownloads } from '../composables/useDownloads'
 import { useNetwork } from '../composables/useNetwork'
 import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
-import { isCatalogBook, isServerBook, useLocalData } from '../composables/useLocalData'
+import { isCatalogBook, isFolderBook, isServerBook, useLocalData } from '../composables/useLocalData'
 import { recordsChanged } from '../composables/useRecords'
 import { openBook } from '../composables/useServerNumbers'
 import { useDeleteBook } from '../composables/useDeleteBook'
@@ -138,6 +138,7 @@ async function loadBook() {
       }
       found = deviceBook(meta)
       deviceCover.value = meta.coverDataUrl ?? ''
+      if (isFolderBook(id) && isLoggedIn.value) takeRemotePosition(id).catch(() => {})
     }
     const [shown] = await withStatus([found])
     if (gen !== loadGeneration || !shown) return

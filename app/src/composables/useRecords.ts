@@ -10,7 +10,8 @@
  * - a record the server does not have, or has as it was before, is a deletion or a change only if the versions say
  *   so: it may be another server, or an old copy of its database.
  *
- * Only catalog books are known to the server: records of a book kept on the device stay with it.
+ * The server keeps records of catalog books and of folders with sound on the device: those come back once the app is
+ * installed again. Records of a book added from files stay on the device with its sound.
  */
 import { ref } from 'vue'
 import { api } from '../api'
@@ -32,7 +33,7 @@ import { merge, mergeList, mergeProgress, mergeText, mergeValue, same, type Vers
 import { timeOf } from '../utils/serverTime'
 import { tracked } from '../utils/sessionAccount'
 import { useAuth } from './useAuth'
-import { isCatalogBook, nameOf, useLocalData, type BookBookmark } from './useLocalData'
+import { hasServerRecords, isCatalogBook, isFolderBook, nameOf, useLocalData, type BookBookmark } from './useLocalData'
 import { useNetwork } from './useNetwork'
 import { useOfflineQueue } from './useOfflineQueue'
 
@@ -170,7 +171,7 @@ async function planBookRecords<K extends keyof BookRecords>(
     }
   }
   const books = new Set([...Object.keys(server), ...rows.keys(), ...Object.keys(here)])
-  return [...books].filter(isCatalogBook).map(plan)
+  return [...books].filter(hasServerRecords).map(plan)
 }
 
 // ── Bookmarks, quotes, collections ─────────────────────────────────────
@@ -204,8 +205,12 @@ const joinTexts = (mine: string, theirs: string, base?: string) => mergeText({ b
 /** The server stores positions rounded; two marks this close are the same mark */
 const SAME_SPOT_SECONDS = 0.5
 
+/** A number of the catalog or a folder, as the server has it */
+type BookId = number | string
+const toBookId = (id: string): BookId => (isCatalogBook(id) ? Number(id) : id)
+
 interface BookmarkRow {
-  book_id: number
+  book_id: BookId
   track: number
   time: number
   note: string
@@ -217,13 +222,13 @@ const bookmarkApi: ListApi<BookBookmark, BookmarkRow, string> = {
   stored: local.storedMarks,
   save: local.saveMark,
   drop: local.dropMark,
-  isForServer: ({ bookId }) => isCatalogBook(bookId),
+  isForServer: ({ bookId }) => hasServerRecords(bookId),
   isSame: (a, b) => a.id === b.id && a.bookId === b.bookId,
   isTwin: ({ bookId, track, time }, row) =>
     bookId === String(row.book_id) && track === row.track && Math.abs(time - row.time) < SAME_SPOT_SECONDS,
   contentOf: ({ note }) => note,
   withContent: (mark, note) => ({ ...mark, note }),
-  toRow: ({ bookId, track, time, ts }, note) => ({ book_id: Number(bookId), track, time, note, ts }),
+  toRow: ({ bookId, track, time, ts }, note) => ({ book_id: toBookId(bookId), track, time, note, ts }),
   contentOfRow: ({ note }) => note,
   fromRow: ({ book_id, ...mark }) => ({ ...mark, bookId: String(book_id) }),
   both: joinTexts,
@@ -233,7 +238,7 @@ interface QuoteRow {
   text: string
   book: string
   author: string
-  book_id: number | null
+  book_id: BookId | null
   ts: string
 }
 
@@ -250,7 +255,7 @@ const quoteApi: ListApi<Quote, QuoteRow, string> = {
     text,
     book,
     author,
-    book_id: bookId && isCatalogBook(bookId) ? Number(bookId) : null,
+    book_id: bookId && hasServerRecords(bookId) ? toBookId(bookId) : null,
     ts,
   }),
   contentOfRow: ({ text }) => text,
@@ -261,7 +266,7 @@ const quoteApi: ListApi<Quote, QuoteRow, string> = {
 interface CollectionRow {
   name: string
   description: string
-  books: number[]
+  books: BookId[]
   ts: string
 }
 
@@ -274,14 +279,19 @@ const collectionApi: ListApi<Collection, CollectionRow, CollectionContent> = {
   isTwin: (col, row) => col.name.trim() === row.name.trim(),
   contentOf: ({ name, description, books }) => ({ name, description, books: [...books] }),
   withContent: (col, content) => ({ ...col, ...content }),
-  forServer: ({ name, description, books }) => ({ name, description, books: books.filter(isCatalogBook) }),
+  forServer: ({ name, description, books }) => ({ name, description, books: books.filter(hasServerRecords) }),
   fromServer(col, content) {
     const books = [...content.books]
-    // Books of this device stay where they stood among the others
-    col.books.forEach((id, i) => isCatalogBook(id) || books.splice(i, 0, id))
+    // Books added from files stay where they stood among the others
+    col.books.forEach((id, i) => hasServerRecords(id) || books.splice(i, 0, id))
     return { ...col, ...content, books }
   },
-  toRow: ({ created }, { name, description, books }) => ({ name, description, books: books.map(Number), ts: created }),
+  toRow: ({ created }, { name, description, books }) => ({
+    name,
+    description,
+    books: books.map(toBookId),
+    ts: created,
+  }),
   contentOfRow: ({ name, description, books }) => ({ name, description, books: books.map(String) }),
   fromRow: (row) => ({ ...collectionApi.contentOfRow(row), created: row.ts }),
   both(mine, theirs, base, mineIsNewer) {
@@ -567,7 +577,7 @@ async function writeBookRecord<K extends keyof BookRecords>(
       const theirs = await local.getRecord(kind, bookId)
       next = mergeRecord[kind]({ base: from || undefined, mine: value || undefined, theirs }, true)
     }
-    if (isCatalogBook(bookId)) await local.markChanged(kind, bookId)
+    if (hasServerRecords(bookId)) await local.markChanged(kind, bookId)
     await local.setRecord(kind, bookId, next)
   })
 }
@@ -580,7 +590,7 @@ async function saveBookRecord<K extends keyof BookRecords>(
 ) {
   await writeBookRecord(kind, bookId, value, from)
   recordsChanged()
-  if (isCatalogBook(bookId)) void syncRecords([kind])
+  if (hasServerRecords(bookId)) void syncRecords([kind])
 }
 
 async function renameTagEverywhere(from: string, to: string) {
@@ -660,7 +670,9 @@ const removeCollection = (col: Collection) => removeEntry(collectionApi, col)
  */
 async function forgetBook(bookId: string) {
   await inTurn(async () => {
+    const marks = isFolderBook(bookId) ? (await local.storedMarks()).filter((m) => m.bookId === bookId) : []
     await local.forgetBook(bookId)
+    for (const mark of marks) if (mark.seen || mark.sent) await local.saveMark({ ...mark, deleted: true })
     for (const quote of await local.storedQuotes()) {
       if (quote.bookId === bookId) await local.saveQuote({ ...quote, bookId: undefined })
     }
@@ -669,6 +681,7 @@ async function forgetBook(bookId: string) {
     if (col.books.includes(bookId)) await editCollection(col, { books: col.books.filter((id) => id !== bookId) })
   }
   recordsChanged()
+  if (isFolderBook(bookId)) void syncRecords()
 }
 
 export function useRecords() {

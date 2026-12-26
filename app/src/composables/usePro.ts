@@ -4,11 +4,12 @@
  * The answer lives on the phone: Play's purchase list, cached in localStorage so Pro holds offline
  * indefinitely and from the first frame, until Play explicitly confirms it is inactive.
  * The free plan's limits apply only while Pro can actually be bought —
- * Play returned a plan — so nobody hits a limit they cannot lift.
+ * Play returned a plan — so nobody hits a limit they cannot lift. The owner of the server has none.
  */
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { computed, readonly, ref } from 'vue'
 import { STORAGE } from '../constants/storage'
+import { useAuth } from './useAuth'
 
 export const PRO_PRODUCT_ID = 'leerio_pro'
 /** Free plan narrates only the first chapter of a book */
@@ -110,8 +111,8 @@ const busy = ref(false)
 
 /** Pro can be bought here: Play returned at least one plan */
 const canBuy = computed(() => offers.value.length > 0)
-/** The free plan's limits are on — only when Pro can lift them */
-const limited = computed(() => !isPro.value && canBuy.value)
+/** The free plan's limits are on — only when Pro can lift them, and never for the owner of the server */
+const limited = computed(() => !isPro.value && canBuy.value && !useAuth().isAdmin.value)
 const plans = computed(() => proPlans(offers.value))
 
 function save() {

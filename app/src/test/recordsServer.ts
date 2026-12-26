@@ -9,17 +9,17 @@ interface QuoteRow {
   text: string
   book: string
   author: string
-  book_id: number | null
+  book_id: number | string | null
   ts: string
 }
 interface CollectionRow {
   name: string
   description: string
-  books: number[]
+  books: (number | string)[]
   ts: string
 }
 interface BookmarkRow {
-  book_id: number
+  book_id: number | string
   track: number
   time: number
   note: string
@@ -59,6 +59,9 @@ export function recordsServer(name?: string) {
     books: null as number[] | null,
   }
 
+  const has = (book: number | string) =>
+    String(book).startsWith('fs:') || !settings.books || settings.books.includes(Number(book))
+
   let last = 0
   let made = 0
   /** Each write a little later than the one before, as it is on a real one; written as SQLite does */
@@ -85,13 +88,12 @@ export function recordsServer(name?: string) {
   function take({ kind, key, expected, value, mark }: RecordWrite): WriteAnswer {
     const list = kind as Kind | List
     if ((state.records[list][key]?.rev ?? null) !== expected) return { conflict: true }
-    const about = kind === 'bookmarks' ? (value as BookmarkRow | null)?.book_id : kind in ROW ? undefined : Number(key)
-    if (value !== null && about !== undefined && settings.books && !settings.books.includes(about))
-      return { refused: true }
+    const about = kind === 'bookmarks' ? (value as BookmarkRow | null)?.book_id : kind in ROW ? undefined : key
+    if (value !== null && about !== undefined && !has(about)) return { refused: true }
     let kept = value ?? undefined
     if (kind === 'collections' && kept) {
       const { books, ...rest } = kept as CollectionRow
-      kept = { ...rest, books: books.filter((id) => !settings.books || settings.books.includes(id)) }
+      kept = { ...rest, books: books.filter(has) }
     }
     const before = state.records[list][key]
     const isSame = expected && JSON.stringify(before?.value) === JSON.stringify(kept)
