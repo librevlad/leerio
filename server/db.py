@@ -545,39 +545,27 @@ def _ensure_seed_user(conn: sqlite3.Connection):
 
 def _seed_allowed_emails(conn: sqlite3.Connection):
     """Seed allowed_emails from ALLOWED_EMAILS env var."""
-    raw = os.environ.get("ALLOWED_EMAILS", "")
-    if not raw:
-        return
-    for email in raw.split(","):
-        email = email.strip()
-        if email:
-            conn.execute(
-                "INSERT OR IGNORE INTO allowed_emails (email, added_by) VALUES (?, ?)",
-                (email, "env"),
-            )
+    for email in _configured_emails():
+        conn.execute(
+            "INSERT OR IGNORE INTO allowed_emails (email, added_by) VALUES (?, ?)",
+            (email, "env"),
+        )
     conn.commit()
 
 
-def is_email_allowed(email: str) -> bool:
-    """Check if email is allowed to register.
+def _configured_emails() -> list[str]:
+    return [email.strip() for email in os.environ.get("ALLOWED_EMAILS", "").split(",") if email.strip()]
 
-    Returns True if:
-    - User already exists (returning users always allowed)
-    - No entries in allowed_emails table (open registration)
-    - Email is in allowed_emails table
-    """
+
+def is_email_allowed(email: str) -> bool:
+    """Whether this address may have an account here, by whatever way it signs in: with no list at all anyone may,
+    otherwise those in the list and whoever has an account already. A registration that was never confirmed is none."""
     conn = _get_conn()
-    # Existing users always allowed
-    row = conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone()
-    if row:
+    if conn.execute("SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND active = 1", (email,)).fetchone():
         return True
-    # If no restrictions configured, allow all
-    count = conn.execute("SELECT COUNT(*) FROM allowed_emails").fetchone()[0]
-    if count == 0:
-        return True
-    # Check allowlist
-    row = conn.execute("SELECT 1 FROM allowed_emails WHERE email = ?", (email,)).fetchone()
-    return row is not None
+    allowed = {row["email"].lower() for row in conn.execute("SELECT email FROM allowed_emails")}
+    # The list stays one when the last of it has deleted the account
+    return email.lower() in allowed or not (allowed or _configured_emails())
 
 
 def add_allowed_email(email: str, added_by: str = "admin") -> bool:
@@ -783,6 +771,12 @@ def sync_books():
         _sync_books_from_s3(client)
     else:
         _sync_books_from_filesystem()
+
+
+def book_key(book: dict | sqlite3.Row) -> str:
+    """Made of the place in the library, which no two books share: the same on any server."""
+    place = book["s3_prefix"] or f"{book['category']}/{book['folder']}"
+    return hashlib.sha256(place.encode()).hexdigest()[:12]
 
 
 def book_number(conn: sqlite3.Connection, s3_prefix: str) -> int:
@@ -1055,8 +1049,8 @@ def whose_numbers() -> str:
     otherwise."""
     conn = _get_conn()
     digest = hashlib.sha256()
-    for number, folder in conn.execute("SELECT id, folder FROM books ORDER BY id"):
-        digest.update(f"{number} {folder}\n".encode())
+    for book in conn.execute("SELECT id, s3_prefix, category, folder FROM books ORDER BY id"):
+        digest.update(f"{book['id']} {book_key(book)}\n".encode())
     return f"{server_id(conn)}.{digest.hexdigest()[:16]}"
 
 

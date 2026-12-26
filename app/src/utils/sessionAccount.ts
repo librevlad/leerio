@@ -45,7 +45,7 @@ let closed = false
 export const sessionAccount = () => account.value
 
 /** How the app and the server speak: the server refuses an app that writes over what it has not seen */
-export const APP_PROTOCOL = { 'X-Leerio-App': '3' }
+export const APP_PROTOCOL = { 'X-Leerio-App': '4' }
 
 /** With every request: the way of speaking, whose window it is and whose numbers of books it goes by */
 export function appHeaders(): Record<string, string> {

@@ -16,6 +16,8 @@ export type BookStatusValue = 'want_to_read' | 'reading' | 'paused' | 'done' | '
 
 export interface Book {
   id: string
+  /** The same on any server, unlike the number (utils/bookNumbers) */
+  key?: string
   folder: string
   category: string
   author: string
