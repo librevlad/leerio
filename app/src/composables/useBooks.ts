@@ -4,7 +4,7 @@ import type { Book } from '../types'
 import { compareNames } from '../utils/search'
 import { useBookStatus } from './useBookStatus'
 import { useLocalData } from './useLocalData'
-import { takeCatalog } from './useServerNumbers'
+import { takeCatalog, unlessEnded } from './useServerNumbers'
 
 const books = ref<Book[]>([])
 const loading = ref(false)
@@ -21,7 +21,7 @@ export function useBooks() {
   async function fetchCatalog() {
     try {
       const fresh = inOrder(await api.getBooks())
-      takeCatalog(fresh).catch(() => {})
+      await takeCatalog(fresh).catch(unlessEnded)
       books.value = await withStatus(fresh)
       error.value = null
     } catch (e) {

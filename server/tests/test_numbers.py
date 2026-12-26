@@ -51,7 +51,7 @@ def test_an_earlier_app_may_not_sign_in_but_signs_out(anon_client):
 
 def test_the_catalog_says_whose_numbers_these_are(api_client, sample_books):
     answer = api_client.get("/api/catalog", headers={"X-Leerio-Server": "another"}).json()
-    assert answer["server"] == db.this_server()
+    assert answer["server"] == db.whose_numbers()
     assert [b["id"] for b in answer["books"]] == [b["id"] for b in api_client.get("/api/books").json()]
     assert all(b["folder"] and b["category"] for b in answer["books"])
 
@@ -90,3 +90,17 @@ def test_a_book_has_the_same_number_on_any_server(tmp_data_dir, monkeypatch):
     _library(books, ["Аа - Ще одна"])
     db._sync_books_from_filesystem()
     assert _numbers().items() >= second.items()
+
+
+def test_an_app_asks_anew_once_a_book_was_added_and_the_chapter_plays_on(api_client, sample_books):
+    before = {"X-Leerio-Server": db.whose_numbers()}
+    assert api_client.get("/api/books", headers=before).status_code == 200
+    db._get_conn().execute(
+        "INSERT INTO books (slug, title, author, folder, s3_prefix) VALUES ('n', 'Нова', '', 'n', 'n')"
+    )
+    db._get_conn().commit()
+    assert api_client.get("/api/books", headers=before).status_code == 412
+    sound = api_client.get(
+        f"/api/audio/{sample_books[0]}/0", params={"server": before["X-Leerio-Server"].split(".")[0]}
+    )
+    assert sound.status_code == 404  # no file, the number is taken

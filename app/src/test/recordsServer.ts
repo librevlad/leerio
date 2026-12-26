@@ -86,6 +86,9 @@ export function recordsServer(name?: string) {
   function take({ kind, key, expected, value, mark }: RecordWrite): WriteAnswer {
     const list = kind as Kind | List
     if ((state.records[list][key]?.rev ?? null) !== expected) return { conflict: true }
+    const about = kind === 'bookmarks' ? (value as BookmarkRow | null)?.book_id : kind in ROW ? undefined : Number(key)
+    if (value !== null && about !== undefined && settings.books && !settings.books.includes(about))
+      return { refused: true }
     let kept = value ?? undefined
     if (kind === 'collections' && kept) {
       const { books, ...rest } = kept as CollectionRow

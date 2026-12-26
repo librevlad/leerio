@@ -16,7 +16,7 @@ import { useSync } from './composables/useSync'
 import { useFileScanner } from './composables/useFileScanner'
 import { useLocalBooks } from './composables/useLocalBooks'
 import { isServerBook } from './composables/useLocalData'
-import { rememberBook } from './composables/useServerNumbers'
+import { openBook, rememberBook } from './composables/useServerNumbers'
 import { useToast } from './composables/useToast'
 import { useTracking } from './composables/useTelemetry'
 import { usePro } from './composables/usePro'
@@ -159,8 +159,7 @@ async function resumeLastPlayed() {
       if (id.startsWith('fs:') && !(await checkFsBook(id))) return forgetLastPlayed()
       return await resumeBook(book)
     }
-    const { api } = await import('./api')
-    await resumeBook(await api.getBook(id))
+    await resumeBook(await openBook(id))
   } catch (e) {
     // Only a deleted book clears "last played" — being offline must not lose Continue Listening
     if (e instanceof ApiError && e.status === 404) forgetLastPlayed()

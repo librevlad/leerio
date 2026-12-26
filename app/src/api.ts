@@ -29,28 +29,28 @@ function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 async function send<T>(path: string, sessionEnd: AbortSignal, options?: RequestInit): Promise<T> {
-    // What was read is of no use to the next person; what is being saved may still arrive
-    const reading = options?.method ? undefined : new AbortController()
-    sessionEnd.addEventListener('abort', () => reading?.abort(), { once: true })
-    const timeout = setTimeout(() => reading?.abort(new DOMException('No answer', 'TimeoutError')), READ_TIMEOUT_MS)
+  // What was read is of no use to the next person; what is being saved may still arrive
+  const reading = options?.method ? undefined : new AbortController()
+  sessionEnd.addEventListener('abort', () => reading?.abort(), { once: true })
+  const timeout = setTimeout(() => reading?.abort(new DOMException('No answer', 'TimeoutError')), READ_TIMEOUT_MS)
+  try {
+    const res = await fetch(apiUrl(path), {
+      headers: { 'Content-Type': 'application/json', ...appHeaders() },
+      credentials: 'include',
+      signal: reading?.signal,
+      ...options,
+    })
+    // 401 never redirects: guests use the app without an account
+    if (!res.ok) throw await toApiError(res)
     try {
-      const res = await fetch(apiUrl(path), {
-        headers: { 'Content-Type': 'application/json', ...appHeaders() },
-        credentials: 'include',
-        signal: reading?.signal,
-        ...options,
-      })
-      // 401 never redirects: guests use the app without an account
-      if (!res.ok) throw await toApiError(res)
-      try {
-        return await res.json()
-      } catch (e) {
-        if (reading?.signal.aborted) throw e
-        throw new ApiError(res.status, 'Invalid JSON response')
-      }
-    } finally {
-      clearTimeout(timeout)
+      return await res.json()
+    } catch (e) {
+      if (reading?.signal.aborted) throw e
+      throw new ApiError(res.status, 'Invalid JSON response')
     }
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
@@ -136,7 +136,7 @@ function del<T>(path: string): Promise<T> {
 }
 
 /** The browser asks for sound and covers by itself, without our headers, and keeps them by the address */
-const ofServer = () => `?server=${serverHere() ?? ''}`
+const ofServer = () => `?server=${serverHere()?.split('.')[0] ?? ''}`
 
 export function audioUrl(bookId: string, trackIndex: number): string {
   return apiUrl(`/audio/${bookId}/${trackIndex}${ofServer()}`)

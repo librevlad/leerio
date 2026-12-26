@@ -14,7 +14,14 @@ import { isAbsentBook, movedBooks, type KnownBook } from '../utils/bookNumbers'
 import { deviceBook } from '../utils/deviceBook'
 import { exclusive } from '../utils/exclusive'
 import { assertOwnData, sessionAccount, tracked } from '../utils/sessionAccount'
-import { beginNumbering, endNumbering, goBy, isNumberingUnderWay, serverHere } from '../utils/serverNumbers'
+import {
+  beginNumbering,
+  endNumbering,
+  goBy,
+  isNumberingUnderWay,
+  isSameServer,
+  serverHere,
+} from '../utils/serverNumbers'
 import { mergeList, mergeText } from '../utils/merge'
 import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
@@ -170,7 +177,9 @@ export async function inNumbersOfHere<T extends AccountData>(data: T, books: Kno
   const here = await numberedBooks()
   const isNew = !here.size && serverHere() === null
   if (isNew) goBy(from)
-  const moved = isNew ? new Map<string, string>() : movedBooks(books, [...here.values()], from !== serverHere())
+  const moved = isNew
+    ? new Map<string, string>()
+    : movedBooks(books, [...here.values()], !isSameServer(from, serverHere()))
   for (const book of books) {
     const id = moved.get(book.id) ?? book.id
     if (!here.has(id)) await idb.set(id, namedBook({ ...book, id }), booksStore)
@@ -443,7 +452,7 @@ async function tellListeners(...[known, catalog, another]: Parameters<CatalogLis
   for (const follow of catalogListeners) await follow(known, catalog, another).catch(() => {}) // the next one tries again
 }
 
-const isAnother = (server: string | null) => serverHere() !== null && serverHere() !== server
+const isAnother = (server: string | null) => serverHere() !== null && !isSameServer(serverHere(), server)
 
 /**
  * Everything on this device goes by the numbers that `server` gives its `books`. The window may write nothing

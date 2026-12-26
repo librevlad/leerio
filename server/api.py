@@ -434,7 +434,9 @@ async def know_whose_numbers(request: Request, call_next):
         is_sound = request.url.path.startswith("/api/audio/")
         if not (server if is_sound else request.headers.get("x-leerio-app") == APP_PROTOCOL):
             return JSONResponse(status_code=503, content={"detail": "This version of the app is too old"})
-        if by_numbers and server != db.this_server():
+        here = db.whose_numbers() if by_numbers else server
+        # A chapter goes on playing while books are added
+        if server != here and not (is_sound and server.split(".")[0] == here.split(".")[0]):
             return JSONResponse(status_code=412, content={"detail": "Another server"})
     return await call_next(request)
 
@@ -1073,9 +1075,10 @@ def get_recommendations(user: dict = Depends(get_current_user)):
 @app.get("/api/catalog")
 def get_catalog(user: dict | None = Depends(get_optional_user)):
     """Every book and whose numbers they have: by it an app goes over to the numbers of this server."""
+    server = db.whose_numbers()
     books = db.search_books() + (db.get_owned_books(user["user_id"]) if user else [])
     cats_map = {c["name"]: c for c in db.get_all_categories()}
-    return {"server": db.this_server(), "books": [_enrich_catalog_book(b, cats_map=cats_map) for b in books]}
+    return {"server": server, "books": [_enrich_catalog_book(b, cats_map=cats_map) for b in books]}
 
 
 @app.get("/api/books")

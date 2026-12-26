@@ -7,7 +7,7 @@ import pytest
 
 from server import db, records
 
-from .conftest import TEST_USER, app_headers
+from .conftest import TEST_USER
 from .test_records import OTHER, act_as, client, device  # noqa: F401
 
 
@@ -59,7 +59,7 @@ def test_a_copy_is_the_same_server_and_a_new_database_is_another(client, device,
     db.init_db()
     assert device.read().seen["server"] == here
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "new.db")
-    client.headers.update(app_headers())
+    db.init_db()
     assert device.read().seen["server"] != here
 
 

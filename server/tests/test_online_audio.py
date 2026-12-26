@@ -2,12 +2,10 @@
 
 import json
 
-from server.tests.conftest import TEST_USER
+from server.tests.conftest import TEST_USER, app_client
 
 
 def test_personal_audio_tracks_and_position(api_client, tmp_data_dir, monkeypatch):
-    from starlette.testclient import TestClient
-
     from server.api import app
     from server.auth import get_current_user, get_optional_user
 
@@ -45,7 +43,7 @@ def test_personal_audio_tracks_and_position(api_client, tmp_data_dir, monkeypatc
         == 200
     )
     # Separate HTTP client, same owner; older device must not overwrite newer position.
-    other = TestClient(app, headers=api_client.headers)
+    other = app_client(app)
     assert other.get(f"/api/books/{bid}/playback").json()["position"] == 14
     assert (
         other.put(

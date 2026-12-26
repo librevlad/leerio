@@ -10,6 +10,8 @@ import { ApiError } from './apiError'
 /** null — not known: nothing is kept yet, or it was kept by an earlier version */
 let server = localStorage.getItem(STORAGE.SERVER)
 export const serverHere = () => server
+/** What comes after the dot changes with every book that is added there: then its catalog is taken again */
+export const isSameServer = (a: string | null, b: string | null) => a?.split('.')[0] === b?.split('.')[0]
 
 /** Of the server the numbers that are here have turned out to belong to */
 export function goBy(id: string | null) {
@@ -38,17 +40,21 @@ export const hasOldNumbers = () => localStorage.getItem(STORAGE.NUMBERING) !== n
 /** The server's answer to numbers that are not its own */
 export const ANOTHER_SERVER = 412
 
+const ATTEMPTS = 3
+
 let meet = async (): Promise<void> => {}
 /** `meeting` ends once the numbers here are those of the server that answers now */
 export const onAnotherServer = (meeting: () => Promise<void>) => void (meet = meeting)
 
 export async function byNumbersOfHere<T>(ask: () => Promise<T>): Promise<T> {
   if (server === null) await meet()
-  try {
-    return await ask()
-  } catch (e) {
-    if (!(e instanceof ApiError && e.status === ANOTHER_SERVER)) throw e
-    await meet()
-    return ask()
+  // Books may be added there while their list is on its way
+  for (let i = 0; ; i++) {
+    try {
+      return await ask()
+    } catch (e) {
+      if (i === ATTEMPTS || !(e instanceof ApiError && e.status === ANOTHER_SERVER)) throw e
+      await meet()
+    }
   }
 }

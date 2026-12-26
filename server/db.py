@@ -1068,8 +1068,14 @@ def server_id(conn: sqlite3.Connection) -> str:
     return conn.execute("SELECT id FROM server").fetchone()["id"]
 
 
-def this_server() -> str:
-    return server_id(_get_conn())
+def whose_numbers() -> str:
+    """The server and what its numbers mean: an app that goes by them asks anew once a book was added or numbered
+    otherwise."""
+    conn = _get_conn()
+    digest = hashlib.sha256()
+    for number, folder in conn.execute("SELECT id, folder FROM books ORDER BY id"):
+        digest.update(f"{number} {folder}\n".encode())
+    return f"{server_id(conn)}.{digest.hexdigest()[:16]}"
 
 
 def version_of(conn: sqlite3.Connection, user_id: str, kind: str, key: int | str) -> str | None:

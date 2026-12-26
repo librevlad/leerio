@@ -2,19 +2,17 @@
 
 import pytest
 
-from .conftest import app_headers
+from .conftest import app_client
 from .device import Device
 
 
 class TestAuth:
     def test_me_unauthenticated(self, tmp_data_dir, monkeypatch):
         """GET /api/auth/me without auth returns 401."""
-        from starlette.testclient import TestClient
-
         import server.api as api_mod
 
         # No dependency override — real auth check
-        client = TestClient(api_mod.app, raise_server_exceptions=False, headers=app_headers())
+        client = app_client(api_mod.app, raise_server_exceptions=False)
         r = client.get("/api/auth/me")
         assert r.status_code == 401
 
@@ -35,8 +33,6 @@ class TestAuth:
 class TestAccessControl:
     def test_unapproved_email_rejected(self, tmp_data_dir, monkeypatch):
         """Unapproved email gets 403 on /api/auth/google."""
-        from starlette.testclient import TestClient
-
         import server.api as api_mod
         import server.db as db_mod
 
@@ -50,7 +46,7 @@ class TestAccessControl:
 
         monkeypatch.setattr(api_mod, "verify_google_token", mock_verify)
 
-        client = TestClient(api_mod.app, raise_server_exceptions=False, headers=app_headers())
+        client = app_client(api_mod.app, raise_server_exceptions=False)
         r = client.post("/api/auth/google", json={"id_token": "fake"})
         assert r.status_code == 403
 

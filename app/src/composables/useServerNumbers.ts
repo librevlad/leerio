@@ -68,3 +68,15 @@ export async function rememberBook(book: Book): Promise<void> {
   // The number was another book's when the catalog came last
   if (!(await local.rememberBook(book))) await meetServer()
 }
+
+/** The book as the server has it now. Nothing is shown or written under its number before that is known to be its own */
+export async function openBook(id: string): Promise<Book> {
+  const book = await api.getBook(id)
+  await rememberBook(book).catch(unlessEnded)
+  return book
+}
+
+/** The storage may refuse: the book is there all the same */
+export function unlessEnded(e: unknown) {
+  if (e instanceof SessionEnded) throw e
+}

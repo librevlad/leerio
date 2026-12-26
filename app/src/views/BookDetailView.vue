@@ -29,7 +29,7 @@ import { useAuth } from '../composables/useAuth'
 import { useCategories } from '../composables/useCategories'
 import { isCatalogBook, isServerBook, useLocalData } from '../composables/useLocalData'
 import { recordsChanged } from '../composables/useRecords'
-import { rememberBook } from '../composables/useServerNumbers'
+import { openBook } from '../composables/useServerNumbers'
 import { useDeleteBook } from '../composables/useDeleteBook'
 import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
@@ -156,8 +156,7 @@ async function loadBook() {
 async function fetchBook(id: string): Promise<Book> {
   if (isAbsentBook(id)) return (await local.getSeenBook(id)) ?? Promise.reject(new ApiError(404, id))
   try {
-    const fresh = await api.getBook(id)
-    rememberBook(fresh).catch(() => {})
+    const fresh = await openBook(id)
     if (isLoggedIn.value) takeRemotePosition(id).catch(() => {})
     return fresh
   } catch (e) {

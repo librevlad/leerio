@@ -37,17 +37,21 @@ function serverOf(name: string, numbers: Record<string, string>): Catalog {
 const nameOf = (id: string, at = server) => Object.entries(at.numbers).find(([, number]) => number === id)?.[0]
 const catalogOf = (at: Catalog) => Object.entries(at.numbers).map(([name, id]) => bookOf(name, id))
 
+/** The server and what its numbers mean */
+const said = ({ name, numbers }: Catalog) => `${name}.${Object.entries(numbers).sort().join()}`
+
 async function answer(url: string, init: RequestInit = {}): Promise<Response> {
   const at = server
   const [path, query] = url.replace(/^.*\/api/, '').split('?') as [string, string?]
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
   const headers = (init.headers ?? {}) as Record<string, string>
-  if (path === '/catalog') return earlier === 'server' ? json({}, 404) : json({ server: at.name, books: catalogOf(at) })
+  if (path === '/catalog')
+    return earlier === 'server' ? json({}, 404) : json({ server: said(at), books: catalogOf(at) })
   if (path === '/auth/login') cookie = (JSON.parse(String(init.body)) as { email: string }).email
   if (path === '/auth/logout') cookie = null
   if (path.startsWith('/auth/accounts/')) return json({ exists: true, deleted: false })
   if (path.startsWith('/auth/')) return cookie ? json({ user_id: cookie, email: cookie, name: cookie }) : json({}, 401)
-  if (!earlier && 'X-Leerio-Server' in headers && headers['X-Leerio-Server'] !== at.name)
+  if (!earlier && 'X-Leerio-Server' in headers && headers['X-Leerio-Server'] !== said(at))
     return json({ detail: 'Another server' }, 412)
   if (path === '/books') return json(catalogOf(at))
   const [, id, rest] = /^\/books\/(\d+)(.*)$/.exec(path) ?? []
@@ -79,25 +83,18 @@ async function openApp() {
   const { useBooks } = await import('./useBooks')
   const { isServerBook, useLocalData } = await import('./useLocalData')
   const { syncRecords, useRecords } = await import('./useRecords')
-  const { api } = await import('../api')
-  // An earlier version of the app remembers a book in the storage itself
-  const numbers = (await import('./useServerNumbers').catch(() => null)) as {
-    rememberBook: (b: Book) => Promise<unknown>
-  } | null
+  const numbers = await import('./useServerNumbers')
   const { effectScope } = await import('vue')
   const { ownDataInPlace } = await import('../utils/sessionAccount')
   effectScope().run(() => useSync())
   const local = useLocalData()
   const records = useRecords()
-  const rememberBook = numbers?.rememberBook ?? (local.rememberBook as (b: Book) => Promise<unknown>)
   const quiet = () => {}
   /** The book under this number as the app sees it: from the server, or as it was last seen */
   async function open(id: string): Promise<Book | undefined> {
     if (id.startsWith('was:')) return local.getSeenBook(id)
     try {
-      const fresh = await api.getBook(id)
-      void rememberBook(fresh).catch(quiet)
-      return fresh
+      return await numbers.openBook(id)
     } catch {
       return (await local.getBooks()).find((b) => b.id === id) ?? local.getSeenBook(id)
     }
@@ -186,8 +183,8 @@ async function inPlace(app: App) {
   if (last) see('last played', last.id, last.title)
   return found
 }
-function inPlaceThere(person: string) {
-  const { notes, ratings, tags, quotes, bookmarks, collections } = server.accounts[person]!.data
+function inPlaceThere(person: string, at = server) {
+  const { notes, ratings, tags, quotes, bookmarks, collections } = at.accounts[person]!.data
   const seen = [
     ...Object.entries(notes),
     ...Object.entries(tags).map(([id, list]) => [id, list.join()]),
@@ -196,11 +193,12 @@ function inPlaceThere(person: string) {
     ...bookmarks.map(({ book_id, note }) => [String(book_id), note]),
     ...collections.flatMap(({ books, name }) => books.map((id) => [String(id), name])),
   ] as [string, string][]
-  for (const [id, text] of seen)
+  // A quote may be of a book the server does not have
+  for (const [id, text] of seen.filter(([id]) => nameOf(id, at)))
     expect(
       NAMES.filter((name) => text.includes(name)),
-      text,
-    ).toEqual([nameOf(id)])
+      `${at.name} ${JSON.stringify(at.numbers)} ${id}: ${text}`,
+    ).toEqual([nameOf(id, at)])
 }
 
 beforeEach(() => {
@@ -276,3 +274,129 @@ for (const person of ['anna', null]) {
     })
   }
 }
+
+it(
+  'any servers, any order: servers change, answers are late, the app is killed, people take turns',
+  { timeout: 120_000 },
+  async () => {
+    let seed = 0
+    const roll = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * n)
+    /** Numbers from 1 to 7, taken by some of the books in any order */
+    function numbers(all = false) {
+      const free = [1, 2, 3, 4, 5, 6, 7].map(String)
+      const some = NAMES.filter(() => all || roll(5))
+      return Object.fromEntries(some.map((name) => [name, free.splice(roll(free.length), 1)[0]!]))
+    }
+    const rounds = Number(import.meta.env.VITE_ROUNDS ?? 25)
+    const first = Number(import.meta.env.VITE_SEED ?? 0)
+    for (let round = first; round < first + rounds; round++) {
+      seed = round * 7919 + 1
+      const history: string[] = [`round ${round}`]
+      clearAll()
+      localStorage.clear()
+      cookie = null
+      online = true
+      delay = () => 0
+      storage.beforeWrite = undefined
+      server = serverOf(`${round}-first`, numbers(true))
+      const servers = [server]
+      const written: string[] = []
+      let app = await start((a) => [a.catalog()])
+      for (let step = 0; step < 16; step++) {
+        const what = roll(9)
+        history.push(
+          ['server', 'catalog', 'person', 'offline', 'killed', 'earlier server', 'opened', 'book', 'book'][what]!,
+        )
+        if (what === 0) {
+          server = roll(4)
+            ? serverOf(roll(5) ? `${round}-${step}` : server.name, numbers())
+            : servers[roll(servers.length)]!
+          if (!servers.includes(server)) servers.push(server)
+        } else if (what === 1) await app.catalog()
+        else if (what === 2) {
+          online = true
+          if (cookie) await app.auth.logout()
+          else await app.auth.loginWithPassword(roll(2) ? 'anna' : 'boris', 'x').catch(() => {})
+        } else if (what === 3) online = !online
+        else if (what === 4) {
+          let left = roll(120)
+          storage.beforeWrite = () => (left-- > 0 ? undefined : new Promise(() => {}))
+          void openApp().then((a) => Promise.allSettled([a.auth.checkAuth(), a.catalog(), a.resume()]))
+          await turns(40)
+          storage.beforeWrite = undefined
+        } else if (what === 5) {
+          earlier = 'server'
+          await start((a) => [a.catalog()])
+          earlier = null
+        }
+        delay = (url) => (roll(3) ? 0 : roll(url.includes('catalog') ? 14 : 8))
+        if (what < 7 || !roll(3)) app = await start((a) => (roll(2) ? [a.catalog()] : []))
+        if (what > 5) {
+          const books = [...(await app.local.getBooks())]
+          const seen = books[roll(books.length || 1)]
+          const book = seen && (await app.open(seen.id))
+          const word = `-${step};`
+          if (book) {
+            app.listen(book)
+            await write(app, book, word).then(
+              () => written.push(book.title + word),
+              () => history.push('refused'),
+            )
+          }
+          await turns(roll(12))
+        }
+        if (import.meta.env.VITE_TRACE) {
+          const map = async () => Object.fromEntries((await app.local.getBooks()).map((b) => [b.id, b.title]))
+          const { serverHere } = await import('../utils/serverNumbers')
+          const state = [
+            history[history.length - 1],
+            'on',
+            online,
+            'server',
+            server.name,
+            JSON.stringify(server.numbers),
+            'here',
+            localStorage.getItem('leerio_server'),
+            serverHere(),
+            JSON.stringify(await map()),
+            'notes',
+            JSON.stringify(await app.local.getRecords('notes')),
+            'who',
+            cookie,
+            localStorage.getItem('leerio_data_owner'),
+          ]
+          console.log('TRACE', state.join(' '))
+        }
+      }
+      delay = () => 0
+      online = true
+      history.push('the end')
+      const last = serverOf(`${round}-last`, numbers(true))
+      servers.push((server = last))
+      const texts: string[] = []
+      const say = () => history.join(', ')
+      for (const person of [null, 'anna', 'boris']) {
+        app = await start()
+        if (cookie !== person && cookie) await app.auth.logout()
+        if (person && cookie !== person) await app.auth.loginWithPassword(person, 'x').catch(() => {})
+        app = await start((a) => [a.catalog()])
+        await app.sync()
+        await turns(5)
+        await inPlace(app).catch((e: Error) => {
+          throw new Error(`${say()}: ${e.message}`)
+        })
+        const notes = Object.values(await app.local.getRecords('notes')).join()
+        texts.push(notes)
+        const quotes = (await app.local.getQuotes()).map(({ text }) => text).join()
+        for (const word of written) if (notes.includes(word)) expect(quotes, say()).toContain(word)
+        if (!person) continue
+        for (const word of written)
+          if (notes.includes(word))
+            expect(Object.values(server.accounts[person]!.data.notes).join(), say()).toContain(word)
+      }
+      for (const word of written) expect(texts.join(), say()).toContain(word)
+      for (const at of servers) for (const person of ['anna', 'boris']) inPlaceThere(person, at)
+      expect(strangers, say()).toEqual([])
+    }
+  },
+)
