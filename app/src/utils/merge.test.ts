@@ -30,6 +30,11 @@ describe('mergeText', () => {
       { mine: 'дописано на Д2 без сети', theirs: 'дописано на Д1 без сети' },
       'дописано на Д1 без сети\n\nдописано на Д2 без сети',
     ],
+    [
+      'never met, two endings: not woven into one',
+      { mine: 'записано раніше, дописано в прежнем приложении', theirs: 'записано раніше, дописано в новом' },
+      'записано раніше, дописано в новом\n\nзаписано раніше, дописано в прежнем приложении',
+    ],
   ])('%s', (_name, versions, merged) => expect(mergeText(versions)).toBe(merged))
 
   /** The same sequence of edits every time */

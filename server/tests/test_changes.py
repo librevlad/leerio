@@ -2,6 +2,7 @@
 
 import shutil
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -145,3 +146,14 @@ def test_a_failed_request_leaves_nothing_open_to_the_next(client):  # noqa: F811
     assert conn.in_transaction
     records.read(TEST_USER["user_id"])
     assert not conn.in_transaction
+
+
+def test_several_processes_may_start_at_once_on_an_old_database(tmp_data_dir):
+    db.init_db()
+    conn = db._get_conn()
+    for table, column in (("books", "owner_user_id"), ("users", "passwords"), ("user_changes", "rev")):
+        conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+    conn.commit()
+    with ThreadPoolExecutor(8) as pool:
+        for start in [pool.submit(db.init_db) for _ in range(8)]:
+            start.result()

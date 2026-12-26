@@ -156,10 +156,7 @@ def init_db():
             )
             """
         )
-        # Ensure owner_user_id column exists on existing databases
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(books)").fetchall()]
-        if "owner_user_id" not in cols:
-            conn.execute("ALTER TABLE books ADD COLUMN owner_user_id TEXT DEFAULT NULL")
+        _add_column(conn, "books", "owner_user_id", "TEXT DEFAULT NULL")
 
         conn.execute(
             """
@@ -404,9 +401,6 @@ def init_db():
         )
 
         conn.commit()
-        _migrate_password_column(conn)
-        _migrate_password_count(conn)
-        _migrate_active_column(conn)
         _migrate_columns(conn)
         _migrate_categories(conn)
         _migrate_history_titles(conn)
@@ -468,13 +462,16 @@ def _migrate_history_titles(conn: sqlite3.Connection):
         logger.info("Fixed %d history entries with incorrect book_title", updated)
 
 
-def _migrate_password_column(conn: sqlite3.Connection):
-    """Add password_hash column if missing (existing DBs)."""
-    cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
-    if "password_hash" not in cols:
-        conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
-        conn.commit()
-        logger.info("Added password_hash column to users table")
+def _add_column(conn: sqlite3.Connection, table: str, column: str, kind: str):
+    """A column that databases made by earlier versions lack. Another process may be adding it at the same moment."""
+    if column in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
+        return
+    try:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    except sqlite3.OperationalError as e:
+        if "duplicate column" not in str(e):
+            raise
+    conn.commit()
 
 
 def _migrate_columns(conn: sqlite3.Connection):
@@ -487,9 +484,12 @@ def _migrate_columns(conn: sqlite3.Connection):
         ("user_collections", "uid", "TEXT"),
         ("user_bookmarks", "uid", "TEXT"),
         ("user_changes", "rev", "TEXT"),
+        ("users", "password_hash", "TEXT"),
+        # How many times the password was changed: a session from before the last change is over
+        ("users", "passwords", "INTEGER NOT NULL DEFAULT 0"),
+        ("users", "active", "INTEGER DEFAULT 1"),
     ):
-        if column not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        _add_column(conn, table, column, kind)
     # Made of the row itself: the same entry gets the same name again when an old copy of the database is brought back
     for table, made in (("user_quotes", "ts"), ("user_collections", "created_at"), ("user_bookmarks", "created_at")):
         conn.execute(f"UPDATE {table} SET uid = id || ' ' || COALESCE({made}, '') WHERE uid IS NULL")
@@ -497,24 +497,6 @@ def _migrate_columns(conn: sqlite3.Connection):
     conn.execute("UPDATE user_changes SET rev = updated WHERE rev IS NULL")
     conn.execute("INSERT INTO server (id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM server)", (uuid.uuid4().hex,))
     conn.commit()
-
-
-def _migrate_password_count(conn: sqlite3.Connection):
-    """How many times the password was changed: a session from before the last change is over."""
-    cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
-    if "passwords" not in cols:
-        conn.execute("ALTER TABLE users ADD COLUMN passwords INTEGER NOT NULL DEFAULT 0")
-        conn.commit()
-
-
-def _migrate_active_column(conn: sqlite3.Connection):
-    """Add active column if missing (existing DBs)."""
-    try:
-        conn.execute("ALTER TABLE users ADD COLUMN active INTEGER DEFAULT 1")
-        conn.commit()
-        logger.info("Added active column to users table")
-    except Exception:
-        pass  # Column already exists
 
 
 def _hash_password(password: str) -> str:

@@ -652,6 +652,19 @@ describe('a server set up anew, where the same person has another account', () =
     await next.signIn('anna')
     expect(await next.local.getBookmarks('7')).toEqual([])
   })
+
+  it('once it is deleted nothing of it is left on the device, whoever signs in next', async () => {
+    const app = await annaListens()
+    localStorage.setItem('leerio_data_email', '')
+    await app.auth.logout()
+    const { stashedAccounts } = await import('./useLocalData')
+    await (await openApp()).signIn('boris')
+    expect(await stashedAccounts()).toContain('anna')
+    delete accounts.anna
+    gone = ['anna']
+    await (await openApp()).signIn('boris')
+    expect(await stashedAccounts()).not.toContain('anna')
+  })
 })
 
 describe('a server that knows the books by other numbers', () => {

@@ -31,6 +31,7 @@ async function twoAccounts(page: Page, accounts = people()): Promise<Write[]> {
       session = null
       return reply({ ok: true })
     }
+    if (path === '/catalog') return reply({ server: 'one', books: [BOOK] })
     if (!session) return reply({ detail: 'Not authenticated' }, 401)
     if (path === '/auth/login' || path === '/auth/me') {
       return reply({ user_id: session, email: `${session}@example.com`, name: session, role: 'user', plan: 'free' })
