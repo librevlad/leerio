@@ -13,7 +13,7 @@ import { STORAGE } from '../constants/storage'
 import { isAbsentBook, movedBooks, type KnownBook } from '../utils/bookNumbers'
 import { deviceBook } from '../utils/deviceBook'
 import { exclusive } from '../utils/exclusive'
-import { assertOwnData, sessionAccount, tracked } from '../utils/sessionAccount'
+import { assertOwnData, leaveFormerWindows, sessionAccount, tracked } from '../utils/sessionAccount'
 import {
   beginNumbering,
   endNumbering,
@@ -350,6 +350,7 @@ function numbersIn(name: string, [key, value]: [IDBValidKey, unknown]): string[]
   if (name === 'quotes') return [(value as Quote).bookId ?? '']
   if (name === 'collections') return (value as Collection).books.map(String)
   if (name === 'synced') return [id.slice(id.indexOf(':') + 1)]
+  if (id === STORAGE.LAST_PLAYED) return [(readJson(value as string) as { id?: string } | null)?.id ?? '']
   if (name === LOCAL)
     return PLACE_KEYS.filter((prefix) => id.startsWith(prefix)).map((prefix) => id.slice(prefix.length))
   return [id]
@@ -463,6 +464,7 @@ export const renumber = (books: Book[], server: string | null): Promise<Map<stri
     numbering(async () => {
       // Other windows write nothing from here on
       beginNumbering()
+      leaveFormerWindows()
       try {
         const known = await numberedBooks()
         const another = isAnother(server)

@@ -273,6 +273,25 @@ for (const person of ['anna', null]) {
   }
 }
 
+it('another window, of an earlier version too, writes nothing by the former numbers', async () => {
+  await annaWrites()
+  const open = await start()
+  const seen = (await open.open('3'))!
+  server = serverOf('two', SWAPPED)
+  const app = await start()
+  open.listen(seen)
+  await expect(open.records.saveBookRecord('notes', '3', 'Кайдаш, далі')).rejects.toThrow()
+  await inPlace(app)
+  // What an earlier version goes by
+  expect(localStorage.getItem('leerio_data_owner')).not.toBe('anna')
+  await app.auth.logout()
+  expect(Object.keys(await app.local.getRecords('notes'))).toEqual([])
+  const next = await start()
+  await next.auth.loginWithPassword('anna', 'x')
+  await turns(20)
+  expect(Object.keys((await inPlace(next)).notes ?? {})).toHaveLength(2)
+})
+
 it(
   'any servers, any order: servers change, answers are late, the app is killed, people take turns',
   { timeout: 120_000 },

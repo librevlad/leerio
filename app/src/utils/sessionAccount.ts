@@ -19,8 +19,25 @@ export class SessionEnded extends Error {
   }
 }
 
+/** Never an account: from then on the owner is under `DATA_OWNER_NOW`, where earlier versions do not look */
+const MOVED = '#'
+const ownerKey = () =>
+  localStorage.getItem(STORAGE.DATA_OWNER) === MOVED ? STORAGE.DATA_OWNER_NOW : STORAGE.DATA_OWNER
+const ownerHere = () => localStorage.getItem(ownerKey())
+
+/**
+ * A window that still has an earlier version open does not know of `NUMBERING`. The data is not its person's for it
+ * any more: it writes nothing and opens anew.
+ */
+export function leaveFormerWindows() {
+  const owner = ownerHere()
+  if (owner === null) return
+  localStorage.setItem(STORAGE.DATA_OWNER_NOW, owner)
+  localStorage.setItem(STORAGE.DATA_OWNER, MOVED)
+}
+
 /** User id, '' — a guest, null — an install from before owners were recorded */
-const account = ref(localStorage.getItem(STORAGE.DATA_OWNER))
+const account = ref(ownerHere())
 let session = new AbortController()
 /** Everything of the leaving person has been written down: nothing may be added until the next one is in place */
 let closed = false
@@ -43,9 +60,7 @@ export function appHeaders(): Record<string, string> {
 export function replacedElsewhere(): boolean {
   if (hasOldNumbers() || isNumberingUnderWay()) return true
   if (account.value === null) return false
-  return (
-    localStorage.getItem(STORAGE.DATA_SWITCH) !== null || localStorage.getItem(STORAGE.DATA_OWNER) !== account.value
-  )
+  return localStorage.getItem(STORAGE.DATA_SWITCH) !== null || ownerHere() !== account.value
 }
 
 /** What is in place is the data of the person of this window */
@@ -57,7 +72,7 @@ export function assertOwnData() {
 
 /** From here on go by who is in place, whoever it was when this window was opened */
 export function catchUp() {
-  account.value = localStorage.getItem(STORAGE.DATA_OWNER)
+  account.value = ownerHere()
 }
 
 /** `work` of this session: its result is refused once the session has ended */
@@ -91,7 +106,7 @@ export async function endSession(): Promise<void> {
 
 /** From here on the data in place is `owner`'s */
 export function startSession(owner: string) {
-  localStorage.setItem(STORAGE.DATA_OWNER, owner)
+  localStorage.setItem(ownerKey(), owner)
   account.value = owner
   resumeSession()
 }
@@ -108,7 +123,10 @@ export function onReplacedElsewhere(callback: () => void) {
     if (localStorage.getItem(STORAGE.DATA_SWITCH) === null && !isNumberingUnderWay() && replacedElsewhere()) callback()
   }
   window.addEventListener('storage', (e) => {
-    if ([STORAGE.DATA_OWNER, STORAGE.DATA_SWITCH, STORAGE.NUMBERING].some((key) => key === e.key)) check()
+    if (
+      [STORAGE.DATA_OWNER, STORAGE.DATA_OWNER_NOW, STORAGE.DATA_SWITCH, STORAGE.NUMBERING].some((key) => key === e.key)
+    )
+      check()
   })
   // "Back" can bring a page left before the change out of the browser's memory
   window.addEventListener('pageshow', (e) => {
