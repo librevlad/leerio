@@ -15,6 +15,13 @@ it('a book of an earlier version, whose category was not kept, is found by its f
   expect(moved(kept, [book('7', 'Проза', 'А', 'a'), book('8', 'Поезія', 'А', 'b')])).toEqual({})
 })
 
+it('of two that look the same each waits under its own name, in whatever order they are asked about', () => {
+  const [one, two] = [book('1', 'Проза', 'А'), book('2', 'Проза', 'А')]
+  const names = moved([one, two], [], true)
+  expect(new Set(Object.values(names)).size).toBe(2)
+  expect(moved([two, one], [], true)).toEqual(names)
+})
+
 it('whatever is known and whatever comes: once is enough, and no two books become one', () => {
   let seed = 7
   const roll = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * n)

@@ -34,7 +34,10 @@ export function movedBooks(known: KnownBook[], catalog: KnownBook[], another = f
   const byNumber = new Map(there.map((book) => [book.id, book]))
   const byKey = new Map(there.flatMap((book) => (book.key ? [[book.key, book] as const] : [])))
   const byShelf = new Map(there.map((book) => [shelfOf(book), book]))
-  const here = known.filter((book) => book.folder && (isAbsentBook(book.id) || isNumbered(book)))
+  // In one order, whoever asks: the records of a book and its sound get the same name
+  const here = known
+    .filter((book) => book.folder && (isAbsentBook(book.id) || isNumbered(book)))
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
   // One book may be known by a number and as an absent one
   const apart = [...new Map(here.map((book) => [book.key ?? book.id, book])).values()]
   const alike = [apart, there].map((books) => ({
