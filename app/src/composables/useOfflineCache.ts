@@ -42,6 +42,18 @@ export function useOfflineCache() {
     keys.forEach((k) => localStorage.removeItem(k))
   }
 
+  /** Everything that is kept, however old */
+  function values(): unknown[] {
+    const keys = Object.keys(localStorage).filter((k) => k.startsWith(STORAGE.CACHE_PREFIX))
+    return keys.flatMap((k) => {
+      try {
+        return [(JSON.parse(localStorage.getItem(k)!) as CacheEntry<unknown> | null)?.data]
+      } catch {
+        return []
+      }
+    })
+  }
+
   function cacheSize(): number {
     let total = 0
     for (const key of Object.keys(localStorage)) {
@@ -52,5 +64,5 @@ export function useOfflineCache() {
     return total
   }
 
-  return { get, set, remove, clear, cacheSize }
+  return { get, set, remove, clear, values, cacheSize }
 }

@@ -3,7 +3,7 @@
  * with its real requests; the server answers in any order, and is another one from some moment on.
  */
 import { beforeEach, expect, it, vi } from 'vitest'
-import { clearAll, storage } from '../test/idbMemory'
+import { clearAll, createStore, storage } from '../test/idbMemory'
 import { fakeServer } from '../test/server'
 import type { Book } from '../types'
 
@@ -69,6 +69,8 @@ async function answer(url: string, init: RequestInit = {}): Promise<Response> {
   if (init.method !== 'POST') return json(await api.getRecords(new URLSearchParams(query).getAll('kinds')))
   return json(await api.writeRecords(JSON.parse(String(init.body)) as never))
 }
+
+const clearStore = (name: string) => createStore(name).clear()
 
 const turn = () => new Promise((r) => setTimeout(r, 0))
 async function turns(n: number) {
@@ -272,6 +274,17 @@ for (const person of ['anna', null]) {
     })
   }
 }
+
+it('an earlier version kept the catalog among the answers of the server only', async () => {
+  await annaWrites()
+  clearStore('leerio-books-meta')
+  localStorage.removeItem('leerio_server')
+  const kept = { data: catalogOf(server), ts: 0, ttl: 1 }
+  localStorage.setItem('leerio_cache_/books_sort_title', JSON.stringify(kept))
+  server = serverOf('two', SWAPPED)
+  const found = await inPlace(await start((app) => [app.catalog()]))
+  expect(found.notes).toHaveLength(2)
+})
 
 it('a storage that refuses does not take the server away', async () => {
   server = serverOf('one', THREE)
