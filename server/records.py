@@ -125,7 +125,8 @@ def _collection(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
 
 def read(user_id: str, kinds: Iterable[str] = ALL_KINDS) -> dict:
     """The records of `kinds` as they are at one moment:
-    {server, now, records: {kind: {key: {value, rev, updated, deleted, history, trimmed}}}, places: {book: time}}
+    {server, now, records: {kind: {key: {value, rev, updated, deleted, history, trimmed}}}, places: {book: time},
+    gone: [book, …]}
 
     No `value` — deleted, or the usual settings; no `rev` — written by an earlier version; `history` holds the versions
     before `rev`, oldest first, `trimmed` says that there were more. `now` is by the same clock as the versions."""
@@ -145,12 +146,14 @@ def read(user_id: str, kinds: Iterable[str] = ALL_KINDS) -> dict:
                 record["deleted"] = "value" not in record
             elif kind == "settings" and settings:
                 record["value"] = {key: settings[key] for key in ("yearly_goal", "playback_speed")}
-        places = conn.execute("SELECT book_id, updated FROM user_playback WHERE user_id = ?", (user_id,))
+        places = conn.execute("SELECT book_id, updated, forgotten FROM user_playback WHERE user_id = ?", (user_id,))
+        places = places.fetchall()
         return {
             "server": db.server_id(conn),
             "now": db.now(conn),
             "records": records,
-            "places": {str(r["book_id"]): r["updated"] for r in places},
+            "places": {str(r["book_id"]): r["updated"] for r in places if not r["forgotten"]},
+            "gone": [str(r["book_id"]) for r in places if r["forgotten"]],
         }
 
 
@@ -234,7 +237,8 @@ def _heard(conn: sqlite3.Connection, user_id: str, key: str) -> int:
     """How far the book was listened to, by the saved place."""
     tracks = conn.execute("SELECT duration FROM tracks WHERE book_id = ? ORDER BY idx", (key,)).fetchall()
     place = conn.execute(
-        "SELECT track_index, position FROM user_playback WHERE user_id = ? AND book_id = ?", (user_id, key)
+        "SELECT track_index, position FROM user_playback WHERE user_id = ? AND book_id = ? AND NOT forgotten",
+        (user_id, key),
     ).fetchone()
     total = sum(t["duration"] or 0 for t in tracks)
     if not place or not total:

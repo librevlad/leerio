@@ -169,13 +169,30 @@ export interface TrackList {
   tracks: Track[]
 }
 
-export interface PlaybackPosition {
+export interface Spot {
   track_index: number
   position: number
   filename?: string
   updated?: string | null
+}
+
+export interface PlaybackPosition extends Spot {
   /** The book was listened to the end; kept on this device */
   finished?: boolean
+  /** The place this one took over from, and the seconds listened since */
+  former?: (Spot & { heard?: number }) | null
+  /** The time of the place of the server this one goes on from */
+  seen?: string | null
+  /** `updated` of the place the server took last */
+  sent?: string | null
+  /** The same for the edition */
+  editionSeen?: string | null
+  /** Seconds listened since then */
+  heard?: number
+  /** Whose place it is: the same as long as one device goes on */
+  by?: string
+  /** The clock of the server as it answered */
+  now?: string
 }
 
 // ── Bookmark types ─────────────────────────────────────────────────────────
@@ -233,6 +250,8 @@ export interface Quote extends SyncedEntry<string> {
   ts: string
   /** Absent in quotes of earlier versions, and in those of a book kept on another device */
   bookId?: string
+  /** The book as the server has it */
+  link?: string
 }
 
 /** Books of the catalog only: the server does not know those kept on the device */
@@ -268,6 +287,8 @@ export interface ServerRecords {
   records: Record<string, Record<string, ServerRecord>>
   /** Book → when its place was saved */
   places: Record<string, string>
+  /** Books whose place was deleted */
+  gone?: string[]
 }
 
 export interface RecordWrite {

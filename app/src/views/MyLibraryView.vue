@@ -57,7 +57,7 @@ const { fsBooks, fetchMissingCovers } = useFileScanner()
 const scannedBooks = computed(() => Object.values(fsBooks.value))
 
 // Catalog and upload need the server: the APK without it offers what works on the device (as the "+" menu does)
-const { serverReachable, isLoggedIn } = useAuth()
+const { serverReachable, isLoggedIn, isGuest } = useAuth()
 const serverActions = computed(() => !Capacitor.isNativePlatform() || serverReachable.value)
 const cloud = useCloud()
 
@@ -356,6 +356,15 @@ async function uploadToCloud(item: UnifiedItem) {
           {{ t('history.title') }}
         </router-link>
       </nav>
+      <router-link
+        v-if="isGuest && serverReachable && totalCount"
+        to="/login"
+        class="mt-2 inline-flex min-h-11 items-center gap-1 text-[13px] text-(--t3) no-underline"
+        data-testid="only-here"
+      >
+        {{ t('myLibrary.onlyHere') }}
+        <span class="font-medium text-(--accent)">{{ t('nav.login') }}</span>
+      </router-link>
     </div>
 
     <!-- Active TTS Jobs -->

@@ -97,6 +97,7 @@ export default {
     deleted: 'Коллекция удалена',
   },
   myLibrary: {
+    onlyHere: 'Без входа записи только на этом устройстве',
     cloudHint: 'Загрузить в облако',
     cloudUploadDone: 'Книга загружена в облако',
     title: 'Моя библиотека',

@@ -51,8 +51,8 @@ const mockQueue = {
 }
 vi.mock('./useOfflineQueue', () => ({ useOfflineQueue: () => mockQueue }))
 
-const taken = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('./usePlayer', () => ({ takeNativePlaces: async () => {}, takeRemotePlaces: taken }))
+const met = vi.hoisted(() => vi.fn(async (_id: string, _options: { again?: boolean }) => {}))
+vi.mock('./usePlayer', () => ({ takeNativePlaces: async () => {}, meetPlace: met }))
 
 const mockSyncRecords = vi.fn().mockResolvedValue(undefined)
 vi.mock('./useRecords', async (original) => ({
@@ -63,11 +63,17 @@ vi.mock('./useRecords', async (original) => ({
 type There = { value?: object; rev?: string; updated?: string; deleted?: boolean; history?: string[] }
 let records: Record<string, Record<string, There>> = {}
 let places: Record<string, string> = {}
+let gone: string[] = []
 const usual = { yearly_goal: 24, playback_speed: 1 }
 const mockApi = {
   updateUserSettings: vi.fn(async () => usual),
-  setPlaybackPosition: vi.fn(async () => ({ ok: true })),
-  getRecords: vi.fn(async (_kinds: string[]) => ({ server: 's1', now: new Date().toISOString(), records, places })),
+  getRecords: vi.fn(async (_kinds: string[]) => ({
+    server: 's1',
+    now: new Date().toISOString(),
+    records,
+    places,
+    gone,
+  })),
 }
 /** How many times the settings of the server were read */
 const settingsRead = () => mockApi.getRecords.mock.calls.filter(([kinds]) => kinds.includes('settings')).length
@@ -93,12 +99,14 @@ beforeEach(() => {
   Object.values(mockLocal).forEach((fn) => fn.mockClear())
   mockOnReconnectPermanent.mockClear()
   mockSyncRecords.mockClear()
+  met.mockClear()
 
   Object.values(mockApi).forEach((fn) => fn.mockClear())
   settings = settingsRow = undefined
   positions = {}
   records = {}
   places = {}
+  gone = []
 
   // Create a new effect scope so watchers from useSync are contained
   scope = effectScope()
@@ -296,19 +304,29 @@ describe('useSync', () => {
     expect(mockApi.updateUserSettings).toHaveBeenCalledWith({ yearly_goal: 50 })
   })
 
-  it('places: a server that lacks them or has older ones gets those of this device', async () => {
-    const place = (time: string) => ({ track_index: 1, position: 5, filename: '', updated: `2026-12-24T${time}Z` })
-    positions = { '7': place('10:00:00'), '8': place('10:00:00'), '9': place('10:00:00'), 'lb:1': place('10:00:00') }
-    places = { '7': '2026-12-24 10:00:00', '8': '2026-12-24 09:00:00' }
+  const metWith = () => met.mock.calls.map(([id, { again }]) => (again ? `${id} again` : id)).sort()
+  const time = '2026-12-24T10:00:00Z'
+  const kept = { track_index: 1, position: 5, updated: time, sent: time, seen: time }
+
+  it('places: what was not sent yet goes, and so does what the server has lost', async () => {
+    const unsent = { ...kept, sent: undefined }
+    positions = { '7': kept, '8': unsent, '9': kept, 'lb:1': unsent, 'fs:a': { track_index: 1, position: 5 } }
+    places = { '7': time, '8': time, 'fs:a': time }
     await syncOnce()
-    expect(mockApi.setPlaybackPosition.mock.calls.map(([id]: unknown[]) => id)).toEqual(['8', '9'])
+    expect(metWith()).toEqual(['8', '9 again', 'fs:a'])
   })
 
-  it('places of folders go as well, and one without a time only where there is none', async () => {
-    positions = { 'fs:a': { track_index: 1, position: 5 }, 'fs:b': { track_index: 1, position: 5 } }
-    places = { 'fs:b': '2026-12-24 09:00:00' }
+  it('places of folders come at once, those of the catalog as a book is opened', async () => {
+    positions = { '7': kept, 'fs:a': kept, 'fs:b': kept }
+    places = { '7': '2026-12-25T10:00:00Z', 'fs:a': '2026-12-25T10:00:00Z', 'fs:b': time, 'fs:new': time }
     await syncOnce()
-    expect(mockApi.setPlaybackPosition.mock.calls).toEqual([['fs:a', 1, 5, undefined, undefined]])
-    expect(taken).toHaveBeenCalledWith(places)
+    expect(metWith()).toEqual(['fs:a', 'fs:new'])
+  })
+
+  it('the place of a book deleted on another device is not sent again', async () => {
+    positions = { 'fs:a': kept }
+    gone = ['fs:a']
+    await syncOnce()
+    expect(metWith()).toEqual([])
   })
 })

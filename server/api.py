@@ -16,7 +16,7 @@ import shutil
 import threading
 from collections import Counter
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query
@@ -30,7 +30,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 from starlette.requests import Request
 
-from . import db, records
+from . import db, places, records
 from .auth import (
     check_jwt_secret,
     clear_auth_cookie,
@@ -303,13 +303,6 @@ def _stream_from_filesystem(book_path: Path, track_index: int, request: Request,
 
 
 # ── Pydantic models ────────────────────────────────────────────────────────
-
-
-class PlaybackPositionRequest(BaseModel):
-    track_index: int = Field(ge=0)
-    position: float = Field(ge=0, allow_inf_nan=False)
-    filename: str = ""
-    updated: datetime | None = None
 
 
 class SessionStartRequest(BaseModel):
@@ -1572,29 +1565,20 @@ def get_playback(book_id: str, user: dict | None = Depends(get_optional_user)):
             raise HTTPException(401, "Not authenticated")
         return {"track_index": 0, "position": 0, "filename": "", "updated": None}
     bid = _playback_book_id(book_id, user)
-    pos = db.get_user_playback(user["user_id"], bid)
+    pos = places.get(user["user_id"], bid)
     if pos:
         return pos
     return {"track_index": 0, "position": 0, "filename": "", "updated": None}
 
 
 @app.put("/api/books/{book_id:path}/playback")
-def set_playback(book_id: str, req: PlaybackPositionRequest, user: dict = Depends(get_current_user)):
-    bid = _playback_book_id(book_id, user)
-    now = datetime.now(timezone.utc)
-    updated = req.updated or now
-    if updated.tzinfo is None:
-        updated = updated.replace(tzinfo=timezone.utc)
-    # A misconfigured device clock must not lock the account's progress indefinitely.
-    if updated > now + timedelta(minutes=5):
-        updated = now
-    db.set_user_playback(user["user_id"], bid, req.track_index, req.position, req.filename, updated.isoformat())
-    return {"ok": True}
+def set_playback(book_id: str, place: places.Place, user: dict = Depends(get_current_user)):
+    return places.save(user["user_id"], _playback_book_id(book_id, user), place)
 
 
 @app.delete("/api/books/{book_id:path}/playback")
 def forget_playback(book_id: str, user: dict = Depends(get_current_user)):
-    db.forget_user_playback(user["user_id"], _playback_book_id(book_id, user))
+    places.forget(user["user_id"], _playback_book_id(book_id, user))
     return {"ok": True}
 
 
@@ -1704,7 +1688,7 @@ def get_streak(user: dict = Depends(get_current_user)):
     if not history:
         return {"current": 0, "best": 0}
     # Collect unique dates with activity
-    from datetime import date, timedelta
+    from datetime import date
 
     active_dates: set[date] = set()
     for h in history:

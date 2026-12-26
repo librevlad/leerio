@@ -3,7 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
-import { formatSizeMB, formatRemaining as _formatRemaining, titleInitial } from '../utils/format'
+import { formatSizeMB, formatTime, formatRemaining as _formatRemaining, titleInitial } from '../utils/format'
 import type { Book, BookStatusValue } from '../types'
 import BookActions from '../components/book/BookActions.vue'
 import BookChapters from '../components/book/BookChapters.vue'
@@ -22,7 +22,7 @@ import {
 import ProgressBar from '../components/shared/ProgressBar.vue'
 import EditBookDialog from '../components/book/EditBookDialog.vue'
 import PaywallModal from '../components/shared/PaywallModal.vue'
-import { usePlayer, resumePosition, takeRemotePosition } from '../composables/usePlayer'
+import { usePlayer, formerPosition, resumePosition, takeRemotePosition } from '../composables/usePlayer'
 import { useDownloads } from '../composables/useDownloads'
 import { useNetwork } from '../composables/useNetwork'
 import { useAuth } from '../composables/useAuth'
@@ -90,6 +90,14 @@ const playLabel = computed(() => {
   if (pos.finished) return t('player.startOver')
   const total = book.value?.mp3_count
   return total ? `${t('book.continue')} · ${t('player.trackN', { n: pos.trackIndex + 1, total })}` : t('book.continue')
+})
+
+/** The place that gave way to another one */
+const formerLabel = computed(() => {
+  const former = book.value && formerPosition(book.value.id)
+  if (!former) return ''
+  const chapter = t('player.trackN', { n: former.trackIndex + 1, total: book.value!.mp3_count })
+  return `${t('player.goBack')} · ${chapter} · ${formatTime(former.seekPos)}`
 })
 
 // Listened to the end while the page is open: the player has marked it, the page follows
@@ -451,6 +459,15 @@ watch(() => route.params.id, loadBook)
           >
             <component :is="isCurrentBook && isPlaying ? IconPause : IconPlay" :size="16" />
             {{ playLabel }}
+          </button>
+
+          <button
+            v-if="formerLabel"
+            class="btn btn-ghost mt-2 min-h-11 w-full justify-center"
+            data-testid="former-place"
+            @click="player.returnToFormer(book)"
+          >
+            {{ formerLabel }}
           </button>
 
           <button

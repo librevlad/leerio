@@ -113,16 +113,7 @@ function put<T>(path: string, body: unknown): Promise<T> {
     return Promise.resolve({ ok: true } as T)
   }
   queue.forget(apiUrl(path))
-  return request<T>(path, { method: 'PUT', body: JSON.stringify(body) }).catch(onceConnected<T>('PUT', path, body))
-}
-
-/** A link can fail while navigator.onLine is still true. Playback writes are timestamped and idempotent. */
-function onceConnected<T>(method: string, path: string, body?: unknown) {
-  return (error: unknown): T => {
-    if (!path.endsWith('/playback') || !(error instanceof TypeError)) throw error
-    useOfflineQueue().enqueue(method, apiUrl(path), body)
-    return { ok: true } as T
-  }
+  return request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 }
 
 function del<T>(path: string): Promise<T> {
@@ -134,7 +125,12 @@ function del<T>(path: string): Promise<T> {
     return Promise.resolve({ ok: true } as T)
   }
   queue.forget(apiUrl(path))
-  return request<T>(path, { method: 'DELETE' }).catch(onceConnected<T>('DELETE', path))
+  return request<T>(path, { method: 'DELETE' }).catch((error: unknown) => {
+    // A link can fail while navigator.onLine is still true. A place may be deleted twice.
+    if (!path.endsWith('/playback') || !(error instanceof TypeError)) throw error
+    queue.enqueue('DELETE', apiUrl(path))
+    return { ok: true } as T
+  })
 }
 
 /** The browser asks for sound and covers by itself, without our headers, and keeps them by the address */
@@ -202,8 +198,12 @@ export const api = {
   getBookTracks: (bookId: string) => get<TrackList>(`/books/${bookId}/tracks`),
   getPlaybackPosition: (bookId: string, signal?: AbortSignal) =>
     request<PlaybackPosition>(placePath(bookId), { signal }),
-  setPlaybackPosition: (bookId: string, trackIndex: number, position: number, filename = '', updated?: string) =>
-    put<{ ok: boolean }>(placePath(bookId), { track_index: trackIndex, position, filename, updated }),
+  /** Past the offline queue: what was not sent is known by the place itself. The answer is the place that stays. */
+  setPlaybackPosition: (bookId: string, place: PlaybackPosition, signal?: AbortSignal) => {
+    const { track_index, position, filename = '', updated, seen, heard, by, former } = place
+    const body = { track_index, position, filename, updated, seen, heard, by, former, now: Date.now() }
+    return request<PlaybackPosition>(placePath(bookId), { method: 'PUT', body: JSON.stringify(body), signal })
+  },
 
   forgetPlaybackPosition: (bookId: string) => del<{ ok: boolean }>(placePath(bookId)),
 

@@ -1,11 +1,11 @@
 /** Brings this device and the server together: at the sign-in and every time the connection returns */
 import { watch } from 'vue'
 import { useAuth } from './useAuth'
-import { isPersonal, useLocalData } from './useLocalData'
+import { isFolderBook, isPersonal, useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
 import { meetServer } from './useServerNumbers'
 import { useOfflineQueue } from './useOfflineQueue'
-import { takeNativePlaces, takeRemotePlaces } from './usePlayer'
+import { meetPlace, takeNativePlaces } from './usePlayer'
 import { sides, syncRecords, takeFormerRequests } from './useRecords'
 import { api } from '../api'
 import type { ServerRecord } from '../types'
@@ -13,7 +13,7 @@ import { STORAGE } from '../constants/storage'
 import { isAbsentBook } from '../utils/bookNumbers'
 import { saveBookRate } from '../utils/listeningPreferences'
 import { merge, mergeValue, same } from '../utils/merge'
-import { timeOf } from '../utils/serverTime'
+import { isUnsent } from '../utils/places'
 import { tracked, withinSession } from '../utils/sessionAccount'
 
 let synced = false
@@ -99,19 +99,19 @@ async function syncSettings() {
 }
 
 /**
- * Places in books this server does not have, or has as they were before. The newer ones there are taken by the player
- * when a book is opened; those of folders at once, as they are listened to without a connection.
+ * What was listened to here goes to the server. The places of other devices are taken by the player when a book is
+ * opened; those of folders at once, as they are listened to without a connection.
  */
 async function syncPlaces() {
   await takeNativePlaces()
-  const { places } = await api.getRecords(['places'])
-  for (const [bookId, place] of Object.entries(await useLocalData().getPositions())) {
+  const { places, gone = [] } = await api.getRecords(['places'])
+  const here = await useLocalData().getPositions()
+  for (const bookId of new Set([...Object.keys(here), ...Object.keys(places)])) {
     if (!isPersonal(bookId) || isAbsentBook(bookId)) continue
-    // Early versions did not write down when: such a place is better than none
-    if (bookId in places && timeOf(place.updated) <= timeOf(places[bookId])) continue
-    await api
-      .setPlaybackPosition(bookId, place.track_index, place.position, place.filename, place.updated ?? undefined)
-      .catch(() => {}) // the next sync tries again
+    const place = here[bookId]
+    const isLost = !!place && !(bookId in places) && !gone.includes(bookId)
+    const isNew = isFolderBook(bookId) && bookId in places && places[bookId] !== place?.seen
+    if (!isLost && !isNew && !(place && isUnsent(place))) continue
+    await meetPlace(bookId, { again: isLost }).catch(() => {}) // the next sync tries again
   }
-  await takeRemotePlaces(places)
 }
