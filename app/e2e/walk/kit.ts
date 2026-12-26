@@ -25,7 +25,7 @@ export async function device(browser: Browser, info: TestInfo, who?: string, nam
 }
 export const phoneOnly = (info: TestInfo) => test.skip(info.project.name !== 'phone')
 const numbers = (ctx: BrowserContext) => ctx.request.fetch('/api/catalog').then(async (r) => ((await r.json()) as { server: string }).server)
-const raw = async (ctx: BrowserContext, method: string, path: string, data?: unknown) => ctx.request.fetch('/api' + path, { method, data, headers: { 'X-Leerio-App': '3', 'X-Leerio-Server': await numbers(ctx) } }).then(async (r) => ({ s: r.status(), j: await r.json().catch(() => null) }))
+const raw = async (ctx: BrowserContext, method: string, path: string, data?: unknown) => ctx.request.fetch('/api' + path, { method, data, headers: { 'X-Leerio-App': '4', 'X-Leerio-Server': await numbers(ctx) } }).then(async (r) => ({ s: r.status(), j: await r.json().catch(() => null) }))
 const KINDS: Record<string, string> = { '/user/notes/all': 'notes', '/user/tags/all': 'tags', '/user/ratings/all': 'ratings', '/user/book-status': 'statuses', '/user/bookmarks/all': 'bookmarks', '/quotes': 'quotes', '/collections': 'collections' }
 async function write(ctx: BrowserContext, kind: string, key: string, value: unknown) {
   const { j } = await raw(ctx, 'GET', `/user/records?kinds=${kind}`)
