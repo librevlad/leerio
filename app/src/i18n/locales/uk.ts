@@ -97,7 +97,7 @@ export default {
     deleted: 'Колекцію видалено',
   },
   myLibrary: {
-    onlyHere: 'Без входу записи лише на цьому пристрої',
+    onlyHere: 'Записи лише на цьому пристрої',
     cloudHint: 'Завантажити в хмару',
     cloudUploadDone: 'Книгу завантажено в хмару',
     title: 'Моя бібліотека',
