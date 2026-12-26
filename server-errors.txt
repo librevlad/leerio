@@ -1,0 +1,14 @@
+INFO:     127.0.0.1:43200 - "PUT /api/auth/password HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:43358 - "POST /api/auth/deletion/code HTTP/1.1" 503 Service Unavailable
+2026-12-26 11:09:08 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43224 - "GET /api/audio/195486888774160/0?server=234213d1719e42d6bac964bb901baaa9 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:44684 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+2026-12-26 11:09:12 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:43224 - "GET /api/audio/195486888774160/1?server=234213d1719e42d6bac964bb901baaa9 HTTP/1.1" 206 Partial Content
+2026-12-26 11:09:15 [WARNING] leerio.storage: S3 not configured — audio streaming will fail
+INFO:     127.0.0.1:44790 - "GET /api/audio/195486888774160/0?server=234213d1719e42d6bac964bb901baaa9 HTTP/1.1" 206 Partial Content
+INFO:     127.0.0.1:44856 - "GET /api/user/books HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:44870 - "GET /api/tts/jobs HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:44870 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:58716 - "PUT /api/auth/password HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:58716 - "POST /api/auth/deletion/code HTTP/1.1" 503 Service Unavailable

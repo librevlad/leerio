@@ -1,0 +1,221 @@
+
+Running 26 tests using 4 workers
+
+WALK policy default-src 'self'; script-src 'self' 'unsafe-eval' https://accounts.google.com 
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK rate phone [1.5,1.5,false,4]
+WALK keep roman 936305017f7250d4
+WALK rate next phone [1.5,1.5,false,3]
+  ✓   2 [phone] › e2e/walk/server.spec.ts:87:1 › the speed stays with the next chapter and after a reload (9.8s)
+WALK cloud [{"id":"ub:fdbf88bd6b12c399:u-khmaru","slug":"u-khmaru","title":"У хмару","author":"","reader":"","source":"upload","created_at":"2026-12-26T11:07:57","is_personal":true,"has_cover":false,"mp3_count":2}]
+WALK phone/first [33m401[39m GET /api/auth/me
+WALK phone/first error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/first [33m401[39m GET /api/auth/me
+WALK phone/first error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK back roman 936305017f7250d4
+  ✓   1 [phone] › e2e/walk/server.spec.ts:104:1 › the strength of a password; an own book goes to the cloud under the headers of the site (12.3s)
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK back {"154476798582481":"учора\nсьогодні"} [{"uid":"801e40a683fcb59cb680f1957156c55d","text":"Цитата учора","book":"Intermezzo 09","author":"Автор И","book_id":154476798582481,"ts":"2026-12-26T11:07:55.156Z"},{"uid":"65cecfc360977fa608028e828a19a3bf","text":"Цитата сьогодні","book":"Intermezzo 09","author":"Автор И","book_id":154476798582481,"ts":"2026-12-26T11:07:59.789Z"}] {"154476798582481":["тег учора","тег сьогодні"]} [{"uid":"9a866dda866319e3dc51afca2f94c3c0","name":"Учорашня","description":"","books":[],"ts":"2026-12-26T11:07:57.146Z"},{"uid":"d282e84aaff1a37924b854357e6b0a79","name":"Сьогоднішня","description":"","books":[],"ts":"2026-12-26T11:08:01.739Z"}]
+WALK wipe roman 936305017f7250d4
+WALK phone/first [33m401[39m GET /api/user/books
+WALK phone/first error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/first [33m401[39m GET /api/tts/jobs
+WALK phone/first error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/guest [33m401[39m GET /api/dashboard
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/guest [33m401[39m GET /api/user/streak
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/guest [33m401[39m GET /api/sessions/stats
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/guest [33m401[39m GET /api/user/settings
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/guest [33m401[39m GET /api/user/books
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK backup size [33m867[39m
+WALK phone/new-phone [33m401[39m GET /api/auth/me
+WALK phone/new-phone error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/new-phone [33m401[39m GET /api/user/settings
+WALK phone/new-phone error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/new-phone [33m401[39m GET /api/sessions/stats
+WALK phone/new-phone error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/new-phone [33m401[39m GET /api/dashboard
+WALK phone/new-phone error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/new-phone [33m401[39m GET /api/user/streak
+WALK phone/new-phone error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/new-phone [33m401[39m GET /api/user/books
+WALK phone/new-phone error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK both ["Думка\nз другого\nз першого","Цитата Думка\nз другого\nз першого"]
+WALK wipe {"154476798582481":"учора\nсьогодні"} [{"uid":"801e40a683fcb59cb680f1957156c55d","text":"Цитата учора","book":"Intermezzo 09","author":"Автор И","book_id":154476798582481,"ts":"2026-12-26T11:07:55.156Z"},{"uid":"65cecfc360977fa608028e828a19a3bf","text":"Цитата сьогодні","book":"Intermezzo 09","author":"Автор И","book_id":154476798582481,"ts":"2026-12-26T11:07:59.789Z"}] {"154476798582481":["тег учора","тег сьогодні"]} [{"uid":"9a866dda866319e3dc51afca2f94c3c0","name":"Учорашня","description":"","books":[],"ts":"2026-12-26T11:07:57.146Z"},{"uid":"d282e84aaff1a37924b854357e6b0a79","name":"Сьогоднішня","description":"","books":[],"ts":"2026-12-26T11:08:01.739Z"}]
+WALK phone/new-phone [33m401[39m GET /api/auth/me
+WALK phone/new-phone error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK anew roman 936305017f7250d4
+WALK phone/roman [33m401[39m GET /api/auth/me
+WALK phone/roman error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓   3 [phone] › e2e/walk/server.spec.ts:58:1 › one record open on a phone without a connection, changed on another (19.7s)
+WALK phone/roman [33m401[39m GET /api/auth/me
+WALK phone/roman error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓   6 [phone] › e2e/walk/walk.spec.ts:27:1 › backup (7.8s)
+WALK dialog Закрыть без сохранения?
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/roman [33m401[39m GET /api/auth/me
+WALK phone/roman error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓   5 [phone] › e2e/walk/walk.spec.ts:5:1 › first run (13.2s)
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK title phone library Каталог — Leerio
+WALK anew {"154476798582481":"учора\nсьогодні"} {"user_id":"936305017f7250d4-new","email":"roman@example.com","name":"Roman","picture":"","role":"user","plan":"free","has_password":true}
+  ✓   4 [phone] › e2e/walk/server.spec.ts:28:1 › the server comes back from an old copy, then empty (28.4s)
+WALK title phone my Моя библиотека — Leerio
+WALK guest joined {"note":"нотатка Олени\n\nнотатка гостя","rating":{"rating":5},"tags":["дорога","зима"],"status":{"status":"done"},"shelves":[{"uid":"w1a31c13c106a9","name":"Полка","description":"","books":[154476798582481],"ts":"2026-12-26 11:08:11"}]}
+WALK title phone book Intermezzo 09 — Leerio
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK title phone unopened Идиот 24 — Leerio
+WALK scroll phone [33m1400[39m [33m1400[39m
+  ✓   8 [phone] › e2e/walk/walk.spec.ts:72:1 › a guest joins (12.9s)
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK title phone memory Память книг — Leerio
+WALK two devices {"note":"основа, другий телефон\n\nоснова, перший телефон","rating":{"rating":5},"status":{"status":"done"},"tags":["зима"]}
+WALK title phone collections Коллекции — Leerio
+WALK phone/guest [33m400[39m POST /api/auth/reset-password/check
+WALK phone/guest error Failed to load resource: the server responded with a status of 400 (Bad Request)
+WALK title phone history История — Leerio
+  ✓  11 [phone] › e2e/walk/walk.spec.ts:130:1 › forgotten password (6.9s)
+WALK title phone settings Настройки — Leerio
+WALK playing leerio_pos_195486888774160{"track_index":0,"position":2.866711,"updated":"2026-12-26T11:08:31.206Z"}
+WALK title phone upload Добавить книгу — Leerio
+WALK status off [90mundefined[39m
+WALK history [{"id":10,"ts":"2026-12-26 11:08:18","action":"done","book":"Intermezzo 09","detail":"Прослушано","rating":0,"action_label":"Прослушано","action_style":"green","book_id":"154476798582481"},{"id":9,"ts":"2026-12-26 11:08:18","action":"rated","book":"Intermezzo 09","detail":"","rating":5,"action_label":"Оценено","action_style":"yellow","book_id":"154476798582481"},{"id":2,"ts":"2026-12-26 11:08:11","action":"listen","book":"Intermezzo 09","detail":"Слушаю","rating":0,"action_label":"Слушаю","action_style":"magenta","book_id":"154476798582481"}]
+  ✓   7 [phone] › e2e/walk/walk.spec.ts:45:1 › two devices (24.6s)
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK title phone cloud Облако — Leerio
+WALK quotes phone [{"uid":"e26f579a8434d2f4cfbf34c59f8db195","text":"Змінена","book":"Intermezzo 09","author":"Автор И","book_id":154476798582481,"ts":"2026-12-26T11:08:33.372Z"}]
+WALK back over the edge (want 0 ~48) leerio_pos_195486888774160{"track_index":0,"position":49.657545,"updated":"2026-12-26T11:08:37.229Z"}
+WALK title phone narrate Озвучить книгу — Leerio
+WALK bookmarks {"bc19e88a846a169b35ff04f14c88978f":{"book_id":195486888774160,"track":0,"time":50.985569,"note":"","ts":"2026-12-26T11:08:38.592Z"}}
+WALK title phone youtube YouTube — Leerio
+WALK tags {"154476798582481":["ранок"]}
+WALK title phone car Моя библиотека — Leerio
+WALK dialog Удалить «Своя»? Прогресс, закладки и заметки тоже удалятся
+WALK phone/guest [33m401[39m GET /api/tts/jobs
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK phone/guest [33m401[39m GET /api/user/books
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK history phone ["listen","inbox"]
+WALK title phone dmca Политика DMCA — Leerio
+WALK deleted http://localhost:8000/my-library
+WALK phone/petro error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK phone/petro error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK phone/petro error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK phone/petro error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK phone/petro warning [sync] 2/3 sync tasks failed
+WALK phone/petro error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK phone/guest [33m401[39m GET /api/auth/me
+WALK phone/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK status {"id":"154476798582481","key":"0c7eeeb49ed1","folder":"Автор И - Intermezzo 09","category":"Художественная","category_color":"#0e8a99","category_gradient":"linear-gradient(135deg, #155e75 0%, #0891b2 100%)","author":"Автор И","title":"Intermezzo 09","reader":"","progress":0,"tags":["ранок"],"note":"","has_cover":false,"size_mb":0.6856069564819336,"mp3_count":3,"duration_hours":0.050025,"duration_fmt":"3 мин","description":"","rating":4,"timeline":[{"ts":"2026-12-26 11:08:41","action":"done","detail":"Прослушано","rating":0,"action_label":"Прослушано"},{"ts":"2026-12-26 11:08:41","action":"rated","detail":"","rating":4,"action_label":"Оценено"}]}
+WALK title phone lost Страница не найдена — Leerio
+WALK title phone scan Найти книги на устройстве — Leerio
+  ✓  13 [phone] › e2e/walk/walk.spec.ts:191:1 › a book of one’s own: rename, chapters, delete; search and filters (13.1s)
+  -  14 [desktop] › e2e/walk/server.spec.ts:28:1 › the server comes back from an old copy, then empty
+  -  15 [desktop] › e2e/walk/server.spec.ts:58:1 › one record open on a phone without a connection, changed on another
+WALK desktop/guest [33m401[39m GET /api/auth/me
+WALK desktop/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓   9 [phone] › e2e/walk/walk.spec.ts:93:1 › all screens (37.2s)
+  -  17 [desktop] › e2e/walk/server.spec.ts:104:1 › the strength of a password; an own book goes to the cloud under the headers of the site
+WALK desktop/first [33m401[39m GET /api/auth/me
+WALK desktop/first error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK collections 154476798582481 217385136732788 214521498006771 [{"uid":"7eb17b00e2c510cbc00372252d11d53a","name":"Весна","description":"","books":[217385136732788,154476798582481],"ts":"2026-12-26T11:08:45.195Z"}]
+WALK desktop/first [33m401[39m GET /api/auth/me
+WALK desktop/first error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK collections after delete []
+WALK retried [33m0[39m
+  ✓  10 [phone] › e2e/walk/walk.spec.ts:107:1 › catalog and player (36.2s)
+WALK rate desktop [1.5,1.5,false,4]
+WALK history one [33m2[39m [33m1[39m
+WALK dialog Удалить всю историю?
+  -  19 [desktop] › e2e/walk/walk.spec.ts:27:1 › backup
+  -  20 [desktop] › e2e/walk/walk.spec.ts:45:1 › two devices
+  -  21 [desktop] › e2e/walk/walk.spec.ts:72:1 › a guest joins
+WALK rate next desktop [1.5,1.5,false,3]
+WALK desktop/first [33m401[39m GET /api/user/books
+WALK desktop/first error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK desktop/first [33m401[39m GET /api/tts/jobs
+WALK desktop/first error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓  16 [desktop] › e2e/walk/server.spec.ts:87:1 › the speed stays with the next chapter and after a reload (8.6s)
+WALK title desktop library Каталог — Leerio
+WALK history all [33m0[39m
+WALK phone/nina [33m400[39m PUT /api/auth/password
+WALK phone/nina error Failed to load resource: the server responded with a status of 400 (Bad Request)
+WALK title desktop my Моя библиотека — Leerio
+WALK dialog Закрыть без сохранения?
+WALK title desktop book Intermezzo 09 — Leerio
+WALK scroll desktop [33m731[39m [33m731[39m
+  ✓  18 [desktop] › e2e/walk/walk.spec.ts:5:1 › first run (12.0s)
+  -  24 [desktop] › e2e/walk/walk.spec.ts:130:1 › forgotten password
+WALK title desktop unopened Идиот 24 — Leerio
+WALK me {"user_id":"69a301b8a211ca6d","email":"nina@example.com","name":"Нове ім’я","picture":"","role":"user","plan":"free","has_password":true}
+WALK phone/nina [33m503[39m POST /api/auth/deletion/code
+WALK phone/nina error Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+WALK title desktop memory Память книг — Leerio
+  ✓  12 [phone] › e2e/walk/walk.spec.ts:140:1 › every record: add, edit, delete (36.5s)
+WALK title desktop collections Коллекции — Leerio
+WALK desktop/guest [33m401[39m GET /api/auth/me
+WALK desktop/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK quotes desktop [{"uid":"ed36766c63d229881961f0a7343ad646","text":"Змінена","book":"Intermezzo 09","author":"Автор И","book_id":154476798582481,"ts":"2026-12-26T11:09:07.202Z"}]
+WALK title desktop history История — Leerio
+WALK playing leerio_pos_195486888774160{"track_index":0,"position":2.862885,"updated":"2026-12-26T11:09:11.950Z"}
+WALK title desktop settings Настройки — Leerio
+WALK title desktop upload Добавить книгу — Leerio
+WALK tags {"154476798582481":["ранок"]}
+WALK dialog Удалить «Своя»? Прогресс, закладки и заметки тоже удалятся
+WALK title desktop cloud Облако — Leerio
+WALK desktop/guest [33m401[39m GET /api/user/books
+WALK desktop/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK desktop/guest [33m401[39m GET /api/tts/jobs
+WALK desktop/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK back over the edge (want 0 ~48) leerio_pos_195486888774160{"track_index":0,"position":49.620759,"updated":"2026-12-26T11:09:17.925Z"}
+WALK deleted http://localhost:8000/my-library
+WALK desktop/guest [33m401[39m GET /api/auth/me
+WALK desktop/guest error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+WALK title desktop narrate Озвучить книгу — Leerio
+WALK status {"id":"154476798582481","key":"0c7eeeb49ed1","folder":"Автор И - Intermezzo 09","category":"Художественная","category_color":"#0e8a99","category_gradient":"linear-gradient(135deg, #155e75 0%, #0891b2 100%)","author":"Автор И","title":"Intermezzo 09","reader":"","progress":0,"tags":["ранок"],"note":"","has_cover":false,"size_mb":0.6856069564819336,"mp3_count":3,"duration_hours":0.050025,"duration_fmt":"3 мин","description":"","rating":4,"timeline":[{"ts":"2026-12-26 11:09:16","action":"done","detail":"Прослушано","rating":0,"action_label":"Прослушано"},{"ts":"2026-12-26 11:09:16","action":"rated","detail":"","rating":4,"action_label":"Оценено"}]}
+WALK bookmarks {"a8bff7c70699145c6377db07bd6dd5e7":{"book_id":195486888774160,"track":0,"time":50.685329,"note":"","ts":"2026-12-26T11:09:19.045Z"}}
+WALK title desktop youtube YouTube — Leerio
+  ✓  26 [desktop] › e2e/walk/walk.spec.ts:191:1 › a book of one’s own: rename, chapters, delete; search and filters (13.3s)
+WALK title desktop car Моя библиотека — Leerio
+WALK history desktop ["listen","inbox"]
+WALK desktop/lesia error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK desktop/lesia error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK desktop/lesia error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK desktop/lesia error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK desktop/lesia warning [sync] 2/3 sync tasks failed
+WALK desktop/lesia error Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WALK title desktop dmca Политика DMCA — Leerio
+WALK title desktop lost Страница не найдена — Leerio
+WALK collections 154476798582481 217385136732788 214521498006771 [{"uid":"c45dc6a235bc0c9dd1290ede7b815443","name":"Весна","description":"","books":[217385136732788,154476798582481],"ts":"2026-12-26T11:09:19.838Z"}]
+WALK title desktop scan Найти книги на устройстве — Leerio
+WALK collections after delete []
+WALK history one [33m2[39m [33m1[39m
+WALK dialog Удалить всю историю?
+  ✓  22 [desktop] › e2e/walk/walk.spec.ts:93:1 › all screens (35.0s)
+WALK history all [33m0[39m
+WALK desktop/oleg [33m400[39m PUT /api/auth/password
+WALK desktop/oleg error Failed to load resource: the server responded with a status of 400 (Bad Request)
+WALK retried [33m0[39m
+  ✓  23 [desktop] › e2e/walk/walk.spec.ts:107:1 › catalog and player (36.5s)
+WALK me {"user_id":"effb4aec2bb3e550","email":"oleg@example.com","name":"Нове ім’я","picture":"","role":"user","plan":"free","has_password":true}
+WALK desktop/oleg [33m503[39m POST /api/auth/deletion/code
+WALK desktop/oleg error Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+  ✓  25 [desktop] › e2e/walk/walk.spec.ts:140:1 › every record: add, edit, delete (35.5s)
+
+  7 skipped
+  19 passed (1.9m)
