@@ -1,0 +1,94 @@
+
+Running 10 tests using 1 worker
+
+WALK new 791a38b-anna-library-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 791a38b-anna-library-swap /library new build → /library
+WALK new 791a38b-anna-library-swap /library new build → /library
+WALK new 791a38b-anna-library-swap /library new build → /library
+WALK new 791a38b-anna-library-swap /my-library new build → /my-library
+WALK new 791a38b-anna-library-swap BAD | device: ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"] | server: ["перша: [\"перша\",null,[\"перша\"]]","третя: [\"третя\",null,[\"третя\"]]"]
+  ✓   1 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /library first, swap numbers (50.2s)
+WALK new 791a38b-anna-book1-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 791a38b-anna-book1-swap /book/1 new build → /library
+WALK new 791a38b-anna-book1-swap /book/1 new build → /book/1
+WALK new 791a38b-anna-book1-swap /library new build → /library
+WALK new 791a38b-anna-book1-swap /my-library new build → /my-library
+WALK new 791a38b-anna-book1-swap BAD | device: ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"] | server: ["перша: [\"перша\",null,[\"перша\"]]","третя: [\"третя\",null,[\"третя\"]]"]
+  ✓   2 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /book/1 first, swap numbers (49.8s)
+WALK new 791a38b-anna-book3-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 791a38b-anna-book3-swap /book/3 new build → /library
+WALK new 791a38b-anna-book3-swap /book/3 new build → /book/3
+WALK new 791a38b-anna-book3-swap /library new build → /library
+WALK new 791a38b-anna-book3-swap /my-library new build → /my-library
+WALK new 791a38b-anna-book3-swap BAD | device: ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"] | server: ["перша: [\"перша\",null,[\"перша\"]]","третя: [\"третя\",null,[\"третя\"]]"]
+  ✓   3 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /book/3 first, swap numbers (49.6s)
+WALK new 791a38b-anna-my-library-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 791a38b-anna-my-library-swap /my-library new build → /my-library
+WALK new 791a38b-anna-my-library-swap /my-library new build → /my-library
+WALK new 791a38b-anna-my-library-swap /library new build → /library
+WALK new 791a38b-anna-my-library-swap /my-library new build → /my-library
+WALK new 791a38b-anna-my-library-swap BAD | device: ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"] | server: ["перша: [\"перша\",null,[\"перша\"]]","третя: [\"третя\",null,[\"третя\"]]"]
+  ✓   4 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /my-library first, swap numbers (49.3s)
+WALK new 791a38b-guest-book1-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 791a38b-guest-book1-swap /book/1 new build → /library
+WALK new 791a38b-guest-book1-swap /book/1 new build → /book/1
+WALK new 791a38b-guest-book1-swap /library new build → /library
+WALK new 791a38b-guest-book1-swap /my-library new build → /my-library
+WALK new 791a38b-guest-book1-swap OK | device: [] | server: []
+  ✓   5 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, guest, /book/1 first, swap numbers (46.3s)
+WALK new 791a38b-guest-library-swap BEFORE []
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 791a38b-guest-library-swap /library new build → /library
+WALK new 791a38b-guest-library-swap /library new build → /library
+WALK new 791a38b-guest-library-swap /library new build → /library
+WALK new 791a38b-guest-library-swap /my-library new build → /my-library
+WALK new 791a38b-guest-library-swap OK | device: [] | server: []
+  ✓   6 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, guest, /library first, swap numbers (46.4s)
+WALK new 791a38b-anna-2-book3-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 791a38b-anna-2-book3-swap /book/3 new build → /library
+WALK new 791a38b-anna-2-book3-swap /book/3 new build → /book/3
+WALK new 791a38b-anna-2-book3-swap /library new build → /library
+WALK new 791a38b-anna-2-book3-swap /my-library new build → /my-library
+WALK new 791a38b-anna-2-book3-swap BAD | device: ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"] | server: ["перша: [\"перша\",null,[\"перша\"]]","третя: [\"третя\",null,[\"третя\"]]"]
+  ✓   7 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna-2, /book/3 first, swap numbers (52.8s)
+WALK new 791a38b-anna-library-fresh BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+WALK new 791a38b-anna-library-fresh /library new build → /library
+WALK new 791a38b-anna-library-fresh /library new build → /library
+WALK new 791a38b-anna-library-fresh /library new build → /library
+WALK new 791a38b-anna-library-fresh /my-library new build → /my-library
+WALK new 791a38b-anna-library-fresh BAD | device: ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"] | server: ["перша: [\"перша\",null,[\"перша\"]]","третя: [\"третя\",null,[\"третя\"]]"]
+  ✓   8 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, anna, /library first, fresh numbers (49.6s)
+WALK new 791a38b-guest-book1-fresh BEFORE []
+WALK new 791a38b-guest-book1-fresh /book/1 new build → /library
+WALK new 791a38b-guest-book1-fresh /book/1 new build → /library
+WALK new 791a38b-guest-book1-fresh /library new build → /library
+WALK new 791a38b-guest-book1-fresh /my-library new build → /my-library
+WALK new 791a38b-guest-book1-fresh OK | device: [] | server: []
+  ✓   9 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, guest, /book/1 first, fresh numbers (46.3s)
+WALK new 791a38b-tab-library-swap BEFORE ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"]
+S3 not configured — audio streaming will fail
+WALK new numbers (1, 'Автор К - Мастер и Маргарита 11')
+WALK new 791a38b-tab-library-swap /library new build → /library
+WALK new 791a38b-tab-library-swap /library new build → /library
+WALK new 791a38b-tab-library-swap /library new build → /library
+WALK new 791a38b-tab-library-swap /my-library new build → /my-library
+WALK new 791a38b-tab-library-swap the open window has the new build http://localhost:8000/library
+WALK new 791a38b-tab-library-swap BAD | device: ["ratings: only 0","quote «цитата перша» at ?undefined","quote «цитата третя» at ?undefined"] | server: ["перша: [\"перша\",null,[\"перша\"]]","третя: [\"третя\",null,[\"третя\"]]"]
+  ✓  10 [phone] › e2e/walk/accept6.spec.ts:89:3 › 791a38b, tab, /library first, swap numbers (52.4s)
+
+  Slow test file: [phone] › e2e/walk/accept6.spec.ts (8.2m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  10 passed (8.3m)
