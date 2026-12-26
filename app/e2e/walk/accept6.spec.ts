@@ -121,7 +121,9 @@ for (const [who, path, numbers] of CASES) {
     await page.evaluate((places) => { for (const [id, title, track_index, position] of places) { localStorage.setItem(`leerio_pos_${id}`, JSON.stringify({ track_index, position, updated: new Date().toISOString() })); localStorage.setItem('leerio_last_played', JSON.stringify({ id, title, author: '' })) } }, places)
     log(key, 'BEFORE', JSON.stringify(await verdict(page, list, a, b)))
     const wasBuild = await build(page)
-    await page.close()
+    // An open window of the earlier build, with its last book in the player
+    if (who === 'tab') { await look(page, '/book/3', 2500); await page.route(/\/api\/books/, (r) => r.continue()) }
+    else await page.close()
 
     await serve(TARGET, `${key}-after`, who === 'anna-2' ? who : 'anna', numbers === 'swap' ? `${key}-before` : '')
     await ctx.route(/\/api\/(books|catalog)(\?|$)/, async (r) => { await new Promise((ok) => setTimeout(ok, 400)); await r.continue() })
@@ -132,6 +134,7 @@ for (const [who, path, numbers] of CASES) {
       if (i < 2) await next.screenshot({ path: `/tmp/walk/${TARGET}-${key}-${i}.png` })
       await next.close()
     }
+    if (who === 'tab') { log(key, 'the open window has the', (await build(page).catch(() => '')) === wasBuild ? 'OLD build' : 'new build', page.url()); await page.close() }
     const last = await ctx.newPage(); last.setDefaultTimeout(10_000)
     if (who === 'anna-2') await signIn(last)
     await look(last, '/library', 4000); await look(last, '/memory', 3000)
