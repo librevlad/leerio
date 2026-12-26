@@ -329,11 +329,18 @@ async function readCatalog(): Promise<Book[]> {
   return (await get<Book[]>(CATALOG_KEY, booksStore)) ?? []
 }
 
-/** By number: as the catalog had it last, then as it was when it was opened */
+/** Until the server is known: an earlier version kept the catalog among the answers of the server only */
+function answeredBooks(): Book[] {
+  if (serverHere() !== null) return []
+  const answers = useOfflineCache().values().flat() as (Book | null | undefined)[]
+  return answers.flatMap((book) => (book?.id && book.folder ? [{ ...book, id: String(book.id) }] : []))
+}
+
+/** By number: as the catalog had it last, then as it was when it was opened, then as the server said */
 async function numberedBooks(): Promise<Map<string, KnownBook>> {
   const rows = (await entries(booksStore)) as [IDBValidKey, Book | Book[]][]
   const met = rows.flatMap(([key, value]) => (key === CATALOG_KEY || !Array.isArray(value) ? value : []))
-  const books = [...met.filter((book) => isServerBook(book.id)), ...(await readCatalog())]
+  const books = [...[...answeredBooks(), ...met].filter((book) => isServerBook(book.id)), ...(await readCatalog())]
   return new Map(books.map((book) => [book.id, knownBook(book)]))
 }
 
