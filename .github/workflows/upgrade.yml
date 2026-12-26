@@ -1,0 +1,51 @@
+name: Phone upgrade (temporary)
+on:
+  push:
+    branches: [tmp/phone-upgrade]
+permissions:
+  contents: write
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with: {ref: 04a53a90f0ee33ce90669ac0a128f547eae0bf35, path: old, fetch-depth: 1}
+        continue-on-error: true
+      - uses: actions/setup-node@v6
+        with: {node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 21}
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with: {packages: platform-tools emulator}
+      - name: Walk
+        run: |
+          mkdir -p /tmp/out; exec > >(tee /tmp/out/log.txt) 2>&1
+          sudo chmod 666 /dev/kvm; pip install -q websockets --break-system-packages
+          image="system-images;android-35;google_apis;x86_64"; sdkmanager emulator "$image" "build-tools;36.0.0" >/dev/null
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
+          avdmanager create avd -n u -k "$image" --force <<< no >/dev/null
+          $ANDROID_HOME/emulator/emulator -avd u -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/tmp/emu.log 2>&1 &
+          prep() { (cd $1/app && npm ci --legacy-peer-deps >/dev/null 2>&1 && VITE_API_BASE=http://127.0.0.1:9 npm run build >/tmp/out/build-$2.txt 2>&1 && npx cap sync android >>/tmp/out/build-$2.txt 2>&1; chmod +x android/gradlew); }
+          prep . new & a=$!; prep old old & b=$!; wait $a; wait $b
+          sed -i 's/versionCode 1$/versionCode 616/; s/versionName "1.0"/versionName "1.0.616"/' app/android/app/build.gradle
+          (cd old/app/android && ./gradlew -q assembleDebug >>/tmp/out/build-old.txt 2>&1)
+          (cd app/android && ./gradlew -q assembleDebug assembleRelease >>/tmp/out/build-new.txt 2>&1)
+          bt=$ANDROID_HOME/build-tools/36.0.0; k=$HOME/.android/debug.keystore; n=app/android/app/build/outputs/apk
+          keytool -genkeypair -keystore /tmp/f.jks -storepass android -alias f -keyalg RSA -dname CN=f 2>/dev/null
+          cp old/app/android/app/build/outputs/apk/debug/app-debug.apk /tmp/old.apk; cp $n/debug/app-debug.apk /tmp/new-debug.apk
+          # As the real file comes: signed with the release key first, then again with the key of the old build
+          $bt/zipalign -f 4 $n/release/app-release-unsigned.apk /tmp/al.apk
+          $bt/apksigner sign --ks /tmp/f.jks --ks-pass pass:android --out /tmp/foreign.apk /tmp/al.apk
+          $bt/apksigner sign --ks $k --ks-pass pass:android --out /tmp/new-release.apk /tmp/foreign.apk
+          for f in old new-debug foreign new-release; do echo $f; $bt/apksigner verify --print-certs /tmp/$f.apk | grep -m1 SHA-256; done
+          timeout 300 adb wait-for-device; timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb shell input keyevent 82
+          timeout 700 bash phone/walk.sh
+      - if: always()
+        run: |
+          cd /tmp/out && git init -q -b out && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm out
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" out:tmp-phone-upgrade-out
