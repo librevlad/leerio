@@ -20,6 +20,9 @@ export function goBy(id: string | null) {
   server = id
 }
 
+/** For as long as this window is open: the storage refuses, and what is in it may go by other numbers */
+export const goByForNow = (id: string | null) => void (server = id)
+
 /** Changes whenever the numbers that are here begin to mean other books. This window goes by the ones it was opened with */
 let numbering = localStorage.getItem(STORAGE.NUMBERING)
 const UNDER_WAY = '~'
