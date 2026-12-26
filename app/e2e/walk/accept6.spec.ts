@@ -82,6 +82,7 @@ async function verdict(page: Page, books: Row[], a: Row, b: Row) {
 const CASES = [
   ['anna', '/library', 'swap'], ['anna', '/book/1', 'swap'], ['anna', '/book/3', 'swap'], ['anna', '/my-library', 'swap'],
   ['guest', '/book/1', 'swap'], ['guest', '/library', 'swap'], ['anna-2', '/book/3', 'swap'], ['anna', '/library', 'fresh'], ['guest', '/book/1', 'fresh'],
+  ['tab', '/library', 'swap'],
 ] as const
 for (const [who, path, numbers] of CASES) {
   if (TARGET !== 'new' && numbers === 'fresh') continue
