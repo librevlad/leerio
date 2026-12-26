@@ -28,6 +28,8 @@ jobs:
           export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           avdmanager create avd -n u -k "$image" --force <<< no >/dev/null
           $ANDROID_HOME/emulator/emulator -avd u -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/tmp/emu.log 2>&1 &
+          export ANDROID_USER_HOME=$HOME/.android; mkdir -p $ANDROID_USER_HOME
+          keytool -genkeypair -keystore $HOME/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 9000 -dname "CN=Android Debug,O=Android,C=US" 2>/dev/null
           prep() { (cd $1/app && npm ci --legacy-peer-deps >/dev/null 2>&1 && VITE_API_BASE=http://127.0.0.1:9 npm run build >/tmp/out/build-$2.txt 2>&1 && npx cap sync android >>/tmp/out/build-$2.txt 2>&1; chmod +x android/gradlew); }
           prep . new & a=$!; prep old old & b=$!; wait $a; wait $b
           sed -i 's/versionCode 1$/versionCode 616/; s/versionName "1.0"/versionName "1.0.616"/' app/android/app/build.gradle
