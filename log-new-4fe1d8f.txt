@@ -1,0 +1,21 @@
+
+Running 4 tests using 1 worker
+
+WALK new 4fe1d8f-anna-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] []
+WALK new 4fe1d8f-anna-library-twin (one-of-two) OK | device: [] | server: []
+WALK new 4fe1d8f-anna-library-twin (both) OK | device: [] | server: []
+  ✓  1 [phone] › e2e/walk/accept7.spec.ts:171:3 › 4fe1d8f, anna, /library first, twin folders (1.1m)
+WALK new 4fe1d8f-guest-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] []
+WALK new 4fe1d8f-guest-library-twin (one-of-two) OK | device: [] | server: []
+WALK new 4fe1d8f-guest-library-twin (both) OK | device: [] | server: []
+  ✓  2 [phone] › e2e/walk/accept7.spec.ts:171:3 › 4fe1d8f, guest, /library first, twin folders (1.0m)
+WALK new 4fe1d8f-anna-second-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] []
+WALK new 4fe1d8f-anna-second-twin (one-of-two) OK | device: [] | server: []
+WALK new 4fe1d8f-anna-second-twin (both) OK | device: [] | server: []
+  ✓  3 [phone] › e2e/walk/accept7.spec.ts:171:3 › 4fe1d8f, anna, second first, twin folders (1.1m)
+WALK new 4fe1d8f-anna-my-library-twin BEFORE ["Бизнес/Двойник","Отношения/Двойник"] []
+WALK new 4fe1d8f-anna-my-library-twin (one-of-two) OK | device: [] | server: []
+WALK new 4fe1d8f-anna-my-library-twin (both) OK | device: [] | server: []
+  ✓  4 [phone] › e2e/walk/accept7.spec.ts:171:3 › 4fe1d8f, anna, /my-library first, twin folders (1.1m)
+
+  4 passed (4.4m)
