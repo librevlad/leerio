@@ -100,13 +100,14 @@ test('one person never receives the listening of another', async ({ page }) => {
 
   await signIn(page, 'boris')
   await page.waitForLoadState('networkidle')
-  expect(await onDevice(page)).toEqual({ books: ['fs:Kobzar'], place: false })
-  expect(writes.filter((w) => w.account === 'boris' && /\b7\b/.test(w.what))).toEqual([])
+  expect(await onDevice(page)).toEqual({ books: [], place: false })
+  expect(writes.filter((w) => w.account === 'boris' && /\b7\b|Kobzar/.test(w.what))).toEqual([])
   await signOut(page)
 
   await signIn(page, 'anna')
   await expect.poll(() => onDevice(page)).toEqual({ books: ['7', 'fs:Kobzar'], place: true })
   await expect.poll(() => writes).toContainEqual({ account: 'anna', what: 'progress 7' })
+  await expect.poll(() => writes).toContainEqual({ account: 'anna', what: 'progress fs:Kobzar' })
 })
 
 test('a sign-out without a connection holds after a restart', async ({ page }) => {

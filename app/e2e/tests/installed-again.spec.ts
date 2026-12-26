@@ -5,8 +5,10 @@ import { test, expect } from '../fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
-/** Each project has a folder of its own: they share the account */
-const folderOf = (project: string) => `Роберт Чалдини - Психология влияния ${project}`
+// It signs in three times, and the server lets no one try more than a few times a minute
+test.skip(({ isMobile }) => !isMobile, 'the phone layout')
+
+const folder = 'Роберт Чалдини - Психология влияния'
 
 async function scanned(page: Page, folder: string) {
   await page.evaluate((folder) => {
@@ -47,10 +49,9 @@ async function signIn(page: Page) {
 const placeOf = (page: Page, folder: string) =>
   page.evaluate((id) => JSON.parse(localStorage.getItem(`leerio_pos_${id}`) ?? 'null'), `fs:${folder}`)
 
-test('a guest writes, signs in, installs the app again and has it all', async ({ browser, viewport }, { project }) => {
+test('a guest writes, signs in, installs the app again and has it all', async ({ browser, viewport }) => {
   test.slow()
   const phone = { viewport }
-  const folder = folderOf(project.name)
   const path = `/book/${encodeURIComponent(`fs:${folder}`)}`
   const sheet = (page: Page) => page.getByRole('dialog')
 
