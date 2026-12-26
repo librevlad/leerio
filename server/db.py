@@ -27,7 +27,7 @@ DATA_DIR = Path(os.environ.get("LEERIO_DATA", str(_BASE / "data")))
 DB_PATH = DATA_DIR / "leerio.db"
 
 # First admin account: created only when an email is set, never for an account that already exists
-ADMIN_EMAIL = os.environ.get("LEERIO_ADMIN_EMAIL", "").strip()
+ADMIN_EMAIL = os.environ.get("LEERIO_ADMIN_EMAIL", "").strip().lower()
 ADMIN_PASSWORD = os.environ.get("LEERIO_ADMIN_PASSWORD", "")
 ADMIN_NAME = os.environ.get("LEERIO_ADMIN_NAME", "").strip()
 
@@ -542,7 +542,7 @@ def _ensure_seed_user(conn: sqlite3.Connection):
     user_id = hashlib.sha256(ADMIN_EMAIL.encode()).hexdigest()[:16]
     # By id too: the admin may have changed the address since
     row = conn.execute(
-        "SELECT user_id, password_hash FROM users WHERE email = ? OR user_id = ?", (ADMIN_EMAIL, user_id)
+        "SELECT user_id, password_hash FROM users WHERE email = ? COLLATE NOCASE OR user_id = ?", (ADMIN_EMAIL, user_id)
     ).fetchone()
     if not row:
         conn.execute(
@@ -558,7 +558,8 @@ def _ensure_seed_user(conn: sqlite3.Connection):
 
 
 def _seed_allowed_emails(conn: sqlite3.Connection):
-    """Seed allowed_emails from ALLOWED_EMAILS env var."""
+    """The addresses of ALLOWED_EMAILS: one taken out of it is not let in by the list any more."""
+    conn.execute("DELETE FROM allowed_emails WHERE added_by = 'env'")
     for email in _configured_emails():
         conn.execute(
             "INSERT OR IGNORE INTO allowed_emails (email, added_by) VALUES (?, ?)",
@@ -568,7 +569,7 @@ def _seed_allowed_emails(conn: sqlite3.Connection):
 
 
 def _configured_emails() -> list[str]:
-    return [email.strip() for email in os.environ.get("ALLOWED_EMAILS", "").split(",") if email.strip()]
+    return [email.strip().lower() for email in os.environ.get("ALLOWED_EMAILS", "").split(",") if email.strip()]
 
 
 def is_email_allowed(email: str) -> bool:
@@ -594,7 +595,7 @@ def add_allowed_email(email: str, added_by: str = "admin") -> bool:
 
 def remove_allowed_email(email: str) -> bool:
     conn = _get_conn()
-    cur = conn.execute("DELETE FROM allowed_emails WHERE email = ?", (email,))
+    cur = conn.execute("DELETE FROM allowed_emails WHERE email = ? COLLATE NOCASE", (email.strip(),))
     conn.commit()
     return cur.rowcount > 0
 

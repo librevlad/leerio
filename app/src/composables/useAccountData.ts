@@ -121,7 +121,7 @@ async function claim(account: string, asked: boolean): Promise<boolean> {
     if (user_id === owner && email && localStorage.getItem(STORAGE.DATA_EMAIL) === null) {
       localStorage.setItem(STORAGE.DATA_EMAIL, email)
     }
-    await writeAccountStash(owner, await readAccountData())
+    await writeAccountStash(owner, await readAccountData(owner))
     localStorage.setItem(STORAGE.DATA_SWITCH, account)
   } catch (e) {
     startSession(owner) // it is still theirs

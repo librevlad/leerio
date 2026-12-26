@@ -26,7 +26,7 @@ import { mergeList, mergeText } from '../utils/merge'
 import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
 import { useOfflineCache } from './useOfflineCache'
-import { renumberedQueue } from './useOfflineQueue'
+import { bookIn, queueOf, renumberedQueue, renumberedRequest, takeQueue, type QueuedRequest } from './useOfflineQueue'
 import type {
   Bookmark,
   BookRecords,
@@ -295,13 +295,15 @@ function readJson(raw: string | null | undefined): unknown {
 /** Unlike a backup file, keys keep their type: quotes are found by number */
 export type AccountData = Record<string, [IDBValidKey, unknown][]>
 
-export async function readAccountData(): Promise<AccountData> {
+/** `leaving` — the one whose requests to the server wait together with the rest */
+export async function readAccountData(leaving?: string): Promise<AccountData> {
   await takeFormerPending()
   const data: AccountData = {}
   for (const [name, store] of Object.entries(personalStores)) {
     data[name] = (await entries(store)).filter(([key]) => belongsToAccount(name, String(key)))
   }
   data[LOCAL] = accountLocalKeys().map((key) => [key, localStorage.getItem(key)])
+  if (leaving) data[QUEUE] = queueOf(leaving).map((request) => [request.id!, request])
   data[BOOKS] = (await booksMet(data)).map((book) => [book.id, book])
   data[SERVER] = [['', serverHere()]]
   return data
@@ -322,6 +324,8 @@ async function takeFormerPending(rows?: AccountData[string]): Promise<void> {
 const BOOKS = 'books'
 /** The one that gave them the numbers */
 const SERVER = 'server'
+/** Requests that have not reached it */
+const QUEUE = 'queue'
 
 /** A book of which no more than that is known, in the shape of the others */
 const namedBook = (book: KnownBook): Book => ({
@@ -367,6 +371,7 @@ function numbersIn(name: string, [key, value]: [IDBValidKey, unknown]): string[]
   if (name === 'quotes') return [(value as Quote).bookId ?? '']
   if (name === 'collections') return (value as Collection).books.map(String)
   if (name === 'synced') return [id.slice(id.indexOf(':') + 1)]
+  if (name === QUEUE) return [bookIn(value as QueuedRequest)]
   if (id === STORAGE.LAST_PLAYED) return [(readJson(value as string) as { id?: string } | null)?.id ?? '']
   if (name === LOCAL)
     return PLACE_KEYS.filter((prefix) => id.startsWith(prefix)).map((prefix) => id.slice(prefix.length))
@@ -395,6 +400,7 @@ function renumbered(data: AccountData, moved: Map<string, string>): AccountData 
       const at = id.indexOf(':') + 1
       return [id.slice(0, at) + now(id.slice(at)), value]
     }
+    if (name === QUEUE) return [key, renumberedRequest(value as QueuedRequest, now)]
     if (name === LOCAL) {
       const prefix = PLACE_KEYS.find((p) => id.startsWith(p))
       if (prefix) return [prefix + now(id.slice(prefix.length)), value]
@@ -492,7 +498,8 @@ export const renumber = (books: Book[], server: string | null): Promise<Map<stri
         const aside = await numbersAside()
         const queue = renumberedQueue((id, account) => {
           const own = account === (sessionAccount() ?? '') ? undefined : aside.get(account)
-          return own ? (movedBooks(own, books, another).get(id) ?? id) : now(id)
+          if (own?.withQueue) return id
+          return own ? (movedBooks(own.books, books, another).get(id) ?? id) : now(id)
         })
         data[LOCAL]!.push([STORAGE.OFFLINE_QUEUE, queue])
         const chapters = await Promise.all(
@@ -525,19 +532,25 @@ async function droppedFrom(books: Book[]): Promise<Book[]> {
   return [...answeredBooks(), ...(await readCatalog())].filter(({ id }) => !here.has(id))
 }
 
+interface Aside {
+  books: KnownBook[]
+  /** Its requests are put aside too: they get new numbers once it comes back */
+  withQueue: boolean
+}
+
 /** What was put aside says what its numbers mean. Earlier versions did not write that down: they are those of here */
-async function numbersAside(): Promise<Map<string, KnownBook[]>> {
-  const aside = new Map<string, KnownBook[]>()
+async function numbersAside(): Promise<Map<string, Aside>> {
+  const aside = new Map<string, Aside>()
   for (const account of await stashedAccounts()) {
     const saved = (await readAccountStash(account))!
     if (!saved[BOOKS]) {
       saved[BOOKS] = (await booksMet(saved)).map((book) => [book.id, book])
       await writeAccountStash(account, saved)
     }
-    aside.set(
-      account,
-      saved[BOOKS].map(([, book]) => book as KnownBook),
-    )
+    aside.set(account, {
+      books: saved[BOOKS].map(([, book]) => book as KnownBook),
+      withQueue: QUEUE in saved,
+    })
   }
   return aside
 }
@@ -611,6 +624,7 @@ export async function addAccountData(saved: AccountData): Promise<void> {
     saved[SERVER]?.[0]?.[1] as string | null | undefined,
   )
   if (data.pending) await takeFormerPending(data.pending)
+  takeQueue((data[QUEUE] ?? []).map(([, request]) => request as QueuedRequest))
   for (const [name, store] of Object.entries(personalStores)) {
     const rows = data[name] ?? []
     if (LISTS.includes(name)) {
@@ -653,7 +667,7 @@ export const emailOf = (data: AccountData | undefined) =>
 
 /** The data of an account that is gone together with its server, for the new one: the server knows none of it */
 export function unsyncedAccountData(data: AccountData): AccountData {
-  const known = Object.entries(data).filter(([name]) => name !== 'synced')
+  const known = Object.entries(data).filter(([name]) => name !== 'synced' && name !== QUEUE)
   const rows = known.map(([name, list]): [string, AccountData[string]] => {
     const kept = list.filter(([, value]) => !(value as SyncedEntry | null)?.deleted)
     return [name, name === 'pending' ? [] : kept.map(([key, value]) => [key, portable(name, value)])]

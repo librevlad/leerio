@@ -30,7 +30,11 @@ def _requests():
             for method in route.methods:
                 yield (
                     method,
-                    path.replace("{book_id}", "1").replace("{track_index}", "0").replace("{", "").replace("}", ""),
+                    path.replace("{book_id}", "1")
+                    .replace("{book_id:path}", "1")
+                    .replace("{track_index}", "0")
+                    .replace("{", "")
+                    .replace("}", ""),
                 )
 
 
@@ -45,6 +49,12 @@ def test_numbers_of_another_server_are_not_taken_for_ours(api_client, method, pa
     for app, server in (("2", ""), ("3", "" if "/audio/" in path else db.whose_numbers())):
         answer = api_client.request(method, path, headers={"X-Leerio-App": app, "X-Leerio-Server": server})
         assert answer.status_code == 503
+
+
+def test_an_app_that_can_say_so_is_told_to_update(api_client):
+    later = {"X-Leerio-App": str(int(api.APP_PROTOCOL) + 1)}
+    assert api_client.get("/api/user/records", headers=later).status_code == 426
+    assert api_client.get("/api/auth/me", headers=later).status_code == 426
 
 
 def test_an_earlier_app_may_not_sign_in_but_signs_out(anon_client):

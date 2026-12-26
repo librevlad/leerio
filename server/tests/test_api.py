@@ -97,6 +97,22 @@ class TestAccessControl:
         db.remove_allowed_email("Admin@example.com")
         assert self._sign_up(*closed, "stranger@example.com") == (403, 403)
 
+    def test_taken_out_of_the_settings_it_is_not_let_in(self, closed, monkeypatch):
+        db.add_allowed_email("friend@example.com")
+        monkeypatch.setenv("ALLOWED_EMAILS", "other@example.com")
+        db.init_db()
+        assert not db.is_email_allowed("admin@example.com")
+        assert db.is_email_allowed("other@example.com") and db.is_email_allowed("friend@example.com")
+
+    def test_the_owner_written_with_capital_letters_is_one_account(self, tmp_data_dir, monkeypatch):
+        monkeypatch.setattr(db, "ADMIN_EMAIL", "vlad@example.com")
+        monkeypatch.setenv("ALLOWED_EMAILS", "Vlad@Example.com")
+        db.init_db()
+        db.init_db()
+        db._get_conn().execute("UPDATE users SET email = 'Vlad@Example.com'").connection.commit()
+        db.init_db()
+        assert db._get_conn().execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+
     def test_whoever_has_an_account_keeps_it(self, closed):
         db.register_user("old@example.com", "Old", "password-1")
         db.activate_user("old@example.com")

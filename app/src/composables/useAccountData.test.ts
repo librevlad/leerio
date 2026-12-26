@@ -559,6 +559,39 @@ describe('one person, two devices', () => {
   })
 })
 
+it('signed out without a connection, signed in where the numbers mean other books: the place goes to its own book', async () => {
+  catalog = [
+    { id: '7', folder: 'Кобзар', category: 'Поезія', title: 'Кобзар', author: '', key: 'k' },
+    { id: '8', folder: 'Лісова пісня', category: 'Драма', title: 'Лісова пісня', author: '', key: 'l' },
+  ]
+  const app = await openApp()
+  await app.signIn('anna')
+  await app.local.setBooks(catalog as Book[], database)
+  const { useOfflineQueue } = await import('./useOfflineQueue')
+  useOfflineQueue().enqueue('PUT', '/api/books/7/playback', { track_index: 2, position: 55 })
+  offline = true
+  await app.auth.logout()
+
+  // The former numbers the other way round
+  offline = false
+  database = 'two'
+  catalog = catalog.map((book) => ({ ...book, id: book.id === '7' ? '8' : '7' }))
+  const guest = await openApp()
+  await guest.local.setBooks(catalog as Book[], database)
+  // Stopped half-way, it goes on without moving the request again
+  const { addAccountData, readAccountStash } = await import('./useLocalData')
+  await addAccountData((await readAccountStash('anna'))!)
+
+  const places: string[] = []
+  const answer = globalThis.fetch
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/playback') && init?.method === 'PUT') places.push(url)
+    return answer(url, init)
+  })
+  await guest.signIn('anna')
+  expect(places).toEqual(['/api/books/8/playback'])
+})
+
 describe('a server set up anew, where the same person has another account', () => {
   const readAccountStash = async (account: string) => (await import('./useLocalData')).readAccountStash(account)
   /** What Anna did is put aside; the address is hers on the new server as well */
