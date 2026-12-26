@@ -1,4 +1,5 @@
 import type { Bookmark, Quote } from '../types'
+import { folderBook } from '../composables/useFileScanner'
 import { matchesQuery } from './search'
 
 export interface MemoryBook {
@@ -28,11 +29,12 @@ export function collectMemory(
   books: MemoryBook[],
 ): MemoryEntry[] {
   const byId = new Map(books.map((book) => [book.id, book]))
+  const bookOf = (id: string) => byId.get(id) ?? folderBook(id)
   const result: MemoryEntry[] = []
   const source = (id: string) => ({
     bookId: id,
-    title: byId.get(id)?.title ?? '',
-    author: byId.get(id)?.author ?? '',
+    title: bookOf(id)?.title ?? '',
+    author: bookOf(id)?.author ?? '',
   })
   for (const [key, note] of rows.notes) {
     if (typeof note !== 'string' || !note.trim()) continue

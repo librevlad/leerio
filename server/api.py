@@ -415,8 +415,9 @@ _all_origins = list({o.strip() for o in _cors_origins} | set(_apk_origins))
 
 # ── Earlier versions of the app ───────────────────────────────────
 # They write a record whole, whatever it replaces, and take a record this server does not have for a deleted one.
-# A book is a number to them, whichever server gave it, or a folder, whichever category that is in
-APP_PROTOCOL = "4"
+# A book is a number to them, whichever server gave it, or a folder, whichever category that is in.
+# A collection with a book of the device comes from them without it
+APP_PROTOCOL = "5"
 _GOES_BY_NUMBERS = re.compile(
     r"/api/(user/(?!books)|audio/|books(/(?!.*/cover$)|$)"
     r"|(progress|quotes|collections|tags|history|dashboard|recommendations|sessions|analytics)(/|$))"
@@ -1552,6 +1553,8 @@ def stream_audio(book_id: str, track_index: int, request: Request, user: dict | 
 def _playback_book_id(book_id: str, user: dict) -> int | str:
     if re.fullmatch(r"edition:[a-f0-9]{64}", book_id):
         return book_id  # Positions are isolated by authenticated user_id, not shared across accounts.
+    if records.is_folder_book(book_id):
+        return book_id
     if book_id.startswith("ub:"):
         if not _resolve_user_book_path(book_id, user):
             raise HTTPException(404, "Book not found")
@@ -1559,10 +1562,10 @@ def _playback_book_id(book_id: str, user: dict) -> int | str:
     return _known_book_id(book_id, user)
 
 
-@app.get("/api/books/{book_id}/playback")
+@app.get("/api/books/{book_id:path}/playback")
 def get_playback(book_id: str, user: dict | None = Depends(get_optional_user)):
     if not user:
-        if book_id.startswith("edition:"):
+        if book_id.startswith(("edition:", "fs:")):
             raise HTTPException(401, "Not authenticated")
         return {"track_index": 0, "position": 0, "filename": "", "updated": None}
     bid = _playback_book_id(book_id, user)
@@ -1572,7 +1575,7 @@ def get_playback(book_id: str, user: dict | None = Depends(get_optional_user)):
     return {"track_index": 0, "position": 0, "filename": "", "updated": None}
 
 
-@app.put("/api/books/{book_id}/playback")
+@app.put("/api/books/{book_id:path}/playback")
 def set_playback(book_id: str, req: PlaybackPositionRequest, user: dict = Depends(get_current_user)):
     bid = _playback_book_id(book_id, user)
     now = datetime.now(timezone.utc)
@@ -1583,6 +1586,12 @@ def set_playback(book_id: str, req: PlaybackPositionRequest, user: dict = Depend
     if updated > now + timedelta(minutes=5):
         updated = now
     db.set_user_playback(user["user_id"], bid, req.track_index, req.position, req.filename, updated.isoformat())
+    return {"ok": True}
+
+
+@app.delete("/api/books/{book_id:path}/playback")
+def forget_playback(book_id: str, user: dict = Depends(get_current_user)):
+    db.forget_user_playback(user["user_id"], _playback_book_id(book_id, user))
     return {"ok": True}
 
 

@@ -257,12 +257,20 @@ export function isServerBook(bookId: string): boolean {
   return /^(\d+$|ub:)/.test(bookId) || isAbsentBook(bookId)
 }
 
-/** Only catalog books have records on the server */
 export function isCatalogBook(bookId: string): boolean {
   return /^\d+$/.test(bookId)
 }
 
-const belongsToAccount = (store: string, key: string) => !byBook.has(store) || isServerBook(key)
+/** A folder with sound on the device: its name tells the same book after the app is installed again */
+export const isFolderBook = (bookId: string) => bookId.startsWith('fs:')
+
+/** The server keeps what the listener writes about them. A book added from files (lb:) has no name to be found by. */
+export const hasServerRecords = (bookId: string) => isCatalogBook(bookId) || isFolderBook(bookId)
+
+/** What was done with the book is one person's, wherever its sound is */
+export const isPersonal = (bookId: string) => isServerBook(bookId) || isFolderBook(bookId)
+
+const belongsToAccount = (store: string, key: string) => !byBook.has(store) || isPersonal(key)
 
 /** The last book played and the usual speed are one's own, whatever book it is */
 function accountLocalKeys(): string[] {
@@ -272,7 +280,7 @@ function accountLocalKeys(): string[] {
       key === STORAGE.LAST_PLAYED ||
       key === STORAGE.DATA_EMAIL ||
       key === STORAGE.PLAYBACK_RATE ||
-      byBook.some((prefix) => key.startsWith(prefix) && isServerBook(key.slice(prefix.length))),
+      byBook.some((prefix) => key.startsWith(prefix) && isPersonal(key.slice(prefix.length))),
   )
 }
 
@@ -706,9 +714,16 @@ export function useLocalData() {
     return get<PlaybackPosition>(bookId, positionStore)
   }
 
+  /** The player saves to both storages, each may refuse */
   async function getPositions(): Promise<Record<string, PlaybackPosition>> {
     const all = (await entries(positionStore)) as [IDBValidKey, PlaybackPosition][]
-    return Object.fromEntries(all.map(([bookId, place]) => [String(bookId), place]))
+    const places = Object.fromEntries(all.map(([bookId, place]) => [String(bookId), place]))
+    for (const key of Object.keys(localStorage).filter((key) => key.startsWith(STORAGE.POSITION_PREFIX))) {
+      const bookId = key.slice(STORAGE.POSITION_PREFIX.length)
+      const place = readJson(localStorage.getItem(key)) as PlaybackPosition | null
+      if (place && (!places[bookId] || updatedAt(place) > updatedAt(places[bookId]))) places[bookId] = place
+    }
+    return places
   }
 
   async function setPosition(bookId: string, pos: PlaybackPosition): Promise<void> {
@@ -862,7 +877,8 @@ export function useLocalData() {
     await Promise.all([
       forgetPlace(bookId),
       ...stores.map((store) => del(bookId, store)),
-      ...kinds.map((kind) => del(`${kind}:${bookId}`, syncStore)),
+      // The server is still to delete what it has of a folder; a book of its own it has deleted itself
+      ...(isFolderBook(bookId) ? [] : kinds.map((kind) => del(`${kind}:${bookId}`, syncStore))),
     ])
     localStorage.removeItem(`${STORAGE.BOOK_RATE_PREFIX}${bookId}`)
     if ((readJson(localStorage.getItem(STORAGE.LAST_PLAYED)) as { id?: string } | null)?.id === bookId) {

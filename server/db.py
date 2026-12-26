@@ -373,6 +373,18 @@ def init_db():
             )
             """
         )
+        # Of books kept in folders of the listener's own device: the value as JSON
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_folder_records (
+                user_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                book TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY(user_id, kind, book)
+            )
+            """
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS server (
@@ -482,6 +494,8 @@ def _migrate_columns(conn: sqlite3.Connection):
         ("user_collections", "updated", "TEXT"),
         ("user_quotes", "uid", "TEXT"),
         ("user_collections", "uid", "TEXT"),
+        # Folders among its books, as JSON: [place, folder]
+        ("user_collections", "folders", "TEXT"),
         ("user_bookmarks", "uid", "TEXT"),
         ("user_changes", "rev", "TEXT"),
         ("users", "password_hash", "TEXT"),
@@ -1294,6 +1308,11 @@ def get_user_playback(user_id: str, book_id: int | str) -> dict | None:
         (user_id, book_id),
     ).fetchone()
     return dict(row) if row else None
+
+
+def forget_user_playback(user_id: str, book_id: int | str) -> None:
+    with _get_conn() as conn:
+        conn.execute("DELETE FROM user_playback WHERE user_id = ? AND book_id = ?", (user_id, book_id))
 
 
 def set_user_playback(

@@ -127,9 +127,11 @@ async function annaListens() {
   )
   localStorage.setItem('leerio_cache_/dashboard', '{}')
   await app.local.rememberBook({ id: '7', title: 'Кобзар', progress: 40 } as Book)
-  // A book kept on the device is the device's
+  // The sound of this one is the device's, what was done with it is hers
   await app.local.setProgress('fs:Kobzar', 80)
   localStorage.setItem('leerio_pos_fs:Kobzar', '{"track_index":1,"position":9}')
+  // Added from files, it stays with the device whole
+  await app.local.setProgress('lb:1', 15)
   return app
 }
 
@@ -142,13 +144,13 @@ describe('two people on one device', () => {
     const next = await openApp()
     await next.signIn('boris')
     expect(accounts.boris!.data).toEqual(NOTHING)
-    expect(await next.local.getAllProgress()).toEqual({ 'fs:Kobzar': 80 })
+    expect(await next.local.getAllProgress()).toEqual({ 'lb:1': 15 })
     expect(await next.local.getBookmarks('7')).toEqual([])
     expect(await next.local.getRecords('statuses')).toEqual({})
     expect(await next.local.getKnownBooks()).toEqual([])
     expect(localStorage.getItem('leerio_pos_7')).toBeNull()
     expect(localStorage.getItem('leerio_cache_/dashboard')).toBeNull()
-    expect(localStorage.getItem('leerio_pos_fs:Kobzar')).not.toBeNull()
+    expect(localStorage.getItem('leerio_pos_fs:Kobzar')).toBeNull()
   })
 
   it('the first one finds everything back, unsent changes reach their own account', async () => {
@@ -163,7 +165,8 @@ describe('two people on one device', () => {
     await back.signIn('anna')
     expect(await back.local.getProgress('7')).toBe(40)
     expect(localStorage.getItem('leerio_pos_7')).toContain('55')
-    expect(accounts.anna!.data.progress).toEqual({ '7': 40 })
+    expect(localStorage.getItem('leerio_pos_fs:Kobzar')).toContain('"position":9')
+    expect(accounts.anna!.data.progress).toEqual({ '7': 40, 'fs:Kobzar': 80 })
     expect(accounts.anna!.data.bookmarks.map((b) => [b.track, b.time, b.note])).toEqual([[2, 55, 'Аннина']])
     expect(accounts.boris!.data.progress).toEqual({})
   })
@@ -582,7 +585,7 @@ describe('a server set up anew, where the same person has another account', () =
     expect(await app.local.getProgress('7')).toBe(40)
     expect((await app.local.getBookmarks('7')).map((b) => b.note)).toEqual(['Аннина'])
     expect(accounts['anna-2']!.data.bookmarks).toMatchObject([{ note: 'Аннина' }])
-    expect(accounts['anna-2']!.data.progress).toEqual({ '7': 40 })
+    expect(accounts['anna-2']!.data.progress).toEqual({ '7': 40, 'fs:Kobzar': 80 })
     expect(await readAccountStash('anna')).toBeUndefined()
   })
 
@@ -616,7 +619,7 @@ describe('a server set up anew, where the same person has another account', () =
     await reopened.signIn('anna')
     reload.mockRestore()
     const { notes, quotes, bookmarks, progress } = accounts['anna-2']!.data
-    expect({ notes, progress }).toEqual({ notes: { '7': 'Аннина заметка' }, progress: { '7': 40 } })
+    expect({ notes, progress }).toEqual({ notes: { '7': 'Аннина заметка' }, progress: { '7': 40, 'fs:Kobzar': 80 } })
     expect(quotes).toMatchObject([{ text: 'Рядок', book_id: 7 }])
     expect(bookmarks).toMatchObject([{ note: 'Аннина', time: 55 }])
     expect(await reopened.local.getRecord('notes', '7')).toBe('Аннина заметка')

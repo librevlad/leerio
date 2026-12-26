@@ -46,6 +46,69 @@ beforeEach(async () => {
   isOnline.value = true
 })
 
+describe('a book in a folder of the device', () => {
+  const BOOK = 'fs:Чалдині - Психологія впливу'
+
+  async function writeAll() {
+    await records.saveBookRecord('statuses', BOOK, 'reading')
+    await records.saveBookRecord('notes', BOOK, 'Думка')
+    await records.saveBookRecord('tags', BOOK, ['дорога'])
+    await records.saveBookRecord('ratings', BOOK, 5)
+    await records.saveBookRecord('progress', BOOK, 40)
+    await records.addBookmark({ bookId: BOOK, track: 3, time: 5, note: 'Тут', ts: '' })
+    await records.addQuote({ text: 'Рядок', book: 'Психологія впливу', author: '', ts: '', bookId: BOOK })
+    await records.addCollection('Дорога', ['2', 'lb:1', BOOK, '1'])
+  }
+  const kept = async () => ({
+    records: await Promise.all(
+      (['statuses', 'notes', 'tags', 'ratings', 'progress'] as const).map((kind) => records.getBookRecord(kind, BOOK)),
+    ),
+    marks: (await local.getBookmarks(BOOK)).map(({ track, time, note }) => [track, time, note]),
+    quotes: (await records.getQuotes()).map(({ text, bookId }) => [text, bookId]),
+  })
+
+  it('a guest signs in, the app is installed again: everything comes back with the sign-in', async () => {
+    isLoggedIn.value = false
+    await writeAll()
+    const before = await kept()
+    isLoggedIn.value = true
+    await syncRecords()
+    clearAll()
+    await syncRecords()
+    expect(await kept()).toEqual(before)
+    expect((await collection()).books).toEqual(['2', BOOK, '1'])
+    api.writeRecords.mockClear()
+    await syncRecords()
+    expect(api.writeRecords).not.toHaveBeenCalled()
+  })
+
+  it('in a collection it keeps its place, and a book added from files does too', async () => {
+    await writeAll()
+    await syncRecords()
+    expect((await collection()).books).toEqual(['2', 'lb:1', BOOK, '1'])
+    expect(server.data.collections).toMatchObject([{ books: [2, BOOK, 1] }])
+  })
+
+  it.each([
+    ['online', true],
+    ['offline', false],
+  ])('forgotten %s, it does not come back; its quote stays as text', async (_name, online) => {
+    await writeAll()
+    await syncRecords()
+    isOnline.value = online
+    await records.forgetBook(BOOK)
+    isOnline.value = true
+    await syncRecords()
+    await syncRecords()
+    const { quotes, collections, ...rest } = server.data
+    expect(rest).toEqual({ statuses: {}, notes: {}, tags: {}, ratings: {}, progress: {}, bookmarks: [] })
+    expect(quotes).toMatchObject([{ text: 'Рядок' }])
+    expect(collections).toMatchObject([{ books: [2, 1] }])
+    const { records: here, marks } = await kept()
+    expect([here.filter(Boolean), marks]).toEqual([[], []])
+  })
+})
+
 describe('note, tags, rating', () => {
   it('reach the server, and an empty one deletes it there', async () => {
     await records.saveBookRecord('notes', '7', 'Думка')

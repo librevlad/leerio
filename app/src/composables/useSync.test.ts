@@ -51,6 +51,9 @@ const mockQueue = {
 }
 vi.mock('./useOfflineQueue', () => ({ useOfflineQueue: () => mockQueue }))
 
+const taken = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('./usePlayer', () => ({ takeRemotePlaces: taken }))
+
 const mockSyncRecords = vi.fn().mockResolvedValue(undefined)
 vi.mock('./useRecords', async (original) => ({
   ...(await original<typeof import('./useRecords')>()),
@@ -299,5 +302,13 @@ describe('useSync', () => {
     places = { '7': '2026-12-24 10:00:00', '8': '2026-12-24 09:00:00' }
     await syncOnce()
     expect(mockApi.setPlaybackPosition.mock.calls.map(([id]: unknown[]) => id)).toEqual(['8', '9'])
+  })
+
+  it('places of folders go as well, and one without a time only where there is none', async () => {
+    positions = { 'fs:a': { track_index: 1, position: 5 }, 'fs:b': { track_index: 1, position: 5 } }
+    places = { 'fs:b': '2026-12-24 09:00:00' }
+    await syncOnce()
+    expect(mockApi.setPlaybackPosition.mock.calls).toEqual([['fs:a', 1, 5, undefined, undefined]])
+    expect(taken).toHaveBeenCalledWith(places)
   })
 })

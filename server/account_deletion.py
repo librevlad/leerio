@@ -19,6 +19,7 @@ USER_TABLES = (
     "user_collections",
     "user_settings",
     "user_changes",
+    "user_folder_records",
     "jarvis_inbox",
 )
 

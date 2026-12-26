@@ -8,6 +8,7 @@ vi.mock('../api', () => ({
     getBookTracks: vi.fn(),
     getPlaybackPosition: vi.fn(),
     setPlaybackPosition: vi.fn().mockResolvedValue(undefined),
+    forgetPlaybackPosition: vi.fn(),
     startSession: vi.fn().mockResolvedValue(undefined),
     stopSession: vi.fn().mockResolvedValue(undefined),
     getUserBookTracks: vi.fn(),
@@ -51,8 +52,9 @@ const store = vi.hoisted(() => ({ statuses: {} as Record<string, string>, progre
 const syncRecords = vi.hoisted(() => vi.fn())
 vi.mock('./useRecords', () => ({ syncRecords }))
 vi.mock('./useLocalData', () => ({
-  isServerBook: (id: string) => /^(\d+$|ub:)/.test(id),
-  isCatalogBook: (id: string) => /^\d+$/.test(id),
+  isPersonal: (id: string) => !id.startsWith('lb:'),
+  isFolderBook: (id: string) => id.startsWith('fs:'),
+  hasServerRecords: (id: string) => /^(\d+$|fs:)/.test(id),
   useLocalData: () => ({
     setPosition: vi.fn().mockResolvedValue(undefined),
     getPosition: vi.fn().mockResolvedValue(undefined),
@@ -188,7 +190,7 @@ vi.stubGlobal('Audio', function () {
 
 import { computed } from 'vue'
 import { api } from '../api'
-import { usePlayer, resumePosition, takeRemotePosition } from './usePlayer'
+import { forgetRemotePosition, resumePosition, takeRemotePlaces, takeRemotePosition, usePlayer } from './usePlayer'
 
 describe('usePlayer', () => {
   beforeEach(() => {
@@ -1401,6 +1403,102 @@ describe('position across switches', () => {
     } finally {
       authState.loggedIn = false
     }
+  })
+
+  describe('a book in a folder of the device', () => {
+    const FOLDER = 'fs:Кобзар'
+    const files = threeTracks.map((t) => ({ ...t, path: `Audiobooks/Кобзар/${t.filename}` }))
+    const shelf = {
+      id: FOLDER,
+      title: 'Кобзар',
+      author: '',
+      folderPath: 'Audiobooks/Кобзар',
+      tracks: files,
+      sizeBytes: 3,
+      synced: false,
+      addedAt: '',
+    }
+    const there = { track_index: 2, position: 33, updated: '2026-12-20T10:00:00Z' }
+
+    beforeEach(() => {
+      usePlayer().closePlayer()
+      localStorage.removeItem(`leerio_pos_${FOLDER}`)
+      localStorage.setItem('leerio_fs_books', JSON.stringify({ [FOLDER]: shelf }))
+      authState.loggedIn = true
+      vi.mocked(api.setPlaybackPosition).mockClear()
+      vi.mocked(api.getPlaybackPosition).mockReset().mockResolvedValue(there)
+    })
+    afterEach(() => {
+      authState.loggedIn = false
+      vi.mocked(api.getPlaybackPosition).mockReset().mockResolvedValue({ track_index: 0, position: 0 })
+    })
+
+    it('its place goes to the account', async () => {
+      const p = usePlayer()
+      p.currentBook.value = book(FOLDER, 'Кобзар')
+      p.tracks.value = files
+      p.currentTrackIndex.value = 1
+      p.currentTime.value = 12
+      p.isLoading.value = false
+      appCloses()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(vi.mocked(api.setPlaybackPosition).mock.calls).toEqual([
+        [FOLDER, 1, 12, files[1]!.filename, expect.any(String)],
+      ])
+    })
+
+    it('after the app was installed again, the places come with the first sync, the ones here being newer stay', async () => {
+      localStorage.setItem(
+        'leerio_pos_fs:Інша',
+        JSON.stringify({ track_index: 0, position: 1, updated: '2026-12-21T10:00:00Z' }),
+      )
+      await takeRemotePlaces({ [FOLDER]: there.updated, 'fs:Інша': there.updated, '7': there.updated })
+      expect(vi.mocked(api.getPlaybackPosition).mock.calls.map(([id]) => id)).toEqual([FOLDER])
+      expect(saved(FOLDER)).toMatchObject(there)
+    })
+
+    it('it opens where another device stopped', async () => {
+      const p = usePlayer()
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      expect([p.currentTrackIndex.value, p.currentTime.value]).toEqual([2, 33])
+    })
+
+    it('a slow connection does not hold it', async () => {
+      vi.mocked(api.getPlaybackPosition).mockImplementation(
+        (_id, signal) => new Promise((_, no) => signal!.addEventListener('abort', () => no(new Error('aborted')))),
+      )
+      const p = usePlayer()
+      const opened = p.loadBook(book(FOLDER, 'Кобзар'), 1, false)
+      await opened
+      expect(p.currentTrackIndex.value).toBe(1)
+      const again = p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      await vi.advanceTimersByTimeAsync(1500)
+      await again
+      expect(p.tracks.value).toHaveLength(3)
+    })
+
+    it('forgotten: the place that is on its way comes first', async () => {
+      const order: string[] = []
+      vi.mocked(api.setPlaybackPosition).mockImplementationOnce(async () => {
+        await new Promise((r) => setTimeout(r, 100))
+        order.push('saved')
+        return { ok: true }
+      })
+      vi.mocked(api.forgetPlaybackPosition).mockImplementationOnce(async () => {
+        order.push('forgotten')
+        return { ok: true }
+      })
+      const p = usePlayer()
+      p.currentBook.value = book(FOLDER, 'Кобзар')
+      p.tracks.value = files
+      p.currentTime.value = 12
+      p.isLoading.value = false
+      p.closePlayer()
+      const done = forgetRemotePosition(FOLDER)
+      await vi.advanceTimersByTimeAsync(100)
+      await done
+      expect(order).toEqual(['saved', 'forgotten'])
+    })
   })
 
   it('prefers a newer local position over an older online position', async () => {

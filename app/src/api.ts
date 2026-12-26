@@ -113,14 +113,16 @@ function put<T>(path: string, body: unknown): Promise<T> {
     return Promise.resolve({ ok: true } as T)
   }
   queue.forget(apiUrl(path))
-  return request<T>(path, { method: 'PUT', body: JSON.stringify(body) }).catch((error: unknown) => {
-    // A link can fail while navigator.onLine is still true. Playback writes are timestamped and idempotent.
-    if (path.endsWith('/playback') && error instanceof TypeError) {
-      queue.enqueue('PUT', apiUrl(path), body)
-      return { ok: true } as T
-    }
-    throw error
-  })
+  return request<T>(path, { method: 'PUT', body: JSON.stringify(body) }).catch(onceConnected<T>('PUT', path, body))
+}
+
+/** A link can fail while navigator.onLine is still true. Playback writes are timestamped and idempotent. */
+function onceConnected<T>(method: string, path: string, body?: unknown) {
+  return (error: unknown): T => {
+    if (!path.endsWith('/playback') || !(error instanceof TypeError)) throw error
+    useOfflineQueue().enqueue(method, apiUrl(path), body)
+    return { ok: true } as T
+  }
 }
 
 function del<T>(path: string): Promise<T> {
@@ -132,7 +134,7 @@ function del<T>(path: string): Promise<T> {
     return Promise.resolve({ ok: true } as T)
   }
   queue.forget(apiUrl(path))
-  return request<T>(path, { method: 'DELETE' })
+  return request<T>(path, { method: 'DELETE' }).catch(onceConnected<T>('DELETE', path))
 }
 
 /** The browser asks for sound and covers by itself, without our headers, and keeps them by the address */
@@ -174,6 +176,9 @@ import type {
   YouTubeResolveResult,
 } from './types'
 
+/** A folder may have any name; the offline queue keeps addresses with the colon as it is */
+const placePath = (bookId: string) => `/books/${encodeURIComponent(bookId).replace(/%3A/g, ':')}/playback`
+
 export const api = {
   // Config
   getConstants: () => get<Constants>('/config/constants'),
@@ -196,9 +201,11 @@ export const api = {
   // Audio / Playback
   getBookTracks: (bookId: string) => get<TrackList>(`/books/${bookId}/tracks`),
   getPlaybackPosition: (bookId: string, signal?: AbortSignal) =>
-    request<PlaybackPosition>(`/books/${bookId}/playback`, { signal }),
+    request<PlaybackPosition>(placePath(bookId), { signal }),
   setPlaybackPosition: (bookId: string, trackIndex: number, position: number, filename = '', updated?: string) =>
-    put<{ ok: boolean }>(`/books/${bookId}/playback`, { track_index: trackIndex, position, filename, updated }),
+    put<{ ok: boolean }>(placePath(bookId), { track_index: trackIndex, position, filename, updated }),
+
+  forgetPlaybackPosition: (bookId: string) => del<{ ok: boolean }>(placePath(bookId)),
 
   // History
   getHistory: (params?: Record<string, string>) => {

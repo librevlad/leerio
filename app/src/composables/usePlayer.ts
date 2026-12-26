@@ -7,7 +7,7 @@ import { timeOf } from '../utils/serverTime'
 import { ownDataInPlace } from '../utils/sessionAccount'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving } from './useAccountData'
-import { isCatalogBook, isServerBook, useLocalData } from './useLocalData'
+import { hasServerRecords, isFolderBook, isPersonal, useLocalData } from './useLocalData'
 import { syncRecords } from './useRecords'
 import { useBookStatus } from './useBookStatus'
 import { useNetwork } from './useNetwork'
@@ -85,6 +85,8 @@ let audio: HTMLAudioElement | null = null
 let activeEdition: string | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 const sentProgress = new Map<string, number>()
+/** The last place on its way to the server */
+let placeSent: Promise<unknown> = Promise.resolve()
 const pendingServerSaves = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>()
 let isSeeking = false
 let activeSessionBook: string | null = null
@@ -553,9 +555,7 @@ function savePosition() {
     // localStorage full
   }
 
-  // A local file path is never a cross-device identity. Only opted-in, verified editions sync.
-  const remoteId = bookId.startsWith('fs:') ? activeEdition : bookId.startsWith('lb:') ? null : bookId
-  if (!remoteId) return
+  if (bookId.startsWith('lb:')) return
   // Mid-switch the track list may still be the previous book's: the server gets the next save
   if (pending) return
 
@@ -566,12 +566,15 @@ function savePosition() {
 
   // Keep independent, bounded-latency saves per book and account.
   const account = auth.user?.value?.user_id
-  const key = JSON.stringify([account, remoteId])
-  const filename = bookId.startsWith('fs:') ? '' : currentTrack.value.filename
+  const key = JSON.stringify([account, bookId])
+  const { filename } = currentTrack.value
+  // Another device knows the same files by their edition, whatever the folder is called there
+  const edition = isFolderBook(bookId) ? activeEdition : null
   const send = () => {
     if (!auth.isLoggedIn.value || auth.user?.value?.user_id !== account) return
-    api.setPlaybackPosition(remoteId, trackIdx, pos, filename, snapshot.updated).catch(() => {})
-    if (pct > 0 && isCatalogBook(bookId) && sentProgress.get(key) !== pct) {
+    placeSent = api.setPlaybackPosition(bookId, trackIdx, pos, filename, snapshot.updated).catch(() => {})
+    if (edition) api.setPlaybackPosition(edition, trackIdx, pos, '', snapshot.updated).catch(() => {})
+    if (pct > 0 && hasServerRecords(bookId) && sentProgress.get(key) !== pct) {
       sentProgress.set(key, pct)
       void syncRecords(['progress'])
     }
@@ -610,7 +613,7 @@ function finishBook() {
 
 // The next person must not receive this one's place
 onAccountLeaving(() => {
-  if (currentBook.value && isServerBook(currentBook.value.id)) closePlayer()
+  if (currentBook.value && isPersonal(currentBook.value.id)) closePlayer()
 })
 
 // Save position when user closes/refreshes tab — never lose progress
@@ -865,6 +868,20 @@ export function resumePosition(bookId: string): ResumePlace | null {
   return savedPosition(bookId)
 }
 
+/** Places of folders the server has newer than here: the app was installed again, or another device went further */
+export async function takeRemotePlaces(places: Record<string, string>): Promise<void> {
+  for (const [bookId, updated] of Object.entries(places)) {
+    if (!isFolderBook(bookId) || timeOf(updated) <= timeOf(storedPosition(bookId)?.updated)) continue
+    await takeRemotePosition(bookId).catch(() => {}) // the next sync tries again
+  }
+}
+
+/** The book is deleted together with its place. The one that is on its way must not come after that. */
+export async function forgetRemotePosition(bookId: string): Promise<void> {
+  await placeSent
+  await api.forgetPlaybackPosition(bookId)
+}
+
 /** The server answers with a zero place for a book that was never started */
 async function remotePosition(bookId: string, signal?: AbortSignal): Promise<PlaybackPosition | undefined> {
   const place = await api.getPlaybackPosition(bookId, signal)
@@ -1008,24 +1025,23 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       currentTrackIndex.value = 0
 
       let place = restorePosition(book.id, startTrackIndex, startSeconds)
-      if (fsMeta.edition) {
-        const verified = await validatedEdition(fsMeta)
+      let placeUpdated = storedPosition(book.id)?.updated
+      if (fsMeta.edition) activeEdition = await validatedEdition(fsMeta)
+      if (loadOpId !== opId) return
+      if (startTrackIndex === undefined && useAuth().isLoggedIn.value && isOnline.value) {
+        const controller = new AbortController()
+        // The sound is here: a slow connection does not hold it
+        const timeout = setTimeout(() => controller.abort(), 1500)
+        const known = [book.id, ...(activeEdition ? [activeEdition] : [])]
+        const places = await Promise.all([
+          localData.getPosition(book.id).catch(() => undefined),
+          ...known.map((id) => remotePosition(id, controller.signal).catch(() => undefined)),
+        ]).finally(() => clearTimeout(timeout))
         if (loadOpId !== opId) return
-        activeEdition = verified
-        if (verified && startTrackIndex === undefined && useAuth().isLoggedIn.value && isOnline.value) {
-          const controller = new AbortController()
-          const timeout = setTimeout(() => controller.abort(), 1500)
-          try {
-            const [remote, cached] = await Promise.all([
-              remotePosition(verified, controller.signal).catch(() => undefined),
-              localData.getPosition(book.id).catch(() => undefined),
-            ])
-            const selected = newestPosition(newestPosition(storedPosition(book.id), cached), remote)
-            if (selected && selected.track_index < tracks.value.length) place = placeOf(selected)
-          } finally {
-            clearTimeout(timeout)
-          }
-          if (loadOpId !== opId) return
+        const selected = places.reduce(newestPosition, storedPosition(book.id))
+        if (selected && selected.track_index < tracks.value.length) {
+          place = placeOf(selected)
+          placeUpdated = selected.updated
         }
       }
 
@@ -1037,7 +1053,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         if (startTrackIndex === undefined) {
           const saved = await nativePlayback.saved({ bookId: book.id }).catch(() => undefined)
           if (loadOpId !== opId) return
-          const updated = timeOf(storedPosition(book.id)?.updated)
+          const updated = timeOf(placeUpdated)
           if (
             saved?.track !== undefined &&
             saved.ms !== undefined &&

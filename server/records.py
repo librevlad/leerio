@@ -4,13 +4,19 @@ A device reads all of it at once with the version of each record, puts it togeth
 has to change along with the version it has read. A record that has another version by then is not written: another
 device was first, and the sender reads again and puts its change together with that one. There is no other way to
 write a record, so no device replaces what it has not seen.
+
+A book is a number of the catalog, or a folder with sound on the listener's own device, `fs:` and the name of the
+folder. Of such a book the server knows only what the listener keeps about it: installed again, the app finds the same
+folder and takes the records back.
 """
 
+import json
+import re
 import sqlite3
 from collections.abc import Iterable
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError
 
 from . import db
 from .core import BOOK_STATUSES
@@ -18,8 +24,8 @@ from .core import BOOK_STATUSES
 
 class Write(BaseModel):
     kind: str
-    # Number of the book, or the name of a bookmark, a quote, a collection
-    key: str = Field(min_length=1, max_length=64)
+    # The book, or the name of a bookmark, a quote, a collection
+    key: str = Field(min_length=1, max_length=2100)
     # The version this one takes the place of, None where the server had no such record
     expected: str | None = None
     # What the device will know its write by, should the answer be lost
@@ -35,6 +41,14 @@ class Moved(Exception):
 ALL_KINDS = ("statuses", "notes", "tags", "ratings", "progress", "bookmarks", "quotes", "collections", "settings")
 
 
+# A name as long as one of a file may be, or the whole path in hex where two folders have one name
+_FOLDER_BOOK = re.compile(r"fs:([^\x00-\x1f]{1,255}|path:([0-9a-f]{2}){1,1024})")
+
+
+def is_folder_book(book: str | int) -> bool:
+    return isinstance(book, str) and bool(_FOLDER_BOOK.fullmatch(book))
+
+
 # ── Reading ───────────────────────────────────────────────────────
 
 
@@ -48,6 +62,9 @@ _BY_BOOK = {
 }
 
 
+_BOOK_KINDS = {*_BY_BOOK, "tags"}
+
+
 def _values(conn: sqlite3.Connection, user_id: str, kind: str, key: str | None = None) -> dict[str, dict]:
     """Key → value, and the time kept in the row itself, for rows older than versions are. Only `key`, if given."""
 
@@ -55,11 +72,14 @@ def _values(conn: sqlite3.Connection, user_id: str, kind: str, key: str | None =
         only, params = ("", (user_id,)) if key is None else (f" AND {column} = ?", (user_id, key))
         return conn.execute(f"{sql}{only} ORDER BY {order}", params)
 
+    if kind in _BOOK_KINDS:
+        folders = rows(f"SELECT * FROM user_folder_records WHERE kind = '{kind}' AND user_id = ?", "book", "book")
+        kept = {r["book"]: {"value": json.loads(r["value"]), "updated": None} for r in folders}
     if kind in _BY_BOOK:
         found = rows(_BY_BOOK[kind], "book_id", "updated")
-        return {str(r["key"]): {"value": r["value"], "updated": r["updated"]} for r in found}
+        return kept | {str(r["key"]): {"value": r["value"], "updated": r["updated"]} for r in found}
     if kind == "tags":
-        tags: dict[str, dict] = {}
+        tags: dict[str, dict] = kept
         for r in rows("SELECT book_id, tag FROM user_tags WHERE user_id = ?", "book_id", "rowid"):
             tags.setdefault(str(r["book_id"]), {"value": [], "updated": None})["value"].append(r["tag"])
         return tags
@@ -90,11 +110,15 @@ def _quote(row: sqlite3.Row) -> dict:
 
 
 def _collection(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
-    books = conn.execute("SELECT book_id FROM collection_books WHERE collection_id = ? ORDER BY rowid", (row["id"],))
+    rows = conn.execute("SELECT book_id FROM collection_books WHERE collection_id = ? ORDER BY rowid", (row["id"],))
+    books = [r["book_id"] for r in rows]
+    # Folders stand at the places they were put at
+    for place, folder in json.loads(row["folders"] or "[]"):
+        books.insert(place, folder)
     return {
         "name": row["name"],
         "description": row["description"],
-        "books": [b["book_id"] for b in books],
+        "books": books,
         "ts": row["created_at"],
     }
 
@@ -143,6 +167,23 @@ def of_book(user_id: str, book_id: int) -> dict[str, Any]:
 def _has_book(conn: sqlite3.Connection, user_id: str, book_id: str | int) -> bool:
     visible, params = db._visibility_filter(user_id)
     return bool(conn.execute(f"SELECT 1 FROM books WHERE id = ? AND {visible}", (book_id, *params)).fetchone())
+
+
+def _knows(conn: sqlite3.Connection, user_id: str, book: str | int) -> bool:
+    return is_folder_book(book) or _has_book(conn, user_id, book)
+
+
+def _put_of_folder(conn: sqlite3.Connection, user_id: str, kind: str, book: str, value: Any):
+    if value is None or value == []:
+        conn.execute(
+            "DELETE FROM user_folder_records WHERE user_id = ? AND kind = ? AND book = ?", (user_id, kind, book)
+        )
+        return
+    conn.execute(
+        """INSERT INTO user_folder_records (user_id, kind, book, value) VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id, kind, book) DO UPDATE SET value = excluded.value""",
+        (user_id, kind, book, json.dumps(value, ensure_ascii=False)),
+    )
 
 
 def _put_row(conn: sqlite3.Connection, table: str, column: str, user_id: str, key: str, value: Any, timed: bool):
@@ -250,8 +291,17 @@ def _drop_entry(conn: sqlite3.Connection, table: str, user_id: str, uid: str):
     conn.execute(f"DELETE FROM {table} WHERE user_id = ? AND uid = ?", (user_id, uid))
 
 
+def _check_folder(book: str) -> str:
+    if not is_folder_book(book):
+        raise ValueError("Neither a number nor a folder")
+    return book
+
+
+Book = int | Annotated[str, AfterValidator(_check_folder)]
+
+
 class Bookmark(BaseModel):
-    book_id: int
+    book_id: Book
     track: int = Field(ge=0)
     time: float = Field(ge=0, allow_inf_nan=False)
     note: str = ""
@@ -262,14 +312,14 @@ class Quote(BaseModel):
     text: str = Field(min_length=1, max_length=100_000)
     book: str
     author: str = ""
-    book_id: int | None = None
+    book_id: Book | None = None
     ts: str = Field("", max_length=40)
 
 
 class Collection(BaseModel):
     name: str
     description: str = ""
-    books: list[int] = []
+    books: list[Book] = []
     ts: str = Field("", max_length=40)
 
 
@@ -295,19 +345,21 @@ def _put_quote(conn: sqlite3.Connection, user_id: str, uid: str, quote: Quote | 
 def _put_collection(conn: sqlite3.Connection, user_id: str, uid: str, collection: Collection | None):
     if collection is None:
         return _drop_entry(conn, "user_collections", user_id, uid)
-    columns = collection.model_dump(include={"name", "description"}) | {"updated": db.now(conn)}
+    # A book may be deleted while a phone was offline: OR IGNORE does not cover foreign keys
+    books = [b for b in dict.fromkeys(collection.books) if _knows(conn, user_id, b)]
+    folders = [(place, b) for place, b in enumerate(books) if is_folder_book(b)]
+    columns = collection.model_dump(include={"name", "description"}) | {
+        "updated": db.now(conn),
+        "folders": json.dumps(folders, ensure_ascii=False),
+    }
     entry_id = _put_entry(
         conn, "user_collections", user_id, uid, columns | ({"created_at": collection.ts} if collection.ts else {})
     )
     conn.execute("DELETE FROM collection_books WHERE collection_id = ?", (entry_id,))
-    # A book may be deleted while a phone was offline: OR IGNORE does not cover foreign keys
-    visible, params = db._visibility_filter(user_id)
-    for book_id in collection.books:
-        conn.execute(
-            "INSERT OR IGNORE INTO collection_books (collection_id, book_id)"
-            f" SELECT ?, id FROM books WHERE id = ? AND {visible}",
-            (entry_id, book_id, *params),
-        )
+    conn.executemany(
+        "INSERT INTO collection_books (collection_id, book_id) VALUES (?, ?)",
+        [(entry_id, b) for b in books if not is_folder_book(b)],
+    )
 
 
 # Kind → the shape of its value and the way it is written
@@ -342,10 +394,13 @@ def _write(conn: sqlite3.Connection, user_id: str, write: Write) -> dict:
             return {"refused": True}
         book = value.book_id if write.kind == "bookmarks" else None if write.kind in _LISTS else write.key
         # Gone from the catalog while the phone was offline
-        if book is not None and not _has_book(conn, user_id, book):
+        if book is not None and not _knows(conn, user_id, book):
             return {"refused": True}
     before = _value(conn, user_id, write)
-    put(conn, user_id, write.key, value)
+    if write.kind in _BOOK_KINDS and is_folder_book(write.key):
+        _put_of_folder(conn, user_id, write.kind, write.key, value)
+    else:
+        put(conn, user_id, write.key, value)
     kept = _value(conn, user_id, write)
     # A device tells of a book in a collection again until this server has it: that alone is no change
     if write.expected and kept == before:

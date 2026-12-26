@@ -1,10 +1,11 @@
 /** Brings this device and the server together: at the sign-in and every time the connection returns */
 import { watch } from 'vue'
 import { useAuth } from './useAuth'
-import { isServerBook, useLocalData } from './useLocalData'
+import { isPersonal, useLocalData } from './useLocalData'
 import { onReconnectPermanent } from './useNetwork'
 import { meetServer } from './useServerNumbers'
 import { useOfflineQueue } from './useOfflineQueue'
+import { takeRemotePlaces } from './usePlayer'
 import { sides, syncRecords, takeFormerRequests } from './useRecords'
 import { api } from '../api'
 import type { ServerRecord } from '../types'
@@ -97,13 +98,19 @@ async function syncSettings() {
   if (!localStorage.getItem(STORAGE.PLAYBACK_RATE)) saveBookRate(undefined, settings.playback_speed)
 }
 
-/** Places in books this server does not have, or has as they were before. The newer ones there are taken by the player. */
+/**
+ * Places in books this server does not have, or has as they were before. The newer ones there are taken by the player
+ * when a book is opened; those of folders at once, as they are listened to without a connection.
+ */
 async function syncPlaces() {
   const { places } = await api.getRecords(['places'])
   for (const [bookId, place] of Object.entries(await useLocalData().getPositions())) {
-    if (!isServerBook(bookId) || isAbsentBook(bookId) || timeOf(place.updated) <= timeOf(places[bookId])) continue
+    if (!isPersonal(bookId) || isAbsentBook(bookId)) continue
+    // Early versions did not write down when: such a place is better than none
+    if (bookId in places && timeOf(place.updated) <= timeOf(places[bookId])) continue
     await api
-      .setPlaybackPosition(bookId, place.track_index, place.position, place.filename, place.updated!)
+      .setPlaybackPosition(bookId, place.track_index, place.position, place.filename, place.updated ?? undefined)
       .catch(() => {}) // the next sync tries again
   }
+  await takeRemotePlaces(places)
 }

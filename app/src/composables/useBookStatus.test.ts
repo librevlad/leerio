@@ -30,7 +30,6 @@ describe('useBookStatus', () => {
     ['fs:Books/Kobzar', false],
     ['lb:uuid', false],
     ['7', false],
-    ['fs:Books/Kobzar', true],
     ['lb:uuid', true],
     ['ub:u1:slug', true],
   ])('%s, signed in: %s: kept on the device, the server is not asked', async (id, signedIn) => {
@@ -40,6 +39,14 @@ describe('useBookStatus', () => {
     await saveStatus(id, undefined)
     expect(await statusOf(id)).toBeUndefined()
     expect(server.api.writeRecords).not.toHaveBeenCalled()
+  })
+
+  it('a book in a folder of the device: the device answers, and the account keeps it', async () => {
+    loggedIn.value = true
+    await saveStatus('fs:Kobzar', 'reading')
+    await syncRecords(['statuses'])
+    expect(server.data.statuses).toEqual({ 'fs:Kobzar': 'reading' })
+    expect(await statusOf('fs:Kobzar')).toBe('reading')
   })
 
   it('a catalog book of a signed-in listener follows the server', async () => {
