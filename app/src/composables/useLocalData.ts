@@ -514,7 +514,7 @@ export const renumber = (books: Book[], server: string | null): Promise<Map<stri
 /** Books of the last catalog that are not in this one: their numbers still say what they are */
 async function droppedFrom(books: Book[]): Promise<Book[]> {
   const here = new Set(books.map(({ id }) => id))
-  return (await readCatalog()).filter(({ id }) => !here.has(id))
+  return [...answeredBooks(), ...(await readCatalog())].filter(({ id }) => !here.has(id))
 }
 
 /** What was put aside says what its numbers mean. Earlier versions did not write that down: they are those of here */
