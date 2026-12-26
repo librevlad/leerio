@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import { STORAGE } from '../constants/storage'
 import type { FsBookMeta } from '../types'
 import { bookRate } from './listeningPreferences'
+import { chapterHere } from './places'
 
 export interface NativePlaybackState {
   bookId: string
@@ -62,16 +63,17 @@ export function nativeCatalog(
     let position: { track: number; ms: number; updated: number } | undefined
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE.POSITION_PREFIX + book.id) || 'null')
+      const track = raw ? chapterHere(raw, book.tracks) : undefined
       if (
         raw &&
         Number.isInteger(raw.track_index) &&
         raw.track_index >= 0 &&
-        raw.track_index < book.tracks.length &&
+        track !== undefined &&
         Number.isFinite(raw.position) &&
         raw.position >= 0 &&
         Number.isFinite(Date.parse(raw.updated))
       ) {
-        position = { track: raw.track_index, ms: Math.round(raw.position * 1000), updated: Date.parse(raw.updated) }
+        position = { track, ms: Math.round(raw.position * 1000), updated: Date.parse(raw.updated) }
       }
     } catch {
       // A damaged position never invalidates the library.

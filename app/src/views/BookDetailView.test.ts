@@ -28,14 +28,17 @@ const player = vi.hoisted(() => ({
   closePlayer: vi.fn(),
   togglePlay: vi.fn(),
   reorderTracks: vi.fn(),
+  returnToFormer: vi.fn(),
 }))
 const current = ref<{ id: string } | null>(null)
 const place = ref<{ trackIndex: number; seekPos: number; finished?: boolean } | null>(null)
+const former = vi.hoisted(() => ({ value: null as { trackIndex: number; seekPos: number } | null }))
 const forgetPlaceElsewhere = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('../composables/usePlayer', () => ({
   usePlayer: () => ({ ...player, currentBook: current, currentTrackIndex: ref(0), isPlaying: ref(false) }),
   resumePosition: () => place.value,
   takeRemotePosition: async () => {},
+  formerPosition: () => former.value,
   forgetPlaceElsewhere,
 }))
 
@@ -246,6 +249,17 @@ describe('a finished book', () => {
     await play.trigger('click')
     expect(player.togglePlay).toHaveBeenCalledTimes(1)
   })
+})
+
+it('the place that gave way to another one is a tap away', async () => {
+  api.getBook.mockResolvedValue({ ...meta, id: '7', mp3_count: 5 })
+  expect((await openPage('7')).find('[data-testid="former-place"]').exists()).toBe(false)
+  former.value = { trackIndex: 2, seekPos: 1233 }
+  const back = (await openPage('7')).get('[data-testid="former-place"]')
+  expect(back.text()).toBe('Вернуться · Трек 3 из 5 · 20:33')
+  await back.trigger('click')
+  expect(player.returnToFormer).toHaveBeenCalledWith(expect.objectContaining({ id: '7' }))
+  former.value = null
 })
 
 describe('deleting a book', () => {

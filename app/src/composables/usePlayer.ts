@@ -1,10 +1,22 @@
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { api, audioUrl } from '../api'
 import { useDownloads } from './useDownloads'
 import { useAuth } from './useAuth'
 import { validatedEdition } from '../utils/audioEdition'
 import { timeOf } from '../utils/serverTime'
-import { ownDataInPlace } from '../utils/sessionAccount'
+import {
+  adopted,
+  apartFrom,
+  chapterHere,
+  formerSpot,
+  goOn,
+  heardBetween,
+  isNear,
+  isUnsent,
+  spotOf,
+  taken,
+} from '../utils/places'
+import { ownDataInPlace, sessionAccount } from '../utils/sessionAccount'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving, onAccountLeft } from './useAccountData'
 import { hasServerRecords, isFolderBook, isPersonal, useLocalData } from './useLocalData'
@@ -14,7 +26,7 @@ import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
 import { useFileScanner } from './useFileScanner'
 import { useTracking } from './useTelemetry'
-import type { Book, Track, PlaybackPosition } from '../types'
+import type { Book, Track, PlaybackPosition, Spot } from '../types'
 import { STORAGE } from '../constants/storage'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
@@ -208,7 +220,7 @@ function adoptNativeState(state: NativePlaybackState) {
     }
     if (changedBook || changedTrack || changedPlay || Date.now() - lastNativeSave >= 1000) {
       lastNativeSave = Date.now()
-      if (!isSeeking) savePosition()
+      if (!isSeeking) savePosition(changedBook)
     }
   }
 }
@@ -523,7 +535,11 @@ function rememberLastPlayed({ id, title, author }: Pick<Book, 'id' | 'title' | '
   }
 }
 
-function savePosition() {
+/** When listening was last written down */
+let heardTo = { bookId: '', at: 0, isPlaying: false }
+
+/** `unwatched`: it went on without this window */
+function savePosition(unwatched = false) {
   if (!currentBook.value || !currentTrack.value || !ownDataInPlace()) return
   const pending = pendingPosition?.bookId === currentBook.value.id ? pendingPosition : null
   // Don't save position 0 during loading — seek hasn't happened yet
@@ -535,26 +551,26 @@ function savePosition() {
   const pos = pending ? pending.position : currentTime.value
   if (!Number.isInteger(trackIdx) || trackIdx < 0 || !Number.isFinite(pos) || pos < 0) return
   const previous = storedPosition(bookId)
+  const { filename } = tracks.value[trackIdx] ?? currentTrack.value
+  const now = Date.now()
+  const wasPlaying = isPlaying.value && heardTo.isPlaying && heardTo.bookId === bookId
+  const watched = wasPlaying ? Math.min(60, (now - heardTo.at) / 1000) : 0
+  heardTo = { bookId, at: now, isPlaying: isPlaying.value }
   const unchanged = previous?.track_index === trackIdx && previous.position === pos
-  const snapshot = {
-    track_index: trackIdx,
-    position: pos,
-    updated: unchanged && previous?.updated ? previous.updated : new Date().toISOString(),
-    ...(bookFinished.value && { finished: true }),
-  }
-  localData.setPosition(bookId, snapshot).catch(() => {})
+  const spot = { track_index: trackIdx, position: pos, filename, updated: new Date(now).toISOString() }
+  const snapshot: PlaybackPosition =
+    unchanged && previous?.updated
+      ? { ...previous, filename, finished: undefined }
+      : goOn(previous, spot, unwatched ? heardBetween(previous, spot) : watched)
+  if (bookFinished.value) snapshot.finished = true
+  else delete snapshot.finished
 
   const pct = bookFinished.value ? 100 : Math.round(overallProgress.value)
   if (pct > 0) {
     localData.setProgress(bookId, pct).catch(() => {})
   }
 
-  // Always save to localStorage for instant recovery
-  try {
-    localStorage.setItem(`${STORAGE.POSITION_PREFIX}${currentBook.value.id}`, JSON.stringify(snapshot))
-  } catch {
-    // localStorage full
-  }
+  keepPlace(bookId, snapshot)
 
   if (bookId.startsWith('lb:')) return
   // Mid-switch the track list may still be the previous book's: the server gets the next save
@@ -568,13 +584,14 @@ function savePosition() {
   // Keep independent, bounded-latency saves per book and account.
   const account = auth.user?.value?.user_id
   const key = JSON.stringify([account, bookId])
-  const { filename } = currentTrack.value
   // Another device knows the same files by their edition, whatever the folder is called there
   const edition = isFolderBook(bookId) ? activeEdition : null
   const send = () => {
-    if (!auth.isLoggedIn.value || auth.user?.value?.user_id !== account) return
-    placeSent = api.setPlaybackPosition(bookId, trackIdx, pos, filename, snapshot.updated).catch(() => {})
-    if (edition) api.setPlaybackPosition(edition, trackIdx, pos, '', snapshot.updated).catch(() => {})
+    if (!auth.isLoggedIn.value || auth.user?.value?.user_id !== account || !ownDataInPlace()) return
+    const place = storedPosition(bookId)
+    if (!place || !isUnsent(place)) return
+    placeSent = meetPlace(bookId, { place }).catch(() => {})
+    if (edition) placeSent = placeSent.then(() => sendToEdition(edition, bookId, place)).catch(() => {})
     if (pct > 0 && hasServerRecords(bookId) && sentProgress.get(key) !== pct) {
       sentProgress.set(key, pct)
       void syncRecords(['progress'])
@@ -595,7 +612,7 @@ function savePosition() {
 
 function startSaveTimer() {
   stopSaveTimer()
-  saveTimer = setInterval(savePosition, 1_000)
+  saveTimer = setInterval(() => savePosition(), 1_000)
 }
 
 /** The place at the end of the last chapter stays marked as finished until the listener leaves it */
@@ -627,22 +644,28 @@ onAccountLeft(() => forgetNativePlaces())
 /** What was listened to in the car while the app was closed */
 export async function takeNativePlaces(): Promise<void> {
   if (!nativeEnabled()) return
-  for (const { id: bookId, tracks } of Object.values(useFileScanner().fsBooks.value)) {
-    const { track, ms = -1, updated = 0 } = await nativePlayback.saved({ bookId }).catch(() => ({}) as NativePlace)
-    if (track === undefined || !tracks[track] || ms < 0 || updated <= timeOf(storedPosition(bookId)?.updated)) continue
-    if (currentBook.value?.id === bookId || !ownDataInPlace()) continue
-    const position = ms / 1000
-    const finished = track === tracks.length - 1 && position >= (tracks[track].duration || Infinity) - CHAPTER_END
-    const place: PlaybackPosition = { track_index: track, position, updated: new Date(updated).toISOString() }
-    if (finished) place.finished = true
-    localStorage.setItem(`${STORAGE.POSITION_PREFIX}${bookId}`, JSON.stringify(place))
-    placesTaken.value++
+  for (const { id, tracks } of Object.values(useFileScanner().fsBooks.value)) {
+    if (currentBook.value?.id !== id) await takeNativePlace(id, tracks)
   }
+}
+
+async function takeNativePlace(bookId: string, tracks: Track[]) {
+  const { track, ms = -1, updated = 0 } = await nativePlayback.saved({ bookId }).catch(() => ({}) as NativePlace)
+  const previous = storedPosition(bookId)
+  if (track === undefined || !tracks[track] || !Number.isFinite(ms) || ms < 0) return
+  if (updated <= timeOf(previous?.updated) || !ownDataInPlace()) return
+  const position = ms / 1000
+  const { filename, duration } = tracks[track]
+  const spot = { track_index: track, position, filename, updated: new Date(updated).toISOString() }
+  const place = goOn(previous, spot, heardBetween(previous, spot))
+  if (track === tracks.length - 1 && position >= (duration || Infinity) - CHAPTER_END) place.finished = true
+  keepPlace(bookId, place)
+  placesTaken.value++
 }
 
 // Save position when user closes/refreshes tab — never lose progress
 if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', savePosition)
+  window.addEventListener('beforeunload', () => savePosition())
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') savePosition()
   })
@@ -861,22 +884,155 @@ function storedPosition(bookId: string): PlaybackPosition | undefined {
   }
 }
 
+/** Both storages, as each may refuse */
+function keepPlace(bookId: string, place: PlaybackPosition) {
+  localData.setPosition(bookId, place).catch(() => {})
+  try {
+    localStorage.setItem(`${STORAGE.POSITION_PREFIX}${bookId}`, JSON.stringify(place))
+  } catch {
+    // localStorage full
+  }
+}
+
+const keptPlace = async (bookId: string) =>
+  newestPosition(storedPosition(bookId), await localData.getPosition(bookId).catch(() => undefined))
+
+/** The place among the chapters that are here: a folder may hold others than on another device */
+function here<T extends Spot>(bookId: string, spot: T | null | undefined): T | undefined {
+  const files = spot && isFolderBook(bookId) ? useFileScanner().getFsBook(bookId)?.tracks : undefined
+  if (!spot || !files) return spot ?? undefined
+  const track_index = chapterHere(spot, files)
+  return track_index === undefined ? undefined : { ...spot, track_index }
+}
+
 /** Saved listening position. null if the book was never started. */
 export function savedPosition(bookId: string): ResumePlace | null {
-  const saved = storedPosition(bookId)
+  const saved = here(bookId, storedPosition(bookId))
   return saved ? placeOf(saved) : null
 }
 
 /** Grows when a place comes from the server */
 const placesTaken = ref(0)
 
-/** Listened to further on another device: the place kept here follows, so that the labels tell the truth */
-export async function takeRemotePosition(bookId: string): Promise<void> {
-  const remote = await remotePosition(bookId)
-  if (!remote || currentBook.value?.id === bookId || !ownDataInPlace()) return
-  if (newestPosition(storedPosition(bookId), remote) !== remote) return
-  localStorage.setItem(`${STORAGE.POSITION_PREFIX}${bookId}`, JSON.stringify(remote))
+interface MeetOptions {
+  signal?: AbortSignal
+  /** What to send; without it, what is kept here and was not sent yet */
+  place?: PlaybackPosition
+  /** The server has lost what it was sent */
+  again?: boolean
+  /** The player asks before it goes to the place itself */
+  opening?: boolean
+}
+
+/**
+ * This device and the server come to one place in the book: what was listened to here is sent, and the server says
+ * which place stays.
+ */
+export async function meetPlace(bookId: string, options: MeetOptions = {}): Promise<void> {
+  const { signal, again = false, opening = false } = options
+  const account = sessionAccount()
+  let sent = options.place ?? (await keptPlace(bookId))
+  if (sent && !again && !isUnsent(sent)) sent = undefined
+  if (sent && !sent.by) keepPlace(bookId, (sent = { ...sent, by: crypto.randomUUID() }))
+  const answer = sent
+    ? await api.setPlaybackPosition(bookId, sent, signal)
+    : await api.getPlaybackPosition(bookId, signal)
+  const mine = await keptPlace(bookId)
+  if (!answer.updated || account !== sessionAccount() || !ownDataInPlace()) return
+  // The book was deleted meanwhile
+  if (sent && !mine) return
+  if (sent && answer.by === sent.by) {
+    if (mine!.by !== sent.by) return
+    keepPlace(bookId, taken(mine!, sent, answer))
+    placesTaken.value++
+    const former = here(bookId, answer.former)
+    const isNew = former && !(mine!.former && isNear(mine!.former, answer.former!))
+    if (isNew && currentBook.value?.id === bookId) {
+      offerPlace(former.track_index, former.position, () => void returnToFormer(currentBook.value!))
+    }
+    return
+  }
+  if (answer.updated === mine?.seen) return
+  // An old copy of its database
+  if (!sent && timeOf(answer.updated) < timeOf(mine?.seen)) return meetPlace(bookId, { ...options, again: true })
+  const place = adopted(answer, mine)
+  if (opening) {
+    const spot = here(bookId, place)
+    keepPlace(bookId, spot ? place : apartFrom(place))
+    if (pendingPosition?.bookId === bookId) {
+      pendingPosition = { bookId, trackIndex: spot?.track_index ?? 0, position: spot?.position ?? 0 }
+    }
+  } else {
+    if (currentBook.value?.id === bookId) return goThere(bookId, place)
+    keepPlace(bookId, place)
+  }
   placesTaken.value++
+}
+
+let offered = ''
+
+/** The book in the player was listened to on another device. The sound is never moved by itself, only what waits. */
+function goThere(bookId: string, place: PlaybackPosition) {
+  if (isLoading.value) {
+    const stop = watch(isLoading, () => {
+      stop()
+      if (useAuth().isLoggedIn.value) void meetPlace(bookId).catch(() => {})
+    })
+    return
+  }
+  const spot = here(bookId, place)
+  // Until it is sent as the place that stays, the one of the server is known as not seen
+  if (!spot) return
+  if (isPlaying.value || nativeRequested) {
+    if (offered === place.seen) return
+    offered = place.seen!
+    return offerPlace(spot.track_index, spot.position)
+  }
+  moveTo(spot.track_index, spot.position)
+  keepPlace(bookId, place)
+}
+
+/** Listened to further on another device: the place kept here follows, so that the labels tell the truth */
+export const takeRemotePosition = (bookId: string): Promise<void> => meetPlace(bookId)
+
+async function sendToEdition(edition: string, bookId: string, place: PlaybackPosition) {
+  const answer = await api.setPlaybackPosition(edition, { ...place, filename: '', seen: place.editionSeen })
+  const mine = storedPosition(bookId)
+  if (mine && mine.by === place.by && answer.by === place.by)
+    keepPlace(bookId, { ...mine, editionSeen: answer.updated })
+}
+
+/** The same files listened to on a device where the folder is called otherwise */
+async function meetEdition(edition: string, bookId: string, signal: AbortSignal) {
+  const answer = await api.getPlaybackPosition(edition, signal)
+  const mine = await keptPlace(bookId)
+  if (!answer.updated || (mine && (answer.updated === mine.editionSeen || answer.by === mine.by))) return
+  const place = adopted(answer, mine)
+  if (mine && timeOf(mine.updated) >= timeOf(place.updated)) return
+  // For the folder it is a place of this device
+  const { seen, sent } = mine ?? {}
+  keepPlace(bookId, { ...place, seen, sent, editionSeen: answer.updated, former: mine && spotOf(mine) })
+}
+
+/** Where listening was before another place took over: the way back to it */
+export function formerPosition(bookId: string): ResumePlace | null {
+  void placesTaken.value
+  const place = storedPosition(bookId)
+  const former = here(bookId, place && formerSpot(place))
+  return former ? placeOf(former) : null
+}
+
+/** The place that is left becomes the former one */
+async function returnToFormer(book: Book) {
+  const former = formerPosition(book.id)
+  if (!former) return
+  const isHere = currentBook.value?.id === book.id
+  if (isHere) savePosition()
+  const left = spotOf(storedPosition(book.id)!)
+  if (isHere) moveTo(former.trackIndex, former.seekPos)
+  keepPlace(book.id, { ...storedPosition(book.id)!, former: left })
+  placesTaken.value++
+  if (!isHere) await loadBook(book, former.trackIndex, true, former.seekPos)
 }
 
 /**
@@ -892,26 +1048,12 @@ export function resumePosition(bookId: string): ResumePlace | null {
   return savedPosition(bookId)
 }
 
-/** Places of folders the server has newer than here: the app was installed again, or another device went further */
-export async function takeRemotePlaces(places: Record<string, string>): Promise<void> {
-  for (const [bookId, updated] of Object.entries(places)) {
-    if (!isFolderBook(bookId) || timeOf(updated) <= timeOf(storedPosition(bookId)?.updated)) continue
-    await takeRemotePosition(bookId).catch(() => {}) // the next sync tries again
-  }
-}
-
 /** The book is deleted together with its place. The one that is on its way must not come after that. */
 export async function forgetPlaceElsewhere(bookId: string): Promise<void> {
   await forgetNativePlaces(bookId).catch(() => {})
   if (!useAuth().isLoggedIn.value) return
   await placeSent
   await api.forgetPlaybackPosition(bookId)
-}
-
-/** The server answers with a zero place for a book that was never started */
-async function remotePosition(bookId: string, signal?: AbortSignal): Promise<PlaybackPosition | undefined> {
-  const place = await api.getPlaybackPosition(bookId, signal)
-  return place.updated || place.track_index || place.position ? place : undefined
 }
 
 function newestPosition(a?: PlaybackPosition, b?: PlaybackPosition): PlaybackPosition | undefined {
@@ -937,7 +1079,7 @@ function restorePosition(bookId: string, startTrackIndex?: number, startSeconds 
  * A finished book starts over when it is played, and stays finished when it is only opened.
  */
 function openAt(bookId: string, place: ResumePlace, autoplay: boolean): ResumePlace {
-  let start = place.trackIndex < tracks.value.length ? place : { ...place, trackIndex: 0 }
+  let start = place.trackIndex < tracks.value.length ? place : { trackIndex: 0, seekPos: 0 }
   if (start.finished && start.trackIndex === tracks.value.length - 1) {
     if (autoplay) start = { trackIndex: 0, seekPos: 0 }
     else bookFinished.value = true
@@ -1051,50 +1193,34 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       currentTrackIndex.value = 0
 
       let place = restorePosition(book.id, startTrackIndex, startSeconds)
-      let placeUpdated = storedPosition(book.id)?.updated
       if (fsMeta.edition) activeEdition = await validatedEdition(fsMeta)
       if (loadOpId !== opId) return
-      if (startTrackIndex === undefined && useAuth().isLoggedIn.value && isOnline.value) {
-        const controller = new AbortController()
-        // The sound is here: a slow connection does not hold it
-        const timeout = setTimeout(() => controller.abort(), 1500)
-        const known = [book.id, ...(activeEdition ? [activeEdition] : [])]
-        const places = await Promise.all([
-          localData.getPosition(book.id).catch(() => undefined),
-          ...known.map((id) => remotePosition(id, controller.signal).catch(() => undefined)),
-        ]).finally(() => clearTimeout(timeout))
+      if (startTrackIndex === undefined) {
+        if (nativeEnabled()) await takeNativePlace(book.id, tracks.value)
         if (loadOpId !== opId) return
-        const selected = places.reduce(newestPosition, storedPosition(book.id))
-        if (selected && selected.track_index < tracks.value.length) {
-          place = placeOf(selected)
-          placeUpdated = selected.updated
+        if (useAuth().isLoggedIn.value && isOnline.value) {
+          const controller = new AbortController()
+          // The sound is here: a slow connection does not hold it
+          const timeout = setTimeout(() => controller.abort(), 1500)
+          const { signal } = controller
+          await meetPlace(book.id, { signal, opening: true }).catch(() => {})
+          if (activeEdition) await meetEdition(activeEdition, book.id, signal).catch(() => {})
+          clearTimeout(timeout)
         }
+        const kept = await keptPlace(book.id)
+        if (loadOpId !== opId) return
+        if (kept) keepPlace(book.id, kept)
+        place = restorePosition(book.id)
       }
+      // Fewer chapters here than where it was listened to
+      const elsewhere = storedPosition(book.id)
+      if (elsewhere && !here(book.id, elsewhere)) keepPlace(book.id, apartFrom(elsewhere))
 
       if (nativeEnabled()) {
         await watchNative()
         await nativePlayback.configure({ enabled: true, external: true })
         await syncNativeLibrary()
         if (loadOpId !== opId) return
-        if (startTrackIndex === undefined) {
-          const saved = await nativePlayback.saved({ bookId: book.id }).catch(() => undefined)
-          if (loadOpId !== opId) return
-          const updated = timeOf(placeUpdated)
-          if (
-            saved?.track !== undefined &&
-            saved.ms !== undefined &&
-            (saved.updated ?? 0) > updated &&
-            Number.isInteger(saved.track) &&
-            saved.track >= 0 &&
-            saved.track < tracks.value.length &&
-            Number.isFinite(saved.ms) &&
-            saved.ms >= 0
-          ) {
-            const seekPos = saved.ms / 1000
-            const length = tracks.value[saved.track]?.duration || Infinity
-            place = { trackIndex: saved.track, seekPos, finished: seekPos >= length - CHAPTER_END }
-          }
-        }
         const start = openAt(book.id, place, autoplay)
         nativeActive.value = true
         nativeExpected = book.id
@@ -1210,12 +1336,11 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       position: startTrackIndex !== undefined && Number.isFinite(startSeconds) && startSeconds >= 0 ? startSeconds : 0,
     }
     if (startTrackIndex === undefined) {
-      const [local, remote] = await Promise.all([
-        localData.getPosition(book.id).catch(() => undefined),
-        remotePosition(book.id).catch(() => undefined),
-      ])
+      if (useAuth().isLoggedIn.value) await meetPlace(book.id, { opening: true }).catch(() => {})
+      const kept = await keptPlace(book.id)
       if (loadOpId !== opId) return
-      pos = newestPosition(newestPosition(storedPosition(book.id), local), remote) ?? pos
+      if (kept) keepPlace(book.id, kept)
+      pos = kept ?? pos
     }
     const start = openAt(book.id, placeOf(pos), autoplay)
     const a = ensureAudio()
@@ -1515,18 +1640,22 @@ let returnToast: number | undefined
 
 /** Before a jump the listener may not have meant: a toast names the place being left and leads back to it */
 function offerReturn() {
-  const bookId = currentBook.value?.id
   const { trackIndex, position } = pendingPosition ?? {
     trackIndex: currentTrackIndex.value,
     position: currentTime.value,
   }
+  offerPlace(trackIndex, position)
+}
+
+function offerPlace(trackIndex: number, position: number, goBack = () => moveTo(trackIndex, position)) {
+  const bookId = currentBook.value?.id
   const track = tracks.value[trackIndex]
   if (!bookId || !track) return
   if (returnToast !== undefined) toast.remove(returnToast)
   returnToast = toast.add(`${chapterTitle(track.filename, trackIndex)} · ${formatTime(position)}`, 'info', {
     label: t('player.goBack'),
     run: () => {
-      if (currentBook.value?.id === bookId) moveTo(trackIndex, position)
+      if (currentBook.value?.id === bookId) goBack()
     },
   })
 }
@@ -1821,6 +1950,7 @@ export function usePlayer() {
 
     // Native device engine (explicitly enabled in Settings)
     nativeActive,
+    returnToFormer,
     restoreNative,
     configureNative,
     syncNativeLibrary,

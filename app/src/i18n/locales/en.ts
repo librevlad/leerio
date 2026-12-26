@@ -97,6 +97,7 @@ export default {
     deleted: 'Collection deleted',
   },
   myLibrary: {
+    onlyHere: 'Your notes are only on this device',
     cloudHint: 'Upload to the cloud',
     cloudUploadDone: 'Book uploaded to the cloud',
     title: 'My Library',

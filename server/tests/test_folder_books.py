@@ -84,7 +84,7 @@ def test_the_place_is_kept_for_its_owner_until_the_book_is_forgotten(client, boo
     path = f"/api/books/{quote(book, safe=':')}/playback"
     place = {"track_index": 3, "position": 12.5, "filename": "04.mp3", "updated": "2026-12-26T10:00:00+00:00"}
     assert client.put(path, json=place).status_code == 200
-    assert client.get(path).json() == place
+    assert place.items() <= client.get(path).json().items()
     assert client.get("/api/user/records").json()["places"] == {book: place["updated"]}
     act_as(client, OTHER)
     client.app.dependency_overrides[get_optional_user] = lambda: OTHER
@@ -92,7 +92,7 @@ def test_the_place_is_kept_for_its_owner_until_the_book_is_forgotten(client, boo
     client.delete(path)
     act_as(client, TEST_USER)
     client.app.dependency_overrides[get_optional_user] = lambda: TEST_USER
-    assert client.get(path).json() == place
+    assert place.items() <= client.get(path).json().items()
     assert client.delete(path).status_code == 200
     assert client.get(path).json()["updated"] is None
 

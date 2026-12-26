@@ -125,6 +125,19 @@ describe('the phone engine', () => {
     expect(savedPosition(id)).toEqual({ trackIndex: 1, seekPos: 90, finished: true })
   })
 
+  it('a moment in the car is told from listening', async () => {
+    const heard = () => JSON.parse(localStorage.getItem(`leerio_pos_${id}`)!).heard
+    const time = new Date(Date.now() - 60_000).toISOString()
+    const place = { track_index: 0, position: 20, updated: time, sent: time, seen: time }
+    localStorage.setItem(`leerio_pos_${id}`, JSON.stringify(place))
+    engine.saved.mockResolvedValue({ track: 0, ms: 25_000, updated: Date.now() })
+    await takeNativePlaces()
+    expect(heard()).toBe(5)
+    engine.saved.mockResolvedValue({ track: 1, ms: 5_000, updated: Date.now() + 1000 })
+    await takeNativePlaces()
+    expect(heard()).toBeUndefined()
+  })
+
   it('the next person does not get the places the engine kept, nor does a deleted book', async () => {
     const { claimAccountData } = await import('./useAccountData')
     await claimAccountData('anna')

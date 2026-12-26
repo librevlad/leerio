@@ -69,7 +69,7 @@ vi.mock('./useBookStatus', () => ({
   useBookStatus: () => ({ saveStatus: async (id: string, status: string) => void (store.statuses[id] = status) }),
 }))
 
-const outside = vi.hoisted(() => ({ isOnline: { value: true }, sayError: vi.fn() }))
+const outside = vi.hoisted(() => ({ offer: vi.fn(), isOnline: { value: true }, sayError: vi.fn() }))
 vi.mock('./useNetwork', async () => {
   outside.isOnline = (await import('vue')).ref(true)
   return { useNetwork: () => ({ isOnline: outside.isOnline }) }
@@ -78,7 +78,7 @@ vi.mock('./useNetwork', async () => {
 vi.mock('./useToast', () => ({
   useToast: () => ({
     toasts: { value: [] },
-    add: vi.fn(),
+    add: outside.offer,
     success: vi.fn(),
     error: outside.sayError,
     info: vi.fn(),
@@ -190,7 +190,14 @@ vi.stubGlobal('Audio', function () {
 
 import { computed } from 'vue'
 import { api } from '../api'
-import { forgetPlaceElsewhere, resumePosition, takeRemotePlaces, takeRemotePosition, usePlayer } from './usePlayer'
+import {
+  forgetPlaceElsewhere,
+  formerPosition,
+  meetPlace,
+  resumePosition,
+  takeRemotePosition,
+  usePlayer,
+} from './usePlayer'
 
 describe('usePlayer', () => {
   beforeEach(() => {
@@ -762,7 +769,11 @@ describe('usePlayer', () => {
       vi.advanceTimersByTime(5_100)
 
       // Position 120 with isLoading=false should be saved
-      expect(mockSetPos).toHaveBeenCalledWith('save-test', 0, 120, 'a.mp3', expect.any(String))
+      expect(mockSetPos.mock.calls[0]).toMatchObject([
+        'save-test',
+        { track_index: 0, position: 120, filename: 'a.mp3', updated: expect.any(String) },
+        undefined,
+      ])
       authState.loggedIn = false
     })
   })
@@ -1251,9 +1262,17 @@ describe('usePlayer', () => {
           { index: 1, filename: '02.mp3', path: '', duration: 600 },
         ],
       })
-      vi.mocked(api.getPlaybackPosition).mockResolvedValue({ track_index: 1, position: 42 })
+      vi.mocked(api.getPlaybackPosition).mockResolvedValue({
+        track_index: 1,
+        position: 42,
+        updated: '2026-12-24T10:00:00Z',
+      })
+      authState.loggedIn = true
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
       mockAudio.currentTime = 0
+    })
+    afterEach(() => {
+      authState.loggedIn = false
     })
 
     it('seeks to the saved position without starting playback', async () => {
@@ -1399,7 +1418,11 @@ describe('position across switches', () => {
     try {
       appCloses()
       await vi.advanceTimersByTimeAsync(5000)
-      expect(api.setPlaybackPosition).toHaveBeenCalledWith('auth-save', 0, 12, '01.mp3', expect.any(String))
+      expect(vi.mocked(api.setPlaybackPosition).mock.calls[0]).toMatchObject([
+        'auth-save',
+        { track_index: 0, position: 12, filename: '01.mp3', updated: expect.any(String) },
+        undefined,
+      ])
     } finally {
       authState.loggedIn = false
     }
@@ -1442,19 +1465,153 @@ describe('position across switches', () => {
       p.isLoading.value = false
       appCloses()
       await vi.advanceTimersByTimeAsync(5000)
-      expect(vi.mocked(api.setPlaybackPosition).mock.calls).toEqual([
-        [FOLDER, 1, 12, files[1]!.filename, expect.any(String)],
+      expect(vi.mocked(api.setPlaybackPosition).mock.calls).toMatchObject([
+        [FOLDER, { track_index: 1, position: 12, filename: files[1]!.filename, by: expect.any(String) }, undefined],
       ])
     })
 
-    it('after the app was installed again, the places come with the first sync, the ones here being newer stay', async () => {
-      localStorage.setItem(
-        'leerio_pos_fs:Інша',
-        JSON.stringify({ track_index: 0, position: 1, updated: '2026-12-21T10:00:00Z' }),
-      )
-      await takeRemotePlaces({ [FOLDER]: there.updated, 'fs:Інша': there.updated, '7': there.updated })
-      expect(vi.mocked(api.getPlaybackPosition).mock.calls.map(([id]) => id)).toEqual([FOLDER])
-      expect(saved(FOLDER)).toMatchObject(there)
+    const sentLast = () => vi.mocked(api.setPlaybackPosition).mock.calls.slice(-1)[0]![1]
+    /** The server keeps its own place, or takes the one that is sent */
+    const answers = (place?: object) =>
+      vi
+        .mocked(api.setPlaybackPosition)
+        .mockImplementation(
+          async (_id, sent) => ({ ...sent, updated: '2026-12-26T10:00:00Z', former: null, ...place }) as never,
+        )
+    afterEach(
+      () =>
+        void vi
+          .mocked(api.setPlaybackPosition)
+          .mockReset()
+          .mockResolvedValue(undefined as never),
+    )
+    const listen = async (seconds: number) => {
+      const p = usePlayer()
+      p.isPlaying.value = true
+      mockAudio._emit('play')
+      for (let i = 0; i < seconds; i++) {
+        mockAudio.currentTime++
+        mockAudio._emit('timeupdate')
+        await vi.advanceTimersByTimeAsync(1000)
+      }
+    }
+
+    it('after the app was installed again, the place comes with the first sync', async () => {
+      await meetPlace(FOLDER)
+      expect(saved(FOLDER)).toMatchObject({ track_index: 2, position: 33, seen: there.updated })
+      expect(api.setPlaybackPosition).not.toHaveBeenCalled()
+      vi.mocked(api.getPlaybackPosition).mockClear()
+      await meetPlace(FOLDER)
+      expect(resumePosition(FOLDER)?.trackIndex).toBe(2)
+    })
+
+    it('opened before the sign-in and not played, it goes to where another device stopped', async () => {
+      authState.loggedIn = false
+      const p = usePlayer()
+      const old = {
+        track_index: 0,
+        position: 5,
+        updated: '2026-12-19T10:00:00Z',
+        seen: 'x',
+        sent: '2026-12-19T10:00:00Z',
+      }
+      localStorage.setItem(`leerio_pos_${FOLDER}`, JSON.stringify(old))
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      authState.loggedIn = true
+      await meetPlace(FOLDER)
+      expect(p.currentTrackIndex.value).toBe(2)
+      appCloses()
+      expect(saved(FOLDER)).toMatchObject({ track_index: 2, position: 33 })
+      p.closePlayer()
+    })
+
+    it('while it plays, the place of another device is only offered, and the seconds listened are told', async () => {
+      authState.loggedIn = false
+      const p = usePlayer()
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      authState.loggedIn = true
+      answers({ ...there, filename: files[2]!.filename, by: 'another' })
+      outside.offer.mockClear()
+      await listen(12)
+      expect(p.currentTrackIndex.value).toBe(0)
+      expect(sentLast()).toMatchObject({ track_index: 0, by: expect.any(String) })
+      expect(sentLast().heard).toBeGreaterThan(5)
+      expect(sentLast().heard).toBeLessThan(13)
+      expect(outside.offer).toHaveBeenCalledTimes(1)
+      outside.offer.mock.calls[0]![2].run()
+      expect(p.currentTrackIndex.value).toBe(2)
+      p.closePlayer()
+    })
+
+    it('the place that gave way is one tap away, and so is the one it is left for', async () => {
+      const p = usePlayer()
+      const former = { track_index: 2, position: 40, updated: there.updated }
+      const place = { track_index: 0, position: 50, updated: '2026-12-26T09:00:00Z', heard: 50, by: 'me' }
+      localStorage.setItem(`leerio_pos_${FOLDER}`, JSON.stringify(place))
+      answers({ former })
+      await meetPlace(FOLDER)
+      expect(formerPosition(FOLDER)).toMatchObject({ trackIndex: 2, seekPos: 40 })
+      await p.returnToFormer(book(FOLDER, 'Кобзар'))
+      mockAudio._emit('loadedmetadata')
+      appCloses()
+      expect(p.currentTrackIndex.value).toBe(2)
+      expect(formerPosition(FOLDER)).toMatchObject({ trackIndex: 0, seekPos: 50 })
+      p.closePlayer()
+    })
+
+    it('listened to before the sign-in, it stays, and the place of the account is offered', async () => {
+      authState.loggedIn = false
+      const p = usePlayer()
+      await p.loadBook(book(FOLDER, 'Кобзар'), 0, false)
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      await listen(40)
+      authState.loggedIn = true
+      answers({ former: { ...there, filename: files[2]!.filename } })
+      outside.offer.mockClear()
+      await meetPlace(FOLDER)
+      expect(sentLast().heard).toBeGreaterThan(30)
+      expect(p.currentTrackIndex.value).toBe(0)
+      expect(outside.offer).toHaveBeenCalledTimes(1)
+      outside.offer.mock.calls[0]![2].run()
+      expect(p.currentTrackIndex.value).toBe(2)
+      expect(saved(FOLDER).former).toMatchObject({ track_index: 0 })
+      p.closePlayer()
+    })
+
+    it('fewer chapters here: it starts anew, and the place of the account is not touched', async () => {
+      const p = usePlayer()
+      const far = { track_index: 7, position: 900, filename: '08.mp3', updated: there.updated, by: 'another' }
+      vi.mocked(api.getPlaybackPosition).mockResolvedValue(far)
+      answers(far)
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      expect([p.currentTrackIndex.value, p.currentTime.value]).toEqual([0, 0])
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      await listen(6)
+      expect(sentLast()).toMatchObject({ track_index: 0, former: { track_index: 7, position: 900 } })
+      expect(sentLast().seen).toBeUndefined()
+      p.closePlayer()
+    })
+
+    it('another file at the start of the folder: the chapter is found by its file', async () => {
+      const p = usePlayer()
+      vi.mocked(api.getPlaybackPosition).mockResolvedValue({ ...there, track_index: 0, filename: files[1]!.filename })
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      expect([p.currentTrackIndex.value, p.currentTime.value]).toEqual([1, 33])
+    })
+
+    it('a clock that is ahead changes nothing', async () => {
+      vi.mocked(api.getPlaybackPosition).mockResolvedValue({
+        ...there,
+        now: new Date(Date.now() - 3 * 3600_000).toISOString(),
+      })
+      await meetPlace(FOLDER)
+      expect(Date.parse(saved(FOLDER).updated)).toBe(Date.parse(there.updated) + 3 * 3600_000)
     })
 
     it('it opens where another device stopped', async () => {
@@ -1482,7 +1639,7 @@ describe('position across switches', () => {
       vi.mocked(api.setPlaybackPosition).mockImplementationOnce(async () => {
         await new Promise((r) => setTimeout(r, 100))
         order.push('saved')
-        return { ok: true }
+        return there
       })
       vi.mocked(api.forgetPlaybackPosition).mockImplementationOnce(async () => {
         order.push('forgotten')
@@ -1596,7 +1753,10 @@ describe('position across switches', () => {
   })
 
   it('a label follows a newer place from the server, never an older one', async () => {
-    localStorage.setItem('leerio_pos_b', '{"track_index":1,"position":12,"updated":"2026-12-24T10:00:00Z"}')
+    const time = '2026-12-24T10:00:00Z'
+    const kept = { track_index: 1, position: 12, updated: time, seen: time, sent: time, by: 'me' }
+    localStorage.setItem('leerio_pos_b', JSON.stringify(kept))
+    vi.mocked(api.setPlaybackPosition).mockImplementationOnce(async (_id, place) => ({ ...place, updated: time }))
     const label = computed(() => resumePosition('b')?.trackIndex)
     const answer = (track_index: number, updated: string) =>
       vi.mocked(api.getPlaybackPosition).mockResolvedValueOnce({ track_index, position: 5, updated })

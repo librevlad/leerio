@@ -498,6 +498,10 @@ def _migrate_columns(conn: sqlite3.Connection):
         ("user_collections", "folders", "TEXT"),
         ("user_bookmarks", "uid", "TEXT"),
         ("user_changes", "rev", "TEXT"),
+        # See places.py
+        ("user_playback", "by", "TEXT"),
+        ("user_playback", "former", "TEXT"),
+        ("user_playback", "forgotten", "INTEGER NOT NULL DEFAULT 0"),
         ("users", "password_hash", "TEXT"),
         # How many times the password was changed: a session from before the last change is over
         ("users", "passwords", "INTEGER NOT NULL DEFAULT 0"),
@@ -1295,42 +1299,6 @@ def get_all_user_progress(user_id: str) -> dict:
         (user_id,),
     ).fetchall()
     return {str(r["book_id"]): {"pct": r["percent"], "updated": r["updated"]} for r in rows}
-
-
-# ===========================================================================
-# User Playback
-# ===========================================================================
-
-
-def get_user_playback(user_id: str, book_id: int | str) -> dict | None:
-    conn = _get_conn()
-    row = conn.execute(
-        "SELECT track_index, position, filename, updated FROM user_playback WHERE user_id = ? AND book_id = ?",
-        (user_id, book_id),
-    ).fetchone()
-    return dict(row) if row else None
-
-
-def forget_user_playback(user_id: str, book_id: int | str) -> None:
-    with _get_conn() as conn:
-        conn.execute("DELETE FROM user_playback WHERE user_id = ? AND book_id = ?", (user_id, book_id))
-
-
-def set_user_playback(
-    user_id: str, book_id: int | str, track_index: int, position: float, filename: str = "", updated: str | None = None
-):
-    conn = _get_conn()
-    conn.execute(
-        """INSERT INTO user_playback (user_id, book_id, track_index, position, filename, updated)
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(user_id, book_id) DO UPDATE
-           SET track_index=excluded.track_index, position=excluded.position,
-               filename=excluded.filename, updated=excluded.updated
-           WHERE julianday(excluded.updated) > julianday(user_playback.updated)
-              OR user_playback.updated IS NULL""",
-        (user_id, book_id, track_index, position, filename, updated or datetime.now(timezone.utc).isoformat()),
-    )
-    conn.commit()
 
 
 # ===========================================================================
