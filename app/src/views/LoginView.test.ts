@@ -14,7 +14,7 @@ const auth = vi.hoisted(() => ({
 const api = vi.hoisted(() => ({ checkResetCode: vi.fn() }))
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 vi.mock('../composables/useAuth', () => ({ useAuth: () => auth }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }) }))
 // The template's /logo.png is a file of public/, which the test runner cannot load
 vi.mock('/logo.png', () => ({ default: '/logo.png' }))
 
@@ -142,6 +142,18 @@ describe('LoginView: a forgotten password', () => {
     expect(auth.resetPassword).toHaveBeenLastCalledWith('me@example.com', '654321', 'password-2')
     expect(auth.continueTo).toHaveBeenCalled()
   })
+})
+
+it('signed in from "My", it leads back there', async () => {
+  auth.loginWithPassword.mockResolvedValue(undefined)
+  window.history.replaceState({ back: '/my-library' }, '')
+  const w = open()
+  await w.get('input[type="email"]').setValue('me@example.com')
+  await w.get('input[type="password"]').setValue('password-1')
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(auth.continueTo).toHaveBeenLastCalledWith('/my-library', expect.any(Function))
+  window.history.replaceState(null, '')
 })
 
 describe('LoginView: what a failed sign-in says', () => {

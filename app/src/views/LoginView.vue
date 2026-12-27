@@ -28,6 +28,10 @@ const loading = ref(false)
 const resendCooldown = ref(0)
 let resendTimer: ReturnType<typeof setInterval> | null = null
 
+/** Signed in from "My": what is there now belongs to the account */
+const goOn = () =>
+  auth.continueTo(window.history.state?.back === '/my-library' ? '/my-library' : '/library', router.replace)
+
 const isTooShort = (pw: string) => pw.length < 8
 
 // Password strength
@@ -83,7 +87,7 @@ async function handleLogin() {
   loading.value = true
   try {
     await auth.loginWithPassword(email.value, password.value)
-    auth.continueTo('/library', router.push)
+    goOn()
   } catch (e) {
     error.value = errorText(e, 'signIn')
   } finally {
@@ -120,7 +124,7 @@ async function handleVerify() {
   loading.value = true
   try {
     await auth.verifyEmail(email.value, verifyCode.value)
-    auth.continueTo('/library', router.push)
+    goOn()
   } catch (e) {
     error.value = errorText(e, 'code')
   } finally {
@@ -171,7 +175,7 @@ async function handleResetPassword() {
   loading.value = true
   try {
     await auth.resetPassword(email.value, forgotCode.value, newPassword.value)
-    auth.continueTo('/library', router.push)
+    goOn()
   } catch (e) {
     // The code has expired since it was checked; the new password stays typed
     if (e instanceof ApiError && e.status === 400) {
@@ -226,7 +230,7 @@ async function handleCredentialResponse(response: { credential: string }) {
   loading.value = true
   try {
     await auth.loginWithGoogle(response.credential)
-    auth.continueTo('/library', router.push)
+    goOn()
   } catch (e) {
     error.value = errorText(e, 'google')
   } finally {

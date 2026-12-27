@@ -1,16 +1,20 @@
 /** Where a listener stopped in a book, and which of two places stays: see server/places.py */
 import type { PlaybackPosition, Spot, Track } from '../types'
+import { chapterFileNames } from './audioFiles'
 import { timeOf } from './serverTime'
 
 /** Seconds: a place that was only opened, not listened to */
-const LISTENED = 30
+export const LISTENED = 30
 /** Seconds of listening after which nobody wants the former place back */
 const SETTLED = 3600
 
 export const isUnsent = (place: PlaybackPosition) => place.sent === undefined || place.sent !== (place.updated ?? null)
 
-export const isNear = (a: Spot, b: Spot) =>
-  a.track_index === b.track_index && Math.abs(a.position - b.position) < LISTENED
+/** The same number of another file is another chapter: one of the devices has fewer of them */
+const isSameChapter = (a: Spot, b: Spot) =>
+  a.track_index === b.track_index && (!a.filename || !b.filename || a.filename === b.filename)
+
+export const isNear = (a: Spot, b: Spot) => isSameChapter(a, b) && Math.abs(a.position - b.position) < LISTENED
 
 export const spotOf = ({ track_index, position, filename, updated }: Spot): Spot => ({
   track_index,
@@ -19,13 +23,30 @@ export const spotOf = ({ track_index, position, filename, updated }: Spot): Spot
   updated,
 })
 
-/** Its chapter among the files here: there may be fewer of them, or in another order. undefined: it is not here */
-export function chapterHere(spot: Spot, tracks: Pick<Track, 'filename'>[]): number | undefined {
-  if (spot.filename && tracks[spot.track_index]?.filename !== spot.filename) {
-    const found = tracks.findIndex(({ filename }) => filename === spot.filename)
-    return found < 0 ? undefined : found
+type File = Pick<Track, 'filename'> & Partial<Pick<Track, 'path'>>
+
+/** Names of the files themselves: the listener may have given the chapters others */
+export const ownNames = (tracks: File[]) => chapterFileNames(tracks.map(({ path, filename }) => path || filename))
+
+/** Whether the file of the place is here, by its own name or by the one the listener gave it */
+export function isFileHere({ filename }: Spot, tracks: File[]): boolean {
+  return !filename || ownNames(tracks).includes(filename) || tracks.some((track) => track.filename === filename)
+}
+
+/**
+ * Its chapter among the files here: there may be fewer of them, in another order or renamed, then it goes by its
+ * number. undefined: it is not here
+ */
+export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
+  const { filename, track_index } = spot
+  if (filename) {
+    for (const names of [ownNames(tracks), tracks.map((track) => track.filename)]) {
+      if (names[track_index] === filename) return track_index
+      const found = names.indexOf(filename)
+      if (found >= 0) return found
+    }
   }
-  return spot.track_index < tracks.length ? spot.track_index : undefined
+  return track_index < tracks.length ? track_index : undefined
 }
 
 /** The next place in a book, `seconds` of listening after `previous`; undefined: nobody counted */
@@ -63,6 +84,12 @@ export const apartFrom = (place: PlaybackPosition): PlaybackPosition => ({
   heard: 0,
   former: spotOf(place),
 })
+
+/** In a file it is a place of no device, and nobody has sent it */
+export function portablePlace(place: PlaybackPosition): PlaybackPosition {
+  const { track_index, position, filename, updated, finished, former } = place
+  return { track_index, position, filename, updated, finished, former: former ? spotOf(former) : undefined }
+}
 
 /** The server has taken the place that was sent, and it may have gone on since */
 export function taken(here: PlaybackPosition, sent: PlaybackPosition, answer: PlaybackPosition): PlaybackPosition {

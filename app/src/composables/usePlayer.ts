@@ -11,8 +11,11 @@ import {
   formerSpot,
   goOn,
   heardBetween,
+  isFileHere,
   isNear,
   isUnsent,
+  LISTENED,
+  ownNames,
   spotOf,
   taken,
 } from '../utils/places'
@@ -538,6 +541,13 @@ function rememberLastPlayed({ id, title, author }: Pick<Book, 'id' | 'title' | '
 /** When listening was last written down */
 let heardTo = { bookId: '', at: 0, isPlaying: false }
 
+/** The listener chose the place in this book: however short the listening, it is not a book opened for a moment */
+let chosenIn: string | undefined
+
+/** The name of the file itself, which stays when the listener gives the chapter another one */
+const fileName = (bookId: string, tracks: Track[], index: number) =>
+  isFolderBook(bookId) ? ownNames(tracks)[index] : tracks[index]?.filename
+
 /** `unwatched`: it went on without this window */
 function savePosition(unwatched = false) {
   if (!currentBook.value || !currentTrack.value || !ownDataInPlace()) return
@@ -551,10 +561,11 @@ function savePosition(unwatched = false) {
   const pos = pending ? pending.position : currentTime.value
   if (!Number.isInteger(trackIdx) || trackIdx < 0 || !Number.isFinite(pos) || pos < 0) return
   const previous = storedPosition(bookId)
-  const { filename } = tracks.value[trackIdx] ?? currentTrack.value
+  const filename = fileName(bookId, tracks.value, trackIdx) ?? currentTrack.value.filename
   const now = Date.now()
   const wasPlaying = isPlaying.value && heardTo.isPlaying && heardTo.bookId === bookId
-  const watched = wasPlaying ? Math.min(60, (now - heardTo.at) / 1000) : 0
+  const choice = chosenIn === bookId ? LISTENED : 0
+  const watched = choice + (wasPlaying ? Math.min(60, (now - heardTo.at) / 1000) : 0)
   heardTo = { bookId, at: now, isPlaying: isPlaying.value }
   const unchanged = previous?.track_index === trackIdx && previous.position === pos
   const spot = { track_index: trackIdx, position: pos, filename, updated: new Date(now).toISOString() }
@@ -562,6 +573,7 @@ function savePosition(unwatched = false) {
     unchanged && previous?.updated
       ? { ...previous, filename, finished: undefined }
       : goOn(previous, spot, unwatched ? heardBetween(previous, spot) : watched)
+  if (!unchanged) chosenIn = undefined
   if (bookFinished.value) snapshot.finished = true
   else delete snapshot.finished
 
@@ -655,7 +667,8 @@ async function takeNativePlace(bookId: string, tracks: Track[]) {
   if (track === undefined || !tracks[track] || !Number.isFinite(ms) || ms < 0) return
   if (updated <= timeOf(previous?.updated) || !ownDataInPlace()) return
   const position = ms / 1000
-  const { filename, duration } = tracks[track]
+  const { duration } = tracks[track]
+  const filename = fileName(bookId, tracks, track)
   const spot = { track_index: track, position, filename, updated: new Date(updated).toISOString() }
   const place = goOn(previous, spot, heardBetween(previous, spot))
   if (track === tracks.length - 1 && position >= (duration || Infinity) - CHAPTER_END) place.finished = true
@@ -990,6 +1003,7 @@ function goThere(bookId: string, place: PlaybackPosition) {
   }
   moveTo(spot.track_index, spot.position)
   keepPlace(bookId, place)
+  placesTaken.value++
 }
 
 /** Listened to further on another device: the place kept here follows, so that the labels tell the truth */
@@ -1018,8 +1032,12 @@ async function meetEdition(edition: string, bookId: string, signal: AbortSignal)
 export function formerPosition(bookId: string): ResumePlace | null {
   void placesTaken.value
   const place = storedPosition(bookId)
-  const former = here(bookId, place && formerSpot(place))
-  return former ? placeOf(former) : null
+  const former = here(bookId, place?.former)
+  if (!place || !former) return null
+  // By the chapters of here: the same place under the name of another file leads nowhere
+  const { track_index } = here(bookId, place) ?? place
+  const spot = formerSpot({ ...place, track_index, filename: '', former: { ...former, filename: '' } })
+  return spot ? placeOf(spot) : null
 }
 
 /** The place that is left becomes the former one */
@@ -1027,10 +1045,12 @@ async function returnToFormer(book: Book) {
   const former = formerPosition(book.id)
   if (!former) return
   const isHere = currentBook.value?.id === book.id
+  const updated = new Date().toISOString()
+  const spot = { ...spotOf(storedPosition(book.id)!.former!), track_index: former.trackIndex, updated }
   if (isHere) savePosition()
   const left = spotOf(storedPosition(book.id)!)
   if (isHere) moveTo(former.trackIndex, former.seekPos)
-  keepPlace(book.id, { ...storedPosition(book.id)!, former: left })
+  keepPlace(book.id, { ...goOn(storedPosition(book.id), spot, LISTENED), former: left })
   placesTaken.value++
   if (!isHere) await loadBook(book, former.trackIndex, true, former.seekPos)
 }
@@ -1123,6 +1143,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   const opId = ++loadOpId
   stopPlaybackIntent()
   const token = autoplay ? playbackIntent.start() : playbackIntent.token
+  chosenIn = undefined
   playOpId++ // Cancel any in-flight playTrack
   nextTrackUrl = null
   nextTrackIndex = null
@@ -1161,6 +1182,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   isLoading.value = true
   audioError.value = false
   currentBook.value = book
+  if (startTrackIndex !== undefined) chosenIn = book.id
   bookFinished.value = false
   manualPause = null
   playbackRate.value = bookRate(book.id)
@@ -1212,9 +1234,15 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         if (kept) keepPlace(book.id, kept)
         place = restorePosition(book.id)
       }
-      // Fewer chapters here than where it was listened to
+      // Fewer chapters here than where it was listened to, or by its number only: the place itself is kept beside
       const elsewhere = storedPosition(book.id)
       if (elsewhere && !here(book.id, elsewhere)) keepPlace(book.id, apartFrom(elsewhere))
+      else if (elsewhere && !isFileHere(elsewhere, tracks.value))
+        keepPlace(book.id, {
+          ...elsewhere,
+          filename: fileName(book.id, tracks.value, elsewhere.track_index),
+          former: spotOf(elsewhere),
+        })
 
       if (nativeEnabled()) {
         await watchNative()
@@ -1369,6 +1397,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
 async function playTrack(index: number, seekTo?: number) {
   manualPause = null
   if (!currentBook.value || index < 0 || index >= tracks.value.length) return
+  chosenIn = currentBook.value.id
   if (nativeActive.value) {
     if (index >= nativePlaylistCount) {
       await loadBook(currentBook.value, index, true, seekTo ?? 0)
@@ -1664,8 +1693,9 @@ function offerPlace(trackIndex: number, position: number, goBack = () => moveTo(
 function jumpTo(index: number, time?: number) {
   const sameChapter = index === currentTrackIndex.value
   if (!sameChapter || Math.abs((time ?? 0) - currentTime.value) > FAR_JUMP) offerReturn()
-  if (sameChapter && time !== undefined) seek(time)
-  else void playTrack(index, time)
+  if (!sameChapter || time === undefined) return void playTrack(index, time)
+  chosenIn = currentBook.value?.id
+  seek(time)
 }
 
 /** 0 while it is not known: files on the device tell their length when they are first opened */

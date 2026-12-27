@@ -23,6 +23,7 @@ import {
   serverHere,
 } from '../utils/serverNumbers'
 import { mergeList, mergeText } from '../utils/merge'
+import { portablePlace } from '../utils/places'
 import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
 import { useOfflineCache } from './useOfflineCache'
@@ -152,6 +153,7 @@ function portable(store: string, value: unknown): unknown {
       .filter((b) => !b.deleted)
       .map(unsynced)
   }
+  if (store === 'positions') return portablePlace(value as PlaybackPosition)
   return value
 }
 

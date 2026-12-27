@@ -143,3 +143,18 @@ def test_other_devices_learn_that_the_book_was_deleted(client, one, two):  # noq
     assert spot(two.stops(0, 40)) == (0, 40)
     records = client.get("/api/user/records").json()
     assert (list(records["places"]), records["gone"]) == ([BOOK], [])
+
+
+def test_the_same_number_of_another_file_is_another_chapter(one, two):
+    one.stops(1, 1200, filename="02.mp3")
+    two.opens()
+    place = two.stops(
+        1, 1205, filename="04.mp3", heard=5, former={"track_index": 1, "position": 1200, "filename": "02.mp3"}
+    )
+    assert (place["filename"], place["former"]["filename"]) == ("04.mp3", "02.mp3")
+
+
+@pytest.mark.parametrize("now", [1, 9e13])
+def test_a_clock_of_another_age_is_refused(client, now):  # noqa: F811
+    place = {"track_index": 0, "position": 1, "updated": ago(hours=1), "now": now}
+    assert client.put(PATH, json=place).status_code == 422

@@ -189,6 +189,7 @@ vi.stubGlobal('Audio', function () {
 })
 
 import { computed } from 'vue'
+import { useFileScanner } from './useFileScanner'
 import { api } from '../api'
 import {
   forgetPlaceElsewhere,
@@ -1446,6 +1447,7 @@ describe('position across switches', () => {
     beforeEach(() => {
       usePlayer().closePlayer()
       localStorage.removeItem(`leerio_pos_${FOLDER}`)
+      useFileScanner().fsBooks.value = { [FOLDER]: shelf }
       localStorage.setItem('leerio_fs_books', JSON.stringify({ [FOLDER]: shelf }))
       authState.loggedIn = true
       vi.mocked(api.setPlaybackPosition).mockClear()
@@ -1603,6 +1605,101 @@ describe('position across switches', () => {
       vi.mocked(api.getPlaybackPosition).mockResolvedValue({ ...there, track_index: 0, filename: files[1]!.filename })
       await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
       expect([p.currentTrackIndex.value, p.currentTime.value]).toEqual([1, 33])
+    })
+
+    const renamed = (names: string[], own = files.map(({ filename }) => filename)) =>
+      files.map((t, i) => ({ ...t, filename: names[i]!, path: `Audiobooks/Кобзар/${own[i]}` }))
+    const shelve = (tracks: typeof files) => void (useFileScanner().fsBooks.value = { [FOLDER]: { ...shelf, tracks } })
+
+    it('a chapter renamed in the app: the place stays in it, and is kept under the name of the file', async () => {
+      shelve(renamed(['a.mp3', 'b.mp3', 'Дорога.mp3']))
+      localStorage.setItem(`leerio_pos_${FOLDER}`, JSON.stringify({ ...there, filename: files[2]!.filename }))
+      expect(resumePosition(FOLDER)?.trackIndex).toBe(2)
+      authState.loggedIn = false
+      const p = usePlayer()
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      mockAudio.currentTime = 33
+      await listen(5)
+      expect(saved(FOLDER).position).toBeGreaterThan(35)
+      expect(saved(FOLDER)).toMatchObject({ track_index: 2, filename: files[2]!.filename })
+      expect(saved(FOLDER).former).toBeUndefined()
+      p.closePlayer()
+    })
+
+    it.each([
+      ['the name given in the app is gone with it', 'Дорога.mp3', files],
+      [
+        'the files were renamed',
+        files[2]!.filename,
+        renamed(['x1.mp3', 'x2.mp3', 'x3.mp3'], ['x1.mp3', 'x2.mp3', 'x3.mp3']),
+      ],
+    ])('installed again, %s: it goes on by the number, and the place itself is not lost', async (_, name, here) => {
+      shelve(here)
+      const p = usePlayer()
+      vi.mocked(api.getPlaybackPosition).mockResolvedValue({ ...there, filename: name })
+      answers()
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      expect([p.currentTrackIndex.value, p.currentTime.value]).toEqual([2, 33])
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      mockAudio.currentTime = 33
+      await listen(12)
+      const first = vi.mocked(api.setPlaybackPosition).mock.calls[0]![1]
+      expect(formerPosition(FOLDER)).toBeNull()
+      expect(first).toMatchObject({ track_index: 2, former: { track_index: 2, position: 33, filename: name } })
+      p.closePlayer()
+    })
+
+    it('the place moves while the book waits in the player: the way back is on screen at once', async () => {
+      authState.loggedIn = false
+      const p = usePlayer()
+      const old = { track_index: 0, position: 5, updated: '2026-12-19T10:00:00Z' }
+      localStorage.setItem(`leerio_pos_${FOLDER}`, JSON.stringify({ ...old, sent: old.updated, seen: 'x' }))
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      const label = computed(() => formerPosition(FOLDER)?.trackIndex)
+      expect(label.value).toBeUndefined()
+      authState.loggedIn = true
+      vi.mocked(api.getPlaybackPosition).mockResolvedValue({ ...there, former: old })
+      await meetPlace(FOLDER)
+      expect(label.value).toBe(0)
+      p.closePlayer()
+    })
+
+    it('a chapter chosen by hand is no book opened for a moment', async () => {
+      authState.loggedIn = false
+      const p = usePlayer()
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      p.nextTrack()
+      await vi.advanceTimersByTimeAsync(0)
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      await listen(10)
+      authState.loggedIn = true
+      answers()
+      await meetPlace(FOLDER)
+      expect(sentLast()).toMatchObject({ track_index: 1 })
+      expect(sentLast().heard).toBeGreaterThanOrEqual(30)
+      p.closePlayer()
+    })
+
+    it('the way back works without a connection', async () => {
+      authState.loggedIn = false
+      const p = usePlayer()
+      const place = { track_index: 0, position: 50, updated: '2026-12-26T09:00:00Z', former: { ...there } }
+      localStorage.setItem(`leerio_pos_${FOLDER}`, JSON.stringify(place))
+      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
+      mockAudio._emit('loadedmetadata')
+      p.isLoading.value = false
+      await p.returnToFormer(book(FOLDER, 'Кобзар'))
+      expect(formerPosition(FOLDER)).toMatchObject({ trackIndex: 0, seekPos: 50 })
+      expect(saved(FOLDER)).toMatchObject({ track_index: 2, position: 33 })
+      p.closePlayer()
     })
 
     it('a clock that is ahead changes nothing', async () => {
