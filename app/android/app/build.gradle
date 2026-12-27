@@ -39,6 +39,35 @@ android {
     }
 }
 
+// The recording in the car before any book was added: too big for the repository, so it comes as the app is built
+abstract class GuestBook extends DefaultTask {
+    @Input abstract Property<String> getLink()
+    @Input abstract Property<String> getSha256()
+    @OutputDirectory abstract DirectoryProperty getAssets()
+
+    @TaskAction void fetch() {
+        def file = assets.file("leerio_guest/tell-tale-heart.ogg").get().asFile
+        file.parentFile.mkdirs()
+        def connection = new URL(link.get()).openConnection()
+        connection.setRequestProperty("User-Agent", "app-build/1.0")
+        connection.connectTimeout = 30000
+        connection.readTimeout = 60000
+        def bytes = connection.inputStream.withCloseable { it.bytes }
+        def sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).encodeHex().toString()
+        if (sha != sha256.get()) throw new GradleException("The guest recording is not the one expected: " + sha)
+        file.bytes = bytes
+    }
+}
+def guestBook = tasks.register("guestBook", GuestBook) {
+    link = "https://upload.wikimedia.org/wikipedia/commons/d/da/The_Tell-Tale_Heart-maxallen1.ogg"
+    sha256 = "c34b35a8f4929b3073cc852b0094e8384f01cfcec1ee1aec17ee3293f5e16099"
+}
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(guestBook) { it.assets }
+    }
+}
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
