@@ -12,6 +12,7 @@ import {
 import { STORAGE } from '../constants/storage'
 import type { KnownBook } from './bookNumbers'
 import { deviceBook } from './deviceBook'
+import { portablePlace } from './places'
 
 const MAX_BYTES = 16 * 1024 * 1024
 const SETTINGS = new Set<string>([STORAGE.VOLUME, STORAGE.PLAYBACK_RATE, STORAGE.LOCALE, STORAGE.LAST_PLAYED])
@@ -135,6 +136,9 @@ function allowedPreference(key: string, value: string): boolean {
   return object(last) && typeof last.id === 'string'
 }
 
+const portablePreference = (key: string, value: string) =>
+  key.startsWith(STORAGE.POSITION_PREFIX) ? JSON.stringify(portablePlace(JSON.parse(value))) : value
+
 function validEntry(domain: string, value: unknown): boolean {
   if (domain === 'positions') return validPosition(value)
   if (domain === 'progress' || domain === 'ratings') return typeof value === 'number' && Number.isFinite(value)
@@ -200,7 +204,7 @@ export async function createBackup(): Promise<string> {
     const value = localStorage.getItem(key)
     if (value === null) continue
     try {
-      if (allowedPreference(key, value)) preferences[key] = value
+      if (allowedPreference(key, value)) preferences[key] = portablePreference(key, value)
     } catch {
       // A damaged optional preference must not prevent export of the rest.
     }
@@ -238,7 +242,7 @@ export async function restoreBackup(json: string): Promise<void> {
       for (const book of Object.values(imported)) delete book.edition
       localStorage.setItem(key, JSON.stringify({ ...imported, ...current }))
     } else if (localStorage.getItem(key) === null) {
-      localStorage.setItem(key, value)
+      localStorage.setItem(key, portablePreference(key, value))
     }
   }
 }

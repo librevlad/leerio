@@ -340,7 +340,9 @@ async function planList<T extends SyncedEntry<C>, Row, C>(
     const mine = contentOf(entry)
     const mineIsNewer = (entry.at ?? -Infinity) + clock > timeOf(row?.updated)
     const merged = mergeContents({ base, mine, theirs }, mineIsNewer)
-    const tied = row?.value ? (list.tied?.(entry, row.value) ?? entry) : entry
+    // What an old copy of the database says of it is no news
+    const isOld = !!(entry.seen && row?.rev) && !isAfter(row.rev, row.history, row.trimmed, entry.seen)
+    const tied = row?.value && !isOld ? (list.tied?.(entry, row.value) ?? entry) : entry
 
     /** Gone on both sides, unless it was changed here meanwhile: then it is a new one */
     const settleGone = (answer?: WriteAnswer) =>

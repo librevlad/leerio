@@ -38,6 +38,18 @@ describe('portable backup', () => {
     expect(JSON.parse(localStorage.getItem('leerio_pos_b')!)).toEqual({ track_index: 1, position: 20 })
   })
 
+  it('a place in a file is of no device, also in a file of an earlier version', async () => {
+    const place = { track_index: 1, position: 20, updated: '2026-12-26T10:00:00Z' }
+    const mine = JSON.stringify({ ...place, by: 'me', seen: 's', sent: place.updated, heard: 40 })
+    localStorage.setItem('leerio_pos_a', mine)
+    await useLocalData().setPosition('a', JSON.parse(mine))
+    const file = await createBackup()
+    expect(file).not.toMatch(/\\?"(by|seen|sent|heard)\\?":/)
+    localStorage.clear()
+    await restoreBackup(documentOf({ leerio_pos_a: mine }))
+    expect(JSON.parse(localStorage.getItem('leerio_pos_a')!)).toEqual(place)
+  })
+
   it('rejects invalid positions before modifying the library', async () => {
     await expect(restoreBackup(documentOf({ leerio_pos_a: '{"track_index":-1,"position":0}' }))).rejects.toThrow()
     expect(localStorage.length).toBe(0)

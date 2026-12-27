@@ -93,6 +93,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
+  <!-- The end of the page scrolls clear of the "+" -->
+  <div class="h-16 md:h-32" />
   <!-- Overlay -->
   <Teleport to="body">
     <transition name="fade">

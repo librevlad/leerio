@@ -35,7 +35,7 @@ class Place(Spot):
     # The same for as long as the device goes on from one place: an answer that was lost is not another device
     by: str = Field("", max_length=64)
     # The device's clock as this is sent, ms
-    now: float | None = Field(None, gt=0, lt=1e14)
+    now: float | None = Field(None, gt=1e12, lt=1e13)
     # Left on the device for this one
     former: Spot | None = None
 
@@ -54,7 +54,10 @@ def _on_our_clock(time: datetime | None, sent: float | None, now: datetime) -> d
 
 
 def _near(a: dict, b: dict) -> bool:
-    return a["track_index"] == b["track_index"] and abs(a["position"] - b["position"]) < LISTENED
+    # The same number of another file is another chapter: one of the devices has fewer of them
+    names = {a.get("filename") or b.get("filename"), b.get("filename") or a.get("filename")}
+    is_same_chapter = a["track_index"] == b["track_index"] and len(names) == 1
+    return is_same_chapter and abs(a["position"] - b["position"]) < LISTENED
 
 
 def _spot(row: dict) -> dict:

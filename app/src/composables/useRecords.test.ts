@@ -188,6 +188,19 @@ describe('quotes of a book in a folder', () => {
     expect(await linkHere()).toEqual([undefined])
   })
 
+  it('an old copy of the database, where they were not tied yet, is no deletion', async () => {
+    await records.addQuote({ ...quote('Рядок'), bookId: undefined })
+    await syncRecords(['quotes'])
+    const copy = server.copy()
+    await useLocalData().saveQuote({ ...(await quoteOf('Рядок')), bookId: FOLDER })
+    await syncRecords(['quotes'])
+    expect(server.data.quotes).toMatchObject([{ book_id: FOLDER }])
+    server.putBack(copy)
+    await syncRecords(['quotes'])
+    expect(await linkHere()).toEqual([FOLDER])
+    expect(server.data.quotes).toMatchObject([{ book_id: FOLDER }])
+  })
+
   it('the book is deleted on another device: it is not tied again', async () => {
     await records.addQuote({ ...quote('Рядок'), bookId: FOLDER })
     await syncRecords(['quotes'])
