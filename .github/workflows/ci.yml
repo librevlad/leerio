@@ -374,7 +374,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp -r ../src/server ../src/deploy .
+          cp -r ../src/server ../src/deploy ../src/landing .
           rm -rf server/tests
           echo "${{ github.sha }}" > REVISION
           git init -q -b web-build
