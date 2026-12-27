@@ -39,6 +39,25 @@ android {
     }
 }
 
+// The recording in the car before any book was added: too big for the repository, so it comes as the app is built
+def guestAssets = layout.buildDirectory.dir("generated/guestBook")
+def guestSha = "c34b35a8f4929b3073cc852b0094e8384f01cfcec1ee1aec17ee3293f5e16099"
+def guestBook = tasks.register("guestBook") {
+    def target = guestAssets.map { it.file("leerio_guest/tell-tale-heart.ogg").asFile }
+    outputs.dir(guestAssets)
+    doLast {
+        def file = target.get()
+        file.parentFile.mkdirs()
+        def link = "https://upload.wikimedia.org/wikipedia/commons/d/da/The_Tell-Tale_Heart-maxallen1.ogg"
+        def connection = new URL(link).openConnection()
+        connection.setRequestProperty("User-Agent", "app-build/1.0")
+        file.bytes = connection.inputStream.bytes
+        def sha = java.security.MessageDigest.getInstance("SHA-256").digest(file.bytes).encodeHex().toString()
+        if (sha != guestSha) { file.delete(); throw new GradleException("The guest recording is not the one expected: " + sha) }
+    }
+}
+android.sourceSets.main.assets.srcDir(guestBook)
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'

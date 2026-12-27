@@ -18,6 +18,9 @@ import org.json.JSONObject;
 /** Only explicitly imported local audiobooks are exposed through the native session. */
 final class NativeBookCatalog {
     static final String ROOT = "leerio-library";
+    /** Comes with the app: something to listen to in a car before any book was added. See leerio_guest/ATTRIBUTION.md */
+    static final String GUEST = "guest:tell-tale-heart";
+    private static final String GUEST_ASSET = "leerio_guest/tell-tale-heart.ogg";
     private static final int MAX_JSON = 4 * 1024 * 1024;
     private final SharedPreferences prefs;
 
@@ -28,6 +31,8 @@ final class NativeBookCatalog {
     boolean enabled() { return prefs.getBoolean("enabled", false); }
     void enable(boolean enabled) { prefs.edit().putBoolean("enabled", enabled).apply(); }
     boolean externalAllowed() { return enabled() && prefs.getBoolean("external", true); }
+    /** Without the player of the app there is nothing private here */
+    boolean carAllowed() { return !enabled() || externalAllowed(); }
     void allowExternal(boolean allowed) { prefs.edit().putBoolean("external", allowed).apply(); }
 
     JSONObject books() {
@@ -102,7 +107,24 @@ final class NativeBookCatalog {
         catch (NumberFormatException e) { return -1; }
     }
 
-    JSONObject book(String id) { return books().optJSONObject(id); }
+    JSONObject book(String id) {
+        if (!GUEST.equals(id)) return books().optJSONObject(id);
+        try {
+            JSONObject track = new JSONObject().put("title", "The Tell-Tale Heart");
+            return new JSONObject().put("id", GUEST).put("title", "The Tell-Tale Heart")
+                .put("author", "Edgar Allan Poe · MAX Acca").put("tracks", new JSONArray().put(track));
+        } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    /** What is on the shelf: the listener's own books, and the guest one while there are none */
+    private List<JSONObject> shelf() throws JSONException {
+        List<JSONObject> result = new ArrayList<>();
+        JSONObject all = enabled() ? books() : new JSONObject();
+        java.util.Iterator<String> ids = all.keys();
+        while (ids.hasNext()) result.add(all.getJSONObject(ids.next()));
+        if (result.isEmpty()) result.add(book(GUEST));
+        return result;
+    }
 
     MediaItem root() {
         return new MediaItem.Builder().setMediaId(ROOT).setMediaMetadata(
@@ -113,7 +135,8 @@ final class NativeBookCatalog {
     MediaItem bookItem(JSONObject book) {
         return new MediaItem.Builder().setMediaId(bookId(book.optString("id"))).setMediaMetadata(
             new MediaMetadata.Builder().setTitle(book.optString("title")).setArtist(book.optString("author"))
-                .setIsBrowsable(true).setIsPlayable(true).build()
+                .setDescription(GUEST.equals(book.optString("id")) ? "CC BY-SA 3.0, Wikimedia Commons" : null)
+                .setIsBrowsable(!GUEST.equals(book.optString("id"))).setIsPlayable(true).build()
         ).build();
     }
 
@@ -124,16 +147,15 @@ final class NativeBookCatalog {
                 .setTitle(track.optString("title", track.optString("filename")))
                 .setAlbumTitle(book.optString("title"))
                 .setArtist(book.optString("author")).setIsBrowsable(false).setIsPlayable(true).build());
-        if (playableUri) builder.setUri(Uri.fromFile(resolve(Environment.getExternalStorageDirectory(), track.getString("path"))));
+        if (playableUri) builder.setUri(GUEST.equals(book.getString("id")) ? Uri.parse("asset:///" + GUEST_ASSET)
+            : Uri.fromFile(resolve(Environment.getExternalStorageDirectory(), track.getString("path"))));
         return builder.build();
     }
 
     List<MediaItem> children(String parent) throws JSONException, IOException {
         List<MediaItem> result = new ArrayList<>();
         if (ROOT.equals(parent)) {
-            JSONObject all = books();
-            java.util.Iterator<String> ids = all.keys();
-            while (ids.hasNext()) result.add(bookItem(all.getJSONObject(ids.next())));
+            for (JSONObject book : shelf()) result.add(bookItem(book));
             result.sort((a, b) -> String.valueOf(a.mediaMetadata.title).compareToIgnoreCase(String.valueOf(b.mediaMetadata.title)));
         } else if (parent.startsWith("book:")) {
             JSONObject book = book(sourceId(parent));
@@ -156,10 +178,7 @@ final class NativeBookCatalog {
 
     List<MediaItem> search(String query) throws JSONException {
         List<MediaItem> result = new ArrayList<>();
-        JSONObject all = books();
-        java.util.Iterator<String> ids = all.keys();
-        while (ids.hasNext()) {
-            JSONObject book = all.getJSONObject(ids.next());
+        for (JSONObject book : shelf()) {
             if (searchMatches(query, book.optString("title"), book.optString("author"))) {
                 result.add(bookItem(book));
             }

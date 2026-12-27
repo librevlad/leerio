@@ -98,7 +98,18 @@ public final class NativePlaybackService extends MediaLibraryService {
     }
 
     @Override @Nullable public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controller) {
-        return own(controller) || (catalog.externalAllowed() && controller.isTrusted()) ? session : null;
+        // Media3 asks for the session of an older browser, as the car is, before it knows who it is: onConnect decides
+        return isUnnamed(controller) || mayConnect(controller) ? session : null;
+    }
+
+    private static boolean isUnnamed(MediaSession.ControllerInfo controller) {
+        return MediaSession.ControllerInfo.LEGACY_CONTROLLER_PACKAGE_NAME.equals(controller.getPackageName())
+            && controller.getUid() == -1;
+    }
+
+    private boolean mayConnect(MediaSession.ControllerInfo controller) {
+        return CarAccess.allowed(own(controller), controller.isTrusted(), controller.getPackageName(),
+            catalog.externalAllowed(), catalog.carAllowed());
     }
 
     private boolean own(MediaSession.ControllerInfo controller) {
@@ -123,10 +134,16 @@ public final class NativePlaybackService extends MediaLibraryService {
     }
 
     private final class LibraryCallback implements MediaLibrarySession.Callback {
+        @Override public MediaSession.ConnectionResult onConnect(
+            MediaSession session, MediaSession.ControllerInfo controller) {
+            return mayConnect(controller) ? MediaLibrarySession.Callback.super.onConnect(session, controller)
+                : MediaSession.ConnectionResult.reject();
+        }
+
         @Override public ListenableFuture<LibraryResult<Void>> onSearch(
             MediaLibrarySession session, MediaSession.ControllerInfo browser, String query, @Nullable LibraryParams params) {
             try {
-                if (!own(browser) && !catalog.externalAllowed()) throw new SecurityException();
+                if (!mayConnect(browser)) throw new SecurityException();
                 session.notifySearchResultChanged(browser, query, catalog.search(query).size(), params);
                 return Futures.immediateFuture(LibraryResult.ofVoid(params));
             } catch (Exception error) {
@@ -138,7 +155,7 @@ public final class NativePlaybackService extends MediaLibraryService {
             MediaLibrarySession session, MediaSession.ControllerInfo browser, String query,
             int page, int pageSize, @Nullable LibraryParams params) {
             try {
-                if (!own(browser) && !catalog.externalAllowed()) throw new SecurityException();
+                if (!mayConnect(browser)) throw new SecurityException();
                 List<MediaItem> matches = catalog.search(query);
                 int from = (int) Math.min(matches.size(), Math.max(0L, (long) page * pageSize));
                 int to = (int) Math.min(matches.size(), (long) from + Math.max(0, pageSize));
@@ -157,7 +174,7 @@ public final class NativePlaybackService extends MediaLibraryService {
             MediaLibrarySession session, MediaSession.ControllerInfo browser, String parentId,
             int page, int pageSize, @Nullable LibraryParams params) {
             try {
-                if (!own(browser) && !catalog.externalAllowed()) {
+                if (!mayConnect(browser)) {
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params));
                 }
                 List<MediaItem> children = catalog.children(parentId);
@@ -172,7 +189,7 @@ public final class NativePlaybackService extends MediaLibraryService {
         @Override public ListenableFuture<LibraryResult<MediaItem>> onGetItem(
             MediaLibrarySession session, MediaSession.ControllerInfo browser, String mediaId) {
             try {
-                if (!own(browser) && !catalog.externalAllowed()) throw new SecurityException();
+                if (!mayConnect(browser)) throw new SecurityException();
                 if (NativeBookCatalog.ROOT.equals(mediaId)) return Futures.immediateFuture(LibraryResult.ofItem(catalog.root(), null));
                 JSONObject book = catalog.book(NativeBookCatalog.sourceId(mediaId));
                 if (book == null) throw new IllegalArgumentException();
@@ -188,7 +205,7 @@ public final class NativePlaybackService extends MediaLibraryService {
             MediaSession session, MediaSession.ControllerInfo controller, List<MediaItem> requested,
             int startIndex, long startPositionMs) {
             try {
-                if (!own(controller) && !catalog.externalAllowed()) throw new SecurityException();
+                if (!mayConnect(controller)) throw new SecurityException();
                 if (requested.isEmpty()) return Futures.immediateFuture(
                     new MediaSession.MediaItemsWithStartPosition(ImmutableList.of(), C.INDEX_UNSET, C.TIME_UNSET));
                 MediaItem request = requested.get(Math.max(0, Math.min(startIndex, requested.size() - 1)));
