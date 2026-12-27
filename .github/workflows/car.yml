@@ -38,7 +38,7 @@ jobs:
           prep() { (cd $1/app && npm ci --legacy-peer-deps >/dev/null 2>&1 && npm run build >/tmp/out/build-$2.txt 2>&1 && npx cap sync android >>/tmp/out/build-$2.txt 2>&1; chmod +x android/gradlew); }
           prep . new & a=$!; prep old old & b=$!; wait $a; wait $b
           (cd old/app/android && ./gradlew -q assembleDebug >>/tmp/out/build-old.txt 2>&1)
-          (cd app/android && ./gradlew -q assembleDebug >>/tmp/out/build-new.txt 2>&1); tail -5 /tmp/out/build-new.txt
+          (cd app/android && ./gradlew -q assembleDebug >>/tmp/out/build-new.txt 2>&1); tail -5 /tmp/out/build-new.txt; unzip -l app/android/app/build/outputs/apk/debug/app-debug.apk | grep leerio_guest || exit 1
           cp old/app/android/app/build/outputs/apk/debug/app-debug.apk /tmp/old.apk; cp app/android/app/build/outputs/apk/debug/app-debug.apk /tmp/new.apk
           timeout 300 adb wait-for-device; timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           adb shell input keyevent 82
