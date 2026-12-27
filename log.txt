@@ -1,0 +1,103 @@
+
+[notice] A new release of pip is available: 26.3 -> 26.3.1
+[notice] To update, run: pip install --upgrade pip
+-rw-r--r-- 1 runner runner 12715 Dec 27 04:10 /tmp/gearhead.apk
+-rw-r--r-- 1 runner runner 12715 Dec 27 04:10 /tmp/other.apk
+Note: Recompile with -Xlint:unchecked for details.
+Note: /home/runner/work/leerio/leerio/app/node_modules/@jofr/capacitor-media-session/android/src/main/java/io/github/jofr/capacitor/mediasessionplugin/MediaSessionService.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: /home/runner/work/leerio/leerio/app/android/app/src/main/java/com/leerio/app/AudioFocusPlugin.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+      430  1981-01-01 01:01   assets/leerio_guest/ATTRIBUTION.md
+  9514912  1981-01-01 01:01   assets/leerio_guest/tell-tale-heart.ogg
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 257 ms
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 225 ms
+== main as it was, clean install
+Performing Streamed Install
+Success
+connecting as com.google.android.projection.gearhead
+Success
+== new, clean install, never opened, no sign-in
+Performing Streamed Install
+Success
+connecting as com.google.android.projection.gearhead
+connected root=leerio-library
+item [leerio-library] book:guest%3Atell-tale-heart | The Tell-Tale Heart | Edgar Allan Poe · MAX Acca | CC BY-SA 3.0, Wikimedia Commons | playable=true browsable=false
+tap 2 play book:guest%3Atell-tale-heart
+state=3 at 1246 err=null title=The Tell-Tale Heart
+state=3 at 2747 err=null title=The Tell-Tale Heart
+state=3 at 4167 err=null title=The Tell-Tale Heart
+state=3 at 5669 err=null title=The Tell-Tale Heart
+state=3 at 7166 err=null title=The Tell-Tale Heart
+state=3 at 8668 err=null title=The Tell-Tale Heart
+state=3 at 10178 err=null title=The Tell-Tale Heart
+state=3 at 11680 err=null title=The Tell-Tale Heart
+done
+  Last MediaButtonReceiver: MBR {pi=null, componentName=ComponentInfo{com.leerio.app/androidx.media.session.MediaButtonReceiver}, type=1, pkg=com.leerio.app}
+  Media button session is com.leerio.app/androidx.media3.session.id./8 (userId=0)
+  Sessions Stack - have 6 sessions:
+    androidx.media3.session.id. com.leerio.app/androidx.media3.session.id./8 (userId=0)
+      ownerPid=2365, ownerUid=10151, userId=0
+      package=com.leerio.app
+      launchIntent=PendingIntent{5f8b3f9: PendingIntentRecord{4bc66da com.leerio.app startActivity (allowlist: 4d6133d:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+      mediaButtonReceiver=MBR {pi=null, componentName=ComponentInfo{com.leerio.app/androidx.media.session.MediaButtonReceiver}, type=1, pkg=com.leerio.app}
+      active=true
+      flags=7
+      rating type=0
+--
+  uid=10151 packages=com.leerio.app 
+Media session config:
+  media_button_receiver_fgs_allowlist_duration_ms: [cur: 10000, def: 10000]
+  media_session_calback_fgs_allowlist_duration_ms: [cur: 10000, def: 10000]
+  source:android.os.BinderProxy@f24814a -- pack: com.leerio.app -- client: android.media.AudioManager@46852f3androidx.media3.common.audio.AudioFocusManager$$ExternalSyntheticLambda0@4a38bb0 -- gain: GAIN -- flags: PAUSES_ON_DUCKABLE_LOSS -- loss: none -- notified: true -- limbofalse -- uid: 10151 -- attr: AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_SPEECH flags=0x800 tags= bundle=null -- sdk:36
+12-27 04:13:29:697 requestAudioFocus() from uid/pid 10151/2365 AA=USAGE_MEDIA/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@46852f3androidx.media3.common.audio.AudioFocusManager$$ExternalSyntheticLambda0@4a38bb0 callingPack=com.leerio.app req=1 flags=0x2 sdk=36
+== another trusted app
+connecting as com.other.player
+REFUSED
+== a car that is not trusted
+connecting as com.google.android.projection.gearhead
+REFUSED
+== opened, the guest goes on where it stopped
+connecting as com.google.android.projection.gearhead
+connected root=leerio-library
+item [leerio-library] book:guest%3Atell-tale-heart | The Tell-Tale Heart | Edgar Allan Poe · MAX Acca | CC BY-SA 3.0, Wikimedia Commons | playable=true browsable=false
+tap 2 play book:guest%3Atell-tale-heart
+state=3 at 12952 err=null title=The Tell-Tale Heart
+state=3 at 14454 err=null title=The Tell-Tale Heart
+state=3 at 15730 err=null title=The Tell-Tale Heart
+state=3 at 17232 err=null title=The Tell-Tale Heart
+state=3 at 18734 err=null title=The Tell-Tale Heart
+state=3 at 20234 err=null title=The Tell-Tale Heart
+state=3 at 21740 err=null title=The Tell-Tale Heart
+state=3 at 23241 err=null title=The Tell-Tale Heart
+done
+== own books
+/tmp/a/./: 2 files pushed, 0 skipped. 17.4 MB/s (3840088 bytes in 0.210s)
+Warning: Activity not started, its current task has been brought to the front
+published
+connecting as com.google.android.projection.gearhead
+connected root=leerio-library
+item [leerio-library] book:fs%3A%D0%9A%D0%BE%D0%B1%D0%B7%D0%B0%D1%80 | Кобзар | Шевченко | null | playable=true browsable=true
+tap 2 play book:fs%3A%D0%9A%D0%BE%D0%B1%D0%B7%D0%B0%D1%80
+state=3 at 1341 err=null title=Розділ 1
+state=3 at 2843 err=null title=Розділ 1
+state=3 at 4380 err=null title=Розділ 1
+state=3 at 5883 err=null title=Розділ 1
+state=3 at 7385 err=null title=Розділ 1
+state=3 at 8887 err=null title=Розділ 1
+state=3 at 10386 err=null title=Розділ 1
+state=3 at 11888 err=null title=Розділ 1
+done
+== the listener closed the library for others
+Warning: Activity not started, its current task has been brought to the front
+closed
+connecting as com.google.android.projection.gearhead
+REFUSED
