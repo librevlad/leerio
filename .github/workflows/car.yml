@@ -1,0 +1,50 @@
+name: A car connects (temporary)
+on:
+  push:
+    branches: [tmp/phone-car]
+permissions:
+  contents: write
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with: {ref: eb927ba2244d5d7bebb85b048c8e921510aff4e2, path: old, fetch-depth: 0}
+      - uses: actions/setup-node@v6
+        with: {node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 21}
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with: {packages: platform-tools emulator}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - name: Walk
+        run: |
+          mkdir -p /tmp/out; exec > >(tee /tmp/out/log.txt) 2>&1
+          sudo chmod 666 /dev/kvm; pip install -q websockets
+          image="system-images;android-35;default;x86_64"; sdkmanager emulator "$image" "build-tools;35.0.0" "platforms;android-35" >/dev/null
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
+          avdmanager create avd -n u -k "$image" --force <<< no >/dev/null
+          $ANDROID_HOME/emulator/emulator -avd u -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/tmp/emu.log 2>&1 &
+          export ANDROID_USER_HOME=$HOME/.android; mkdir -p $ANDROID_USER_HOME
+          keytool -genkeypair -keystore $HOME/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 9000 -dname "CN=Android Debug,O=Android,C=US" 2>/dev/null
+          B=$ANDROID_HOME/build-tools/35.0.0; J=$ANDROID_HOME/platforms/android-35/android.jar
+          mkdir -p /tmp/c/cls; javac -source 17 -target 17 -cp $J -d /tmp/c/cls phone/car/src/com/car/*.java 2>/dev/null; $B/d8 --lib $J --output /tmp/c $(find /tmp/c/cls -name '*.class')
+          for x in gearhead:com.google.android.projection.gearhead other:com.other.player; do n=${x%%:*}; sed "s/PKG/${x#*:}/" phone/car/AndroidManifest.xml > /tmp/c/AndroidManifest.xml
+            $B/aapt2 link -o /tmp/c/$n.u -I $J --manifest /tmp/c/AndroidManifest.xml && (cd /tmp/c && zip -q $n.u classes.dex) && $B/zipalign -f 4 /tmp/c/$n.u /tmp/c/$n.a && $B/apksigner sign --ks $HOME/.android/debug.keystore --ks-pass pass:android --out /tmp/$n.apk /tmp/c/$n.a; done; ls -l /tmp/*.apk
+          prep() { (cd $1/app && npm ci --legacy-peer-deps >/dev/null 2>&1 && npm run build >/tmp/out/build-$2.txt 2>&1 && npx cap sync android >>/tmp/out/build-$2.txt 2>&1; chmod +x android/gradlew); }
+          prep . new & a=$!; prep old old & b=$!; wait $a; wait $b
+          (cd old/app/android && ./gradlew -q assembleDebug >>/tmp/out/build-old.txt 2>&1)
+          (cd app/android && ./gradlew -q assembleDebug >>/tmp/out/build-new.txt 2>&1); tail -5 /tmp/out/build-new.txt
+          cp old/app/android/app/build/outputs/apk/debug/app-debug.apk /tmp/old.apk; cp app/android/app/build/outputs/apk/debug/app-debug.apk /tmp/new.apk
+          timeout 300 adb wait-for-device; timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb shell input keyevent 82
+          timeout 700 bash phone/car.sh
+      - if: always()
+        run: |
+          cd /tmp/out && git init -q -b out && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm out
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" out:tmp-phone-car-out
