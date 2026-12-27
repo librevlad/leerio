@@ -17,14 +17,16 @@ for (const playing of [false, true]) {
     await page.goto('/my-library')
     if (playing) await expect(page.getByRole('button', { name: 'Закрыть плеер' })).toBeVisible()
     const last = page.getByRole('button', { name: 'Удалить книгу' }).last()
-    await page.evaluate(() => {
-      for (const el of [document.scrollingElement!, ...document.querySelectorAll('main')]) el.scrollTo(0, 1e6)
-    })
-    await page.waitForTimeout(600)
-    const isOnTop = await last.evaluate((button) => {
-      const { x, y, width, height } = button.getBoundingClientRect()
-      return [0.1, 0.5, 0.9].every((at) => button.contains(document.elementFromPoint(x + width / 2, y + height * at)))
-    })
-    expect(isOnTop).toBe(true)
+    const covered = () =>
+      last.evaluate((button) => {
+        for (const el of [document.scrollingElement!, ...document.querySelectorAll('main')])
+          el.scrollTo({ top: 1e6, behavior: 'instant' })
+        const { x, y, width, height } = button.getBoundingClientRect()
+        const over = [0.1, 0.5, 0.9]
+          .map((at) => document.elementFromPoint(x + width / 2, y + height * at))
+          .find((el) => !button.contains(el))
+        return over === undefined ? '' : `${over?.outerHTML.slice(0, 200)} at ${Math.round(y)} of ${innerHeight}`
+      })
+    await expect.poll(covered).toBe('')
   })
 }
