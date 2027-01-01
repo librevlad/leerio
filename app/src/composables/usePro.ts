@@ -124,10 +124,11 @@ function save() {
 }
 
 let refreshOp = 0
+let lastVerifiedOp = 0
 
 /** Play confirmed a purchase: Pro is on, and an answer asked before the purchase must not undo it */
 function grant() {
-  refreshOp++
+  lastVerifiedOp = ++refreshOp
   isPro.value = true
   save()
 }
@@ -154,13 +155,16 @@ async function refresh(): Promise<boolean> {
     PlayBilling.getEntitlement({ productId }).catch(() => null),
     PlayBilling.getOffers({ productId }).catch(() => null),
   ])
-  const answered = ent?.available === true
-  if (op !== refreshOp) return answered
-  if (answered) {
+  const answered = ent?.available === true && typeof ent.active === 'boolean'
+  // An unavailable newer attempt is not evidence against an earlier verified result.
+  // Only a newer explicit Play answer or confirmed purchase supersedes it.
+  const applyEntitlement = answered && op > lastVerifiedOp
+  if (applyEntitlement) {
+    lastVerifiedOp = op
     isPro.value = ent.active === true
   }
-  if (off?.available) offers.value = off.offers ?? []
-  save()
+  if (op === refreshOp && off?.available) offers.value = off.offers ?? []
+  if (op === refreshOp || applyEntitlement) save()
   return answered
 }
 

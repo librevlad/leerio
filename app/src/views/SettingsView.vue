@@ -398,7 +398,7 @@ async function handleLogout() {
                   min="0"
                   max="100"
                   aria-labelledby="yearly-goal"
-                  class="h-11 w-36 min-w-0 accent-(--accent)"
+                  class="min-h-11 w-36 min-w-0 accent-(--accent)"
                   @change="saveGoal"
                 />
                 <span class="text-[14px] font-bold text-(--accent)">{{ yearlyGoal || t('player.off') }}</span>

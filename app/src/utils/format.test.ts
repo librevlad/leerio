@@ -86,6 +86,14 @@ describe('formatRemaining', () => {
     expect(formatRemaining(2.5, 0, t)).toBe('2ч 30м')
   })
 
+  it('carries rounded minutes into hours at the boundary', () => {
+    expect(formatRemaining(59.6 / 60, 0, t)).toBe('1ч')
+    expect(formatRemaining(119.6 / 60, 0, t)).toBe('2ч')
+    expect(formatRemaining(119.4 / 60, 0, t)).toBe('1ч 59м')
+    expect(formatRemaining(4, 50.1, t)).toBe('2ч')
+    expect(formatRemaining(59.4 / 60, 0, t)).toBe('59 мин')
+  })
+
   it('treats negative totalHours as 0', () => {
     expect(formatRemaining(-5, 50, t)).toBe('< 1 мин')
   })

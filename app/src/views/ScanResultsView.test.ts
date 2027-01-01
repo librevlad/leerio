@@ -81,6 +81,35 @@ describe('ScanResultsView', () => {
     expect(addFsBooks).not.toHaveBeenCalled()
     expect(w.find('.paywall').text()).toBe('true')
   })
+
+  it('makes each book a named button with the current checkbox state', async () => {
+    limited.value = false
+    accessDenied.value = false
+    vi.clearAllMocks()
+    const { default: ScanResultsView } = await import('./ScanResultsView.vue')
+    const w = mount(ScanResultsView, {
+      global: {
+        plugins: [realI18n],
+        stubs: { PaywallModal: true, RouterLink: RouterLinkStub },
+        directives: { ripple: {} },
+      },
+    })
+    try {
+      await flushPromises()
+      const controls = w.findAll('button[role="checkbox"]')
+      expect(controls.map((control) => control.attributes('aria-label'))).toEqual(found.map((book) => book.title))
+      expect(controls.map((control) => control.attributes('aria-checked'))).toEqual(found.map(() => 'true'))
+      const first = controls[0]!
+      expect(first.attributes('type')).toBe('button')
+      await first.trigger('click')
+      expect(first.attributes('aria-checked')).toBe('false')
+      await first.trigger('click')
+      expect(first.attributes('aria-checked')).toBe('true')
+      expect(addFsBooks).not.toHaveBeenCalled()
+    } finally {
+      w.unmount()
+    }
+  })
 })
 
 describe('no access to files', () => {

@@ -25,6 +25,24 @@ afterEach(() => {
 })
 
 describe('errorText', () => {
+  it.each(['ru', 'uk', 'en'] as const)(
+    '%s: legacy and new protocol gates are distinct from ordinary 503 errors',
+    async (locale) => {
+      i18n.global.locale.value = locale
+      for (const status of [503, 426]) {
+        const failure = await toApiError(new Response('{"detail":"This version of the app is too old"}', { status }))
+        expect(errorText(failure, 'google')).toBe(
+          [
+            i18n.global.t('errors.protocolTransition'),
+            i18n.global.t('errors.protocolLocal'),
+            i18n.global.t('errors.protocolUpdate'),
+          ].join(' '),
+        )
+      }
+      expect(errorText(new ApiError(503, 'Email delivery unavailable'), 'code')).toBe(i18n.global.t('errors.mail'))
+      expect(errorText(new ApiError(503, 'backend unavailable'), 'google')).toBe(i18n.global.t('login.noServer'))
+    },
+  )
   it.each(['ru', 'uk'] as const)('%s: every failure is a sentence in that language', (locale) => {
     i18n.global.locale.value = locale
     for (const action of actions) {

@@ -431,7 +431,12 @@ async def know_whose_numbers(request: Request, call_next):
         if not (server if is_sound else app_is == APP_PROTOCOL):
             # From the fifth on, the app tells a server it is too old for from one that does not answer
             status = 426 if not is_sound and app_is.isdigit() and int(app_is) >= 5 else 503
-            return JSONResponse(status_code=status, content={"detail": "This version of the app is too old"})
+            return JSONResponse(
+                status_code=status,
+                content={"detail": "This version of the app is too old",
+                         "code": "protocol_mismatch", "required_protocol": APP_PROTOCOL},
+                headers={"Cache-Control": "no-store", "Retry-After": "60"},
+            )
         here = db.whose_numbers() if by_numbers else server
         # A chapter goes on playing while books are added
         if server != here and not (is_sound and server.split(".")[0] == here.split(".")[0]):

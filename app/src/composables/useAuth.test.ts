@@ -91,6 +91,31 @@ describe('useAuth', () => {
   })
 
   describe('checkAuth()', () => {
+    it.each([503, 426])(
+      'protocol mismatch %s preserves the current owner and indicates paused sync',
+      async (status) => {
+        localStorage.setItem('leerio_user', JSON.stringify(mockUser))
+        startSession(mockUser.user_id)
+        mockFetch({
+          ok: false,
+          status,
+          text: async () => JSON.stringify({ detail: 'This version of the app is too old' }),
+        })
+        const auth = useAuth()
+        expect(await auth.checkAuth()).toBe(true)
+        expect(auth.user.value).toEqual(mockUser)
+        expect(auth.serverReachable.value).toBe(false)
+        expect(auth.protocolMismatch.value).toBe(true)
+        expect(localStorage.getItem('leerio_user')).toBe(JSON.stringify(mockUser))
+      },
+    )
+    it('an ordinary 503 has no protocol mismatch notice', async () => {
+      mockFetch({ ok: false, status: 503, text: async () => JSON.stringify({ detail: 'Email delivery unavailable' }) })
+      const auth = useAuth()
+      expect(await auth.checkAuth()).toBe(false)
+      expect(auth.serverReachable.value).toBe(false)
+      expect(auth.protocolMismatch.value).toBe(false)
+    })
     it('fetches user and caches to localStorage on success', async () => {
       mockFetch({ ok: true, json: () => Promise.resolve(mockUser) })
 

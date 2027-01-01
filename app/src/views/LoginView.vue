@@ -315,6 +315,7 @@ onMounted(() => {
               v-model="email"
               type="email"
               :placeholder="t('login.email')"
+              :aria-label="t('login.email')"
               autocomplete="email"
               class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
@@ -324,6 +325,7 @@ onMounted(() => {
               v-model="password"
               type="password"
               :placeholder="t('login.password')"
+              :aria-label="t('login.password')"
               autocomplete="current-password"
               class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
@@ -351,6 +353,7 @@ onMounted(() => {
               v-model="name"
               type="text"
               :placeholder="t('login.namePlaceholder')"
+              :aria-label="t('login.namePlaceholder')"
               autocomplete="name"
               maxlength="100"
               class="input-field min-h-11 w-full px-3.5 py-2.5"
@@ -364,6 +367,7 @@ onMounted(() => {
               v-model="email"
               type="email"
               :placeholder="t('login.email')"
+              :aria-label="t('login.email')"
               autocomplete="email"
               class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
@@ -373,6 +377,7 @@ onMounted(() => {
               v-model="password"
               type="password"
               :placeholder="t('login.password')"
+              :aria-label="t('login.password')"
               maxlength="128"
               autocomplete="new-password"
               class="input-field min-h-11 w-full px-3.5 py-2.5"
@@ -392,6 +397,7 @@ onMounted(() => {
               v-model="confirmPassword"
               type="password"
               :placeholder="t('login.confirmPassword')"
+              :aria-label="t('login.confirmPassword')"
               autocomplete="new-password"
               class="input-field min-h-11 w-full px-3.5 py-2.5"
             />
@@ -421,6 +427,7 @@ onMounted(() => {
             inputmode="numeric"
             maxlength="6"
             :placeholder="t('login.verifyCodePlaceholder')"
+            :aria-label="t('login.enterCode')"
             class="input-field min-h-11 w-full px-3.5 py-2.5 text-center text-[18px] tracking-[0.3em]"
             @keydown.enter="handleVerify"
           />
@@ -458,6 +465,7 @@ onMounted(() => {
             v-model="email"
             type="email"
             :placeholder="t('login.email')"
+            :aria-label="t('login.email')"
             class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
           <button type="submit" class="btn btn-primary min-h-11 w-full justify-center" :disabled="!email || loading">
@@ -486,6 +494,7 @@ onMounted(() => {
             autocomplete="one-time-code"
             maxlength="6"
             :placeholder="t('login.verifyCodePlaceholder')"
+            :aria-label="t('login.enterCode')"
             class="input-field min-h-11 w-full px-3.5 py-2.5 text-center text-[18px] tracking-[0.3em]"
           />
           <button
@@ -527,6 +536,7 @@ onMounted(() => {
             maxlength="128"
             autocomplete="new-password"
             :placeholder="t('login.newPassword')"
+            :aria-label="t('login.newPassword')"
             class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
           <input
@@ -536,6 +546,7 @@ onMounted(() => {
             maxlength="128"
             autocomplete="new-password"
             :placeholder="t('login.confirmNewPassword')"
+            :aria-label="t('login.confirmNewPassword')"
             class="input-field min-h-11 w-full px-3.5 py-2.5"
           />
           <p v-if="newPassword && isTooShort(newPassword)" class="text-[11px] text-red-400">

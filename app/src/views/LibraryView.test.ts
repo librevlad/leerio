@@ -93,6 +93,25 @@ describe('the catalog', () => {
     await vi.waitFor(() => expect(w.text()).not.toContain('Не интересно'))
   })
 
+  it('announces current filter choices and expansion to assistive technology', async () => {
+    const w = await open()
+    expect(w.get('input[type="search"]').attributes('aria-label')).toBe('Поиск...')
+    expect(w.get('button[aria-pressed="true"]').text()).toBe('Все')
+    await press(w, 'Проза')
+    expect(w.get('button[aria-pressed="true"]').text()).toContain('Проза')
+    const status = w.get('button[aria-controls="catalog-status-options"]')
+    expect(status.attributes('aria-expanded')).toBe('false')
+    await status.trigger('click')
+    expect(status.attributes('aria-expanded')).toBe('true')
+    const options = w.get('#catalog-status-options').findAll('button')
+    expect(options[0]!.attributes('aria-pressed')).toBe('true')
+    await options[1]!.trigger('click')
+    expect(status.attributes('aria-expanded')).toBe('false')
+    await status.trigger('click')
+    expect(w.get('#catalog-status-options').findAll('button')[1]!.attributes('aria-pressed')).toBe('true')
+    w.unmount()
+  })
+
   it('names the statuses as the page of a book does', async () => {
     const page = mount(BookActions, { props: { bookId: '1' }, global: { plugins: [i18n], directives: { ripple: {} } } })
     const names = page.findAll('button').map((b) => b.text())

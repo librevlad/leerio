@@ -1,5 +1,5 @@
 /** The bookmarks of the book in the player, and a bookmark at the place being listened to */
-import { computed, onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useBookmarks } from './useBookmarks'
 import { usePlayer } from './usePlayer'
@@ -19,6 +19,14 @@ export function useBookmarkHere() {
   const justMarked = ref(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   onScopeDispose(() => clearTimeout(timer))
+  watch(
+    () => currentBook.value?.id,
+    () => {
+      clearTimeout(timer)
+      justMarked.value = false
+    },
+    { flush: 'sync' },
+  )
 
   function showMarked() {
     justMarked.value = true
@@ -27,23 +35,28 @@ export function useBookmarkHere() {
   }
 
   /** On its way to the storage, not in the list yet */
-  let saving: { book: string; track: number; time: number } | undefined
+  const saving = new Set<{ book: string; track: number; time: number }>()
 
   async function addHere() {
     if (!currentBook.value || isLoading.value) return
     const here = { book: currentBook.value.id, track: currentTrackIndex.value, time: currentTime.value }
+    if (!list.loaded.value) await list.ensureLoaded()
+    if (currentBook.value?.id !== here.book) return
     const near = (b: { track: number; time: number }) =>
       b.track === here.track && Math.abs(b.time - here.time) < SAME_SPOT * playbackRate.value
-    if (list.bookmarks.value.some(near) || (saving?.book === here.book && near(saving))) return showMarked()
-    saving = here
+    if (list.bookmarks.value.some(near) || [...saving].some((mark) => mark.book === here.book && near(mark)))
+      return showMarked()
+    saving.add(here)
     try {
       await list.add(here.track, here.time)
-      showMarked()
-      toast.success(t('player.bookmarkAdded'))
+      if (currentBook.value?.id === here.book) {
+        showMarked()
+        toast.success(t('player.bookmarkAdded'))
+      }
     } catch {
       toast.error(t('player.bookmarkError'))
     } finally {
-      saving = undefined
+      saving.delete(here)
     }
   }
 

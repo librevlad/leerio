@@ -70,6 +70,8 @@ test.describe('Settings of a guest', () => {
     await page.addInitScript(() => localStorage.setItem('leerio_onboarded', '1'))
     await page.goto('/settings')
     const goal = page.locator('main input[type="range"]')
+    await expect(goal).toBeVisible()
+    expect((await goal.boundingBox())?.height).toBeGreaterThanOrEqual(44)
     await goal.fill('52')
     await expect(page.locator('text=Произошла ошибка')).toBeHidden()
     await expect(page.locator('main button:has-text("Выйти")')).toHaveCount(0)

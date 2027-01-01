@@ -24,7 +24,7 @@ import { IconX } from './components/shared/icons'
 import { STORAGE } from './constants/storage'
 import { ApiError } from './utils/apiError'
 import { deviceBook } from './utils/deviceBook'
-import { errorText } from './utils/errorText'
+import { errorText, protocolTransitionText } from './utils/errorText'
 import { pageEntered } from './utils/pageScroll'
 import { breaksScreen, isActionError } from './utils/screenError'
 import { nativeEnabled } from './utils/nativePlayback'
@@ -37,7 +37,7 @@ const player = usePlayer()
 const { isPlayerVisible } = player
 const downloads = useDownloads()
 const pro = usePro()
-const { loading: authLoading } = useAuth()
+const { loading: authLoading, protocolMismatch } = useAuth()
 const { isOnline } = useNetwork()
 const { load: loadCategories } = useCategories()
 useSync()
@@ -302,6 +302,16 @@ onUnmounted(() => {
 
       <!-- The page starts below the offline bar -->
       <div v-if="!isOnline && !downloads.isNative.value" class="h-7" />
+
+      <p
+        v-if="protocolMismatch"
+        role="status"
+        class="mx-4 my-2 rounded-lg px-3 py-2 text-sm text-(--t1)"
+        style="background: var(--accent-bg)"
+        data-testid="protocol-transition"
+      >
+        {{ protocolTransitionText() }}
+      </p>
 
       <!-- APK install banner (mobile web only) -->
       <div

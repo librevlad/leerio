@@ -26,9 +26,10 @@ export function formatRemaining(totalHours: number, progress: number, t: (key: s
   if (!isFinite(progress)) progress = 0
   const remaining = totalHours * (1 - Math.min(100, Math.max(0, progress)) / 100)
   if (remaining < 1 / 60) return `< 1 ${t('common.unitMin')}`
-  if (remaining < 1) return `${Math.round(remaining * 60)} ${t('common.unitMin')}`
-  const h = Math.floor(remaining)
-  const m = Math.round((remaining - h) * 60)
+  const totalMinutes = Math.round(remaining * 60)
+  if (totalMinutes < 60) return `${totalMinutes} ${t('common.unitMin')}`
+  const h = Math.floor(totalMinutes / 60)
+  const m = totalMinutes % 60
   return m > 0 ? `${h}${t('common.unitH')} ${m}${t('common.unitM')}` : `${h}${t('common.unitH')}`
 }
 

@@ -3,7 +3,7 @@ import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test
 import { ref } from 'vue'
 import { useRecords } from '../composables/useRecords'
 import i18n from '../i18n'
-import { clearAll } from '../test/idbMemory'
+import { clearAll, storage } from '../test/idbMemory'
 import type { Book } from '../types'
 import CollectionsView from './CollectionsView.vue'
 import CollectionView from './CollectionView.vue'
@@ -89,6 +89,24 @@ describe('collections', () => {
     await press(button('Поднять «Вий»'))
     expect(await records.getCollections()).toMatchObject([{ books: ['lb:1', '7'] }])
     expect(w.findAll('[data-testid="collection-book"]').map((b) => b.find('p').text())).toEqual(['Вий', 'Кобзар'])
+  })
+
+  it.each(['book', 'collection'])('a failed removal of a %s does not offer false undo', async (kind) => {
+    const col = await records.addCollection('Дорога', ['7'])
+    route.params.id = String(col.id)
+    await open(CollectionView)
+    if (kind === 'collection') await press(button('Изменить'))
+    storage.beforeWrite = () => {
+      throw new Error('storage unavailable')
+    }
+    try {
+      await press(button(kind === 'book' ? 'Убрать из коллекции' : 'Удалить'))
+      expect(toast.error).toHaveBeenCalledTimes(1)
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(await records.getCollections()).toMatchObject([{ name: 'Дорога', books: ['7'] }])
+    } finally {
+      delete storage.beforeWrite
+    }
   })
 
   it('a deleted one leads back to the list and can be brought back', async () => {
