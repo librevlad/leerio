@@ -1598,6 +1598,7 @@ describe('position across switches', () => {
       const p = usePlayer()
       const { updated, track_index, position, filename } = await missing(index)
       expect([p.audioError.value, p.playbackErrorKey.value]).toEqual([true, 'player.chapterMissing'])
+      expect(p.chapterMissing.value).toBe(index + 1)
       expect(resumePosition(FOLDER)).toBeNull()
       p.togglePlay()
       await vi.advanceTimersByTimeAsync(6000)
@@ -1616,7 +1617,7 @@ describe('position across switches', () => {
       await vi.advanceTimersByTimeAsync(0)
       mockAudio._emit('loadedmetadata')
       p.isLoading.value = false
-      expect([p.chapterMissing.value, p.currentTrackIndex.value]).toEqual([false, 0])
+      expect([p.chapterMissing.value, p.currentTrackIndex.value]).toEqual([0, 0])
       await listen(6)
       expect(sentLast()).toMatchObject({ track_index: 0, former: { track_index: 7, position: 900 } })
       expect(sentLast().seen).toBeUndefined()

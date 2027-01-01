@@ -86,8 +86,8 @@ const playbackRate = ref(isNaN(_storedRate) || _storedRate <= 0 ? 1 : _storedRat
 const sleepTimer = ref<number | null>(null)
 const isFullscreen = ref(false)
 const audioError = ref(false)
-/** The file of the chapter the book stopped in is not here: the listener chooses what to play, the place waits */
-const chapterMissing = ref(false)
+/** The number of the chapter the book stopped in when its file is not here: the listener chooses, the place waits */
+const chapterMissing = ref(0)
 /** The last chapter has been played to its end */
 const bookFinished = ref(false)
 
@@ -868,7 +868,7 @@ function failAudio() {
   isPlaying.value = false
   stopSaveTimer()
   stopPlaybackIntent()
-  if (!isFullscreen.value) toast.error(t(playbackErrorKey.value))
+  if (!isFullscreen.value) toast.error(t(playbackErrorKey.value, { n: chapterMissing.value }))
 }
 
 /** A source that failed to load is reported by the audio itself */
@@ -1192,7 +1192,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   activeEdition = null
   isLoading.value = true
   audioError.value = false
-  chapterMissing.value = false
+  chapterMissing.value = 0
   currentBook.value = book
   if (startTrackIndex !== undefined) chosenIn = book.id
   bookFinished.value = false
@@ -1250,7 +1250,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       const elsewhere = storedPosition(book.id)
       if (elsewhere && !here(book.id, elsewhere)) {
         if (startTrackIndex === undefined) {
-          chapterMissing.value = true
+          chapterMissing.value = elsewhere.track_index + 1
           pendingPosition = null
           currentTime.value = 0
           duration.value = 0
@@ -1882,7 +1882,7 @@ function closePlayer() {
   nextTrackIndex = null
   isSeeking = false
   audioError.value = false
-  chapterMissing.value = false
+  chapterMissing.value = 0
   if (audio) {
     audio.pause()
     audio.src = ''
