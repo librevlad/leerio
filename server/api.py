@@ -639,6 +639,13 @@ def auth_deletion_status(user: dict = Depends(get_current_user)):
     return {"pending": db.account_deletion_pending(user["user_id"])}
 
 
+@app.delete("/api/auth/deletion")
+@limiter.limit("5/minute")
+def auth_deletion_withdraw(request: Request, user: dict = Depends(get_current_user)):
+    db.withdraw_account_deletion(user["user_id"])
+    return {"pending": False}
+
+
 @app.post("/api/auth/deletion/code")
 @limiter.limit("3/minute")
 async def auth_deletion_code(request: Request, user: dict = Depends(get_current_user)):

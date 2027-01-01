@@ -53,13 +53,13 @@ const deletionStep = ref<'idle' | 'code' | 'pending'>('idle')
 const deletionCode = ref('')
 const deletionBusy = ref(false)
 const deletionError = ref('')
-async function requestDeletion(confirmCode = false) {
+async function requestDeletion(action: 'code' | 'confirm' | 'withdraw') {
   if (deletionBusy.value) return
   deletionBusy.value = true
   deletionError.value = ''
   try {
-    const pending = await deletionRequest(confirmCode ? 'confirm' : 'code', deletionCode.value)
-    deletionStep.value = pending ? 'pending' : 'code'
+    const pending = await deletionRequest(action, deletionCode.value)
+    deletionStep.value = pending ? 'pending' : action === 'withdraw' ? 'idle' : 'code'
     deletionCode.value = ''
   } catch (e) {
     deletionError.value = errorText(e, 'code')
@@ -455,14 +455,14 @@ async function handleLogout() {
               v-if="deletionStep === 'idle'"
               class="settings-row w-full text-red-400"
               :disabled="deletionBusy"
-              @click="requestDeletion()"
+              @click="requestDeletion('code')"
             >
               {{ t('settings.deleteRequest') }}
             </button>
             <form
               v-else-if="deletionStep === 'code'"
               class="space-y-3 px-4 py-3"
-              @submit.prevent="requestDeletion(true)"
+              @submit.prevent="requestDeletion('confirm')"
             >
               <p class="text-[12px] text-(--t2)">{{ t('settings.deleteHint') }}</p>
               <input
@@ -487,7 +487,12 @@ async function handleLogout() {
                 </button>
               </div>
             </form>
-            <p v-else class="px-4 py-3 text-[12px]" role="status">{{ t('settings.deletePending') }}</p>
+            <div v-else class="space-y-3 px-4 py-3">
+              <p class="text-[12px]" role="status">{{ t('settings.deletePending') }}</p>
+              <button class="btn btn-ghost min-h-11" :disabled="deletionBusy" @click="requestDeletion('withdraw')">
+                {{ t('settings.deleteWithdraw') }}
+              </button>
+            </div>
             <p v-if="deletionError" class="px-4 py-2 text-[12px] text-red-400" role="alert">{{ deletionError }}</p>
           </div>
         </div>

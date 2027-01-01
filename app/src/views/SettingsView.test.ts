@@ -147,6 +147,22 @@ describe('Settings', () => {
     expect(button(w, 'Запросить удаление аккаунта')).toBeDefined()
   })
 
+  it('a request that waits can be withdrawn', async () => {
+    user.value = anna
+    deletionRequest.mockResolvedValueOnce(true)
+    const w = await open()
+    expect(w.text()).toContain('Запрос принят и ожидает обработки.')
+    deletionRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await button(w, 'Отозвать запрос')!.trigger('click')
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(true)
+    expect(button(w, 'Отозвать запрос')).toBeDefined()
+    await button(w, 'Отозвать запрос')!.trigger('click')
+    await flushPromises()
+    expect(deletionRequest).toHaveBeenLastCalledWith('withdraw', '')
+    expect(button(w, 'Запросить удаление аккаунта')).toBeDefined()
+  })
+
   it('all speeds are in sight: they go on to the next line', async () => {
     const speeds = (await open()).get('.settings-speed-pill').element.parentElement!
     for (const line of [speeds, speeds.parentElement!]) {

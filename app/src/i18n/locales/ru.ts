@@ -207,6 +207,7 @@ export default {
     deleteCode: 'Код из письма',
     deleteConfirm: 'Подтвердить запрос на удаление',
     deletePending: 'Запрос принят и ожидает обработки.',
+    deleteWithdraw: 'Отозвать запрос',
     privacy: 'Конфиденциальность',
     usageAnalytics: 'Статистика использования',
     onlineCovers: 'Обложки из интернета',

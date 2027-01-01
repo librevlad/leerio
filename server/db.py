@@ -708,6 +708,12 @@ def request_account_deletion(user_id: str) -> None:
         conn.execute("INSERT OR IGNORE INTO account_deletion_requests (user_id) VALUES (?)", (user_id,))
 
 
+def withdraw_account_deletion(user_id: str) -> None:
+    """The purge looks for the request under the same lock: once withdrawn, it is not carried out."""
+    with writing() as conn:
+        conn.execute("DELETE FROM account_deletion_requests WHERE user_id = ?", (user_id,))
+
+
 def account_deleted(user_id: str) -> bool:
     """Deleted at its owner's request: unlike an account of another server, nothing kept of it may come back."""
     return bool(_get_conn().execute("SELECT 1 FROM deleted_accounts WHERE user_id = ?", (user_id,)).fetchone())

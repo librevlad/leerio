@@ -207,6 +207,7 @@ export default {
     deleteCode: 'Email confirmation code',
     deleteConfirm: 'Confirm deletion request',
     deletePending: 'Deletion request recorded. It is awaiting processing.',
+    deleteWithdraw: 'Withdraw the request',
     privacy: 'Privacy',
     usageAnalytics: 'Usage analytics',
     onlineCovers: 'Online covers',

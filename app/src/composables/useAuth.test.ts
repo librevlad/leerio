@@ -316,4 +316,21 @@ describe('useAuth', () => {
       expect(result).toBe(false)
     })
   })
+
+  it('a deletion that is withdrawn gives the data its address back, on every device', async () => {
+    const { user, deletionRequest } = useAuth()
+    user.value = mockUser
+    const answer = (pending: boolean) => mockFetch({ json: async () => ({ pending }) })
+    const address = () => localStorage.getItem('leerio_data_email')
+    answer(true)
+    expect(await deletionRequest('confirm', '123456')).toBe(true)
+    expect(address()).toBe('')
+    const fetched = answer(false)
+    expect(await deletionRequest('withdraw')).toBe(false)
+    expect(fetched).toHaveBeenCalledWith('/api/auth/deletion', expect.objectContaining({ method: 'DELETE' }))
+    expect(address()).toBe(mockUser.email)
+    localStorage.setItem('leerio_data_email', '')
+    await deletionRequest('status')
+    expect(address()).toBe(mockUser.email)
+  })
 })

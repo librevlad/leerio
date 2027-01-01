@@ -207,6 +207,7 @@ export default {
     deleteCode: 'Код із листа',
     deleteConfirm: 'Підтвердити запит на видалення',
     deletePending: 'Запит прийнято, він очікує обробки.',
+    deleteWithdraw: 'Відкликати запит',
     privacy: 'Конфіденційність',
     usageAnalytics: 'Статистика використання',
     onlineCovers: 'Обкладинки з інтернету',
