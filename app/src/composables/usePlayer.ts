@@ -346,7 +346,7 @@ function playWithFocus(a: HTMLAudioElement, token: number): Promise<void> {
 
 // ── Computed ────────────────────────────────────────────────────────────────
 
-const currentTrack = computed(() => (chapterMissing.value ? null : (tracks.value[currentTrackIndex.value] ?? null)))
+const currentTrack = computed(() => tracks.value[currentTrackIndex.value] ?? null)
 
 const totalDuration = computed(() => tracks.value.reduce((sum, t) => sum + t.duration, 0))
 
@@ -1204,6 +1204,7 @@ function startAt(a: HTMLAudioElement, seekPos: number, autoplay: boolean, opId: 
 /** The chapter is not here: the player says so, and nothing sounds until another one is chosen */
 function sayMissing({ filename = '', track_index }: Pick<Spot, 'filename' | 'track_index'>) {
   chapterMissing.value = chapterTitle(filename, track_index)
+  currentTrackIndex.value = -1
   pendingPosition = null
   nextTrackUrl = null
   nextTrackIndex = null
@@ -1980,7 +1981,8 @@ export async function readChapters(bookId: string): Promise<Track[]> {
  * its new number. The chapter that plays is not removed under the player: close it first.
  */
 function reorderTracks(id: string, order: number[], next = order.map((from) => tracks.value[from]!)) {
-  if (currentBook.value?.id !== id || !tracks.value.length || !order.includes(currentTrackIndex.value)) return
+  if (currentBook.value?.id !== id || !tracks.value.length) return
+  if (chapterMissing.value || !order.includes(currentTrackIndex.value)) return
   tracks.value = next.map((track, index) => ({ ...track, index }))
   currentTrackIndex.value = order.indexOf(currentTrackIndex.value)
   if (pendingPosition) pendingPosition.trackIndex = order.indexOf(pendingPosition.trackIndex)

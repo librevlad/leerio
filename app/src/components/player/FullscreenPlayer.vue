@@ -131,7 +131,8 @@ function openCarMode() {
   router.push('/car')
 }
 
-const trackNameAt = (index: number) => trackDisplayName(tracks.value[index]?.filename ?? '', index, t)
+const trackNameAt = (index: number) =>
+  index < 0 ? '' : trackDisplayName(tracks.value[index]?.filename ?? '', index, t)
 
 const coverSrc = computed(() => (currentBook.value ? bookCover(currentBook.value) : ''))
 
@@ -339,7 +340,7 @@ function onSwipeEnd(e: TouchEvent) {
               />
             </p>
             <p class="mt-1.5 text-[11px] text-(--t3)">
-              <template v-if="!lengthKnown">{{ trackLabel }}</template>
+              <template v-if="!lengthKnown || !currentTrack">{{ trackLabel }}</template>
               <template v-else-if="totalElapsed > 60">
                 {{ trackLabel }} · {{ formatDuration(totalElapsed) }} {{ t('player.listened') }} ·
                 {{ formatDuration(Math.max(0, totalDuration - totalElapsed)) }}
@@ -658,7 +659,7 @@ function onSwipeEnd(e: TouchEvent) {
                   {{ currentBook.title }}
                 </p>
                 <p v-if="tracks.length > 1" class="mt-1 truncate text-[14px] text-(--t2)" data-testid="chapter-name">
-                  {{ trackNameAt(currentTrackIndex) }}
+                  {{ trackNameAt(currentTrackIndex) || '\u00a0' }}
                 </p>
                 <p class="mt-1 flex items-center justify-center gap-2 text-[13px] text-(--t3)">
                   <span class="truncate">{{ currentBook.author }}</span>

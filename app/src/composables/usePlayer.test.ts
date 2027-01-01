@@ -1603,7 +1603,7 @@ describe('position across switches', () => {
       const { updated, track_index, position, filename } = await missing(index)
       expect(p.audioError.value).toBe(true)
       expect(p.chapterMissing.value).toBeTruthy()
-      expect(p.currentTrack.value).toBeNull()
+      expect([p.currentTrack.value, p.currentTrackIndex.value]).toEqual([null, -1])
       // Nothing of the chapter before is left to sound from the lock screen or the headset
       expect(mockAudio.src).toBe('')
       p.seek(20)
