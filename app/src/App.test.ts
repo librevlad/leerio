@@ -101,7 +101,13 @@ describe('App', () => {
       await flushPromises()
       const banner = w.get('[data-testid="protocol-transition"]')
       expect(banner.attributes('role')).toBe('status')
-      expect(banner.text()).toBe([i18n.global.t('errors.protocolTransition'), i18n.global.t('errors.protocolLocal'), i18n.global.t('errors.protocolUpdate')].join(' '))
+      expect(banner.text()).toBe(
+        [
+          i18n.global.t('errors.protocolTransition'),
+          i18n.global.t('errors.protocolLocal'),
+          i18n.global.t('errors.protocolUpdate'),
+        ].join(' '),
+      )
       expect(banner.text()).not.toContain('errors.protocolTransition')
       expect(w.find('#page').exists()).toBe(true)
     }

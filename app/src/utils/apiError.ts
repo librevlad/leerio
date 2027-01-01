@@ -24,7 +24,9 @@ export async function toApiError(res: Response): Promise<ApiError> {
 
 /** Both protocol 4 and 5 return this exact detail. Ordinary 503s must stay ordinary failures. */
 export function isProtocolMismatch(error: unknown): boolean {
-  return error instanceof ApiError &&
+  return (
+    error instanceof ApiError &&
     (error.status === 503 || error.status === 426) &&
     error.detail === 'This version of the app is too old'
+  )
 }

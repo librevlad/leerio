@@ -196,11 +196,11 @@ function fmtSize(bytes: number): string {
 
       <button
         v-for="book in scannedBooks"
+        :key="book.id"
         type="button"
         role="checkbox"
         :aria-checked="selected.has(book.id)"
         :aria-label="book.author ? `${book.title} — ${book.author}` : book.title"
-        :key="book.id"
         class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left transition-all focus-visible:outline-2 focus-visible:outline-(--accent)"
         :class="
           selected.has(book.id)
