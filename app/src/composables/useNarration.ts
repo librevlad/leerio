@@ -147,7 +147,6 @@ export function narrationToFsBook(s: NarrationStatus, now = new Date()): FsBookM
       ...(f.modified ? { written: { size: f.size, modified: f.modified } } : {}),
     })),
     sizeBytes: files.reduce((sum, f) => sum + (f.size || 0), 0),
-    synced: false,
     addedAt: now.toISOString(),
   }
 }

@@ -59,7 +59,6 @@ describe('narrationToFsBook', () => {
         },
       ],
       sizeBytes: 3000,
-      synced: false,
       addedAt: '2026-11-27T10:00:00.000Z',
     })
   })

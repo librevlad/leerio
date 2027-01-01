@@ -159,7 +159,6 @@ export function toFsBook(book: CloudBook, written: Record<string, FileMark> = {}
       ...(written[f.name] ? { written: written[f.name] } : {}),
     })),
     sizeBytes: book.bytes,
-    synced: false,
     addedAt: new Date().toISOString(),
   }
 }

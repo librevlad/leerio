@@ -26,6 +26,7 @@ import { usePlayer, formerPosition, resumePosition, takeRemotePosition } from '.
 import { useDownloads } from '../composables/useDownloads'
 import { useNetwork } from '../composables/useNetwork'
 import { useAuth } from '../composables/useAuth'
+import { useCloudCopies } from '../composables/useCloudCopies'
 import { useCategories } from '../composables/useCategories'
 import { isCatalogBook, isFolderBook, isServerBook, useLocalData } from '../composables/useLocalData'
 import { recordsChanged } from '../composables/useRecords'
@@ -34,6 +35,7 @@ import { useDeleteBook } from '../composables/useDeleteBook'
 import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
 import { useFileScanner } from '../composables/useFileScanner'
+import { useUserBooks } from '../composables/useUserBooks'
 import { chapterOrder, saveErrorText, useLocalBooks, type LocalBookChanges } from '../composables/useLocalBooks'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { ApiError } from '../utils/apiError'
@@ -59,17 +61,26 @@ const local = useLocalData()
 const { withStatus, saveStatus } = useBookStatus()
 const toast = useToast()
 const { deleteBook: deleteOwnBook } = useDeleteBook()
-const { getFsBook, markSynced, setEdition, editFsBook } = useFileScanner()
+const { getFsBook, linkToCloud, setEdition, editFsBook } = useFileScanner()
 const { getLocalBook, editLocalBook } = useLocalBooks()
 
 const isFsBook = computed(() => !!book.value?.id?.startsWith('fs:'))
 const isLbBook = computed(() => !!book.value?.id?.startsWith('lb:'))
 
-const isSynced = computed(() => {
-  const id = book.value?.id
-  if (!id?.startsWith('fs:')) return false
-  return getFsBook(id)?.synced ?? false
+const { userBooks, loaded: copiesKnown } = useUserBooks()
+const { copies, loadCopies } = useCloudCopies()
+const inCloud = computed(() => !!book.value && copies.value.has(book.value.id))
+const wasSent = computed(() => {
+  const meta = isFsBook.value ? getFsBook(book.value!.id) : undefined
+  return !!(meta?.cloudId || meta?.synced)
 })
+// Only the server knows whether the copy is still there
+watch(
+  () => isLoggedIn.value && wasSent.value && book.value!.id,
+  (id) => {
+    if (id) void loadCopies()
+  },
+)
 
 const isPremium = computed(() => user.value?.plan === 'premium')
 
@@ -328,8 +339,9 @@ async function cloudUpload() {
       cloudProgress.value = Math.round(((i + 1) / fsBook.tracks.length) * 50)
     }
 
-    await api.cloudSyncBook(formData)
-    markSynced(book.value.id)
+    const copy = await api.cloudSyncBook(formData)
+    userBooks.value = [...userBooks.value, copy]
+    linkToCloud(fsBook.id, copy.id)
     cloudProgress.value = 100
     toast.success(t('book.cloudUploadDone'))
   } catch {
@@ -494,7 +506,7 @@ watch(() => route.params.id, loadBook)
           <!-- Cloud upload: needs an account on the server — no dead button for guests/offline -->
           <div v-if="isFsBook && isLoggedIn" class="mt-3 space-y-2">
             <div
-              v-if="isSynced"
+              v-if="inCloud"
               class="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2.5 py-1 text-[11px] text-(--t3)"
             >
               <IconSmartphone :size="12" />
@@ -502,7 +514,7 @@ watch(() => route.params.id, loadBook)
             </div>
 
             <button
-              v-if="!isSynced"
+              v-else-if="copiesKnown || !wasSent"
               v-ripple
               class="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.05] px-4 py-3 text-[13px] font-semibold text-(--t1)"
               :disabled="cloudUploading"

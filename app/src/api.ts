@@ -291,5 +291,5 @@ export const api = {
   youtubeStreamUrl: (videoId: string): string => apiUrl(`/youtube/stream/${videoId}`),
 
   // Cloud sync (local → server)
-  cloudSyncBook: (formData: FormData) => requestFormData<{ id: string }>('/user/books/cloud-sync', formData),
+  cloudSyncBook: (formData: FormData) => requestFormData<UserBook>('/user/books/cloud-sync', formData),
 }

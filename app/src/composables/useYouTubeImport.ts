@@ -239,7 +239,6 @@ export function useYouTubeImport() {
             folderPath,
             tracks: fsTracks,
             sizeBytes: files.reduce((sum, f) => sum + f.size, 0),
-            synced: false,
             addedAt: new Date().toISOString(),
           },
         ])

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Capacitor } from '@capacitor/core'
 import { useAuth } from '@/composables/useAuth'
 import { useCloud } from '@/composables/useCloud'
+import { useCloudCopies } from '@/composables/useCloudCopies'
 import { useUserBooks } from '@/composables/useUserBooks'
 import { useLocalBooks } from '@/composables/useLocalBooks'
 import { useDownloads } from '@/composables/useDownloads'
@@ -80,12 +81,7 @@ interface UnifiedItem {
 }
 
 /** Books of the device whose copy is on the server: one row for both */
-const inCloud = computed(() => {
-  const uploaded = new Set(userBooks.value.map((book) => book.id))
-  return new Map(
-    localBooks.value.flatMap(({ id, cloudId }) => (cloudId && uploaded.has(cloudId) ? [[id, cloudId]] : [])),
-  )
-})
+const { copies: inCloud, loadCopies } = useCloudCopies()
 
 // ── What the listener did with a book ──
 const { version, statusesSynced, getBookRecords } = useRecords()
@@ -241,7 +237,7 @@ const visibleFilters = computed(() => {
   return [filters[0]!, ...present].map((f) => ({ key: f.key, label: t(f.labelKey) }))
 })
 
-const reload = () => Promise.all([loadUserBooks(), loadCatalog(), loadSeen().catch(() => {}), loadMarks()])
+const reload = () => Promise.all([loadCopies(), loadCatalog(), loadSeen().catch(() => {}), loadMarks()])
 onReconnect(() => void reload())
 /** What the server has of this listener did not come: the books of the device are not all there is */
 const serverError = computed(() => (isLoggedIn.value && (userBooksError.value ?? catalogError.value)) || null)

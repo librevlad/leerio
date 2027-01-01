@@ -344,7 +344,7 @@ export interface UserBook {
   title: string
   author: string
   reader: string
-  source: 'upload' | 'tts'
+  source: 'upload' | 'tts' | 'cloud-sync'
   created_at: string
   is_personal: true
   has_cover: boolean
@@ -416,7 +416,9 @@ export interface FsBookMeta {
   folderPath: string // relative to ExternalStorage, e.g. "Audiobooks/Author - Title"
   tracks: FsTrack[]
   sizeBytes: number
-  synced: boolean
+  /** Its copy on the server, for the account that uploaded it */
+  cloudId?: string
+  synced?: boolean // sent to the server by a version that did not keep the id of the copy
   addedAt: string
   coverUrl?: string // fetched from Open Library
   coverDataUrl?: string // chosen by the listener
