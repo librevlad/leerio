@@ -1585,15 +1585,38 @@ describe('position across switches', () => {
       p.closePlayer()
     })
 
-    it('fewer chapters here: it starts anew, and the place of the account is not touched', async () => {
-      const p = usePlayer()
-      const far = { track_index: 7, position: 900, filename: '08.mp3', updated: there.updated, by: 'another' }
+    const missing = async (index: number) => {
+      const far = { track_index: index, position: 900, filename: '08.mp3', updated: there.updated, by: 'another' }
       vi.mocked(api.getPlaybackPosition).mockResolvedValue(far)
       answers(far)
-      await p.loadBook(book(FOLDER, 'Кобзар'), undefined, false)
-      expect([p.currentTrackIndex.value, p.currentTime.value]).toEqual([0, 0])
+      mockAudio.play.mockClear()
+      await usePlayer().loadBook(book(FOLDER, 'Кобзар'))
+      return far
+    }
+
+    it.each([1, 7])('the chapter %i is not here: no other one plays by itself, and the place waits', async (index) => {
+      const p = usePlayer()
+      const { updated, track_index, position, filename } = await missing(index)
+      expect([p.audioError.value, p.playbackErrorKey.value]).toEqual([true, 'player.chapterMissing'])
+      expect(resumePosition(FOLDER)).toBeNull()
+      p.togglePlay()
+      await vi.advanceTimersByTimeAsync(6000)
+      appCloses()
+      p.closePlayer()
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(mockAudio.play).not.toHaveBeenCalled()
+      expect(api.setPlaybackPosition).not.toHaveBeenCalled()
+      expect(saved(FOLDER)).toMatchObject({ track_index, position, filename, seen: updated })
+    })
+
+    it('the chapter is not here: what the listener chooses plays, and the place of the account stays beside', async () => {
+      const p = usePlayer()
+      await missing(7)
+      p.skipErrorTrack()
+      await vi.advanceTimersByTimeAsync(0)
       mockAudio._emit('loadedmetadata')
       p.isLoading.value = false
+      expect([p.chapterMissing.value, p.currentTrackIndex.value]).toEqual([false, 0])
       await listen(6)
       expect(sentLast()).toMatchObject({ track_index: 0, former: { track_index: 7, position: 900 } })
       expect(sentLast().seen).toBeUndefined()
@@ -1628,15 +1651,9 @@ describe('position across switches', () => {
       p.closePlayer()
     })
 
-    it.each([
-      ['the name given in the app is gone with it', 'Дорога.mp3', files],
-      [
-        'the files were renamed',
-        files[2]!.filename,
-        renamed(['x1.mp3', 'x2.mp3', 'x3.mp3'], ['x1.mp3', 'x2.mp3', 'x3.mp3']),
-      ],
-    ])('installed again, %s: it goes on by the number, and the place itself is not lost', async (_, name, here) => {
-      shelve(here)
+    it('the files were renamed: it goes on by the number, and the place itself is not lost', async () => {
+      const name = files[2]!.filename
+      shelve(renamed(['x1.mp3', 'x2.mp3', 'x3.mp3'], ['x1.mp3', 'x2.mp3', 'x3.mp3']))
       const p = usePlayer()
       vi.mocked(api.getPlaybackPosition).mockResolvedValue({ ...there, filename: name })
       answers()

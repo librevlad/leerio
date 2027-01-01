@@ -1,6 +1,6 @@
 /** Where a listener stopped in a book, and which of two places stays: see server/places.py */
 import type { PlaybackPosition, Spot, Track } from '../types'
-import { chapterFileNames } from './audioFiles'
+import { chapterFileNames, stripAudioExtension } from './audioFiles'
 import { timeOf } from './serverTime'
 
 /** Seconds: a place that was only opened, not listened to */
@@ -33,10 +33,19 @@ export function isFileHere({ filename }: Spot, tracks: File[]): boolean {
   return !filename || ownNames(tracks).includes(filename) || tracks.some((track) => track.filename === filename)
 }
 
-/**
- * Its chapter among the files here: there may be fewer of them, in another order or renamed, then it goes by its
- * number. undefined: it is not here
- */
+const numbersIn = (name: string) => (stripAudioExtension(name).match(/\d+/g) ?? []).map(Number)
+
+/** Whether the file of that number is the one of the place under another name: "05.mp3" and "Chapter 5.mp3" */
+function isRenamed(filename: string, names: string[], index: number): boolean {
+  const was = numbersIn(filename)
+  const all = names.map(numbersIn)
+  const now = all[index]!
+  if (names.length === 1) return !was.length || !now.length || now.some((n) => was.includes(n))
+  // A number in every name is the one of the book or the year
+  return now.some((n) => was.includes(n) && !all.every((numbers) => numbers.includes(n)))
+}
+
+/** Its chapter among the files here, in whatever order. undefined: its file is not here, and no other stands for it */
 export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
   const { filename, track_index } = spot
   if (filename) {
@@ -46,7 +55,8 @@ export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
       if (found >= 0) return found
     }
   }
-  return track_index < tracks.length ? track_index : undefined
+  if (track_index >= tracks.length) return undefined
+  return !filename || isRenamed(filename, ownNames(tracks), track_index) ? track_index : undefined
 }
 
 /** The next place in a book, `seconds` of listening after `previous`; undefined: nobody counted */
