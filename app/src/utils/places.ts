@@ -65,6 +65,21 @@ export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
   return !filename || isRenamed(filename, ownNames(tracks), track_index) ? track_index : undefined
 }
 
+/**
+ * `order[new] = old` for a folder that has changed: a file known by its path, or the one that stands for it
+ * under another name; -1 for a new one.
+ */
+export function folderOrder(before: File[], now: File[]): number[] {
+  const order = now.map((file) => before.findIndex((known) => known.path === file.path))
+  const names = ownNames(before)
+  before.forEach((_, index) => {
+    if (order.includes(index)) return
+    const to = chapterHere({ track_index: index, position: 0, filename: names[index] }, now)
+    if (to !== undefined && order[to] === -1) order[to] = index
+  })
+  return order
+}
+
 /** The next place in a book, `seconds` of listening after `previous`; undefined: nobody counted */
 export function goOn(
   previous: PlaybackPosition | undefined,

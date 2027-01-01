@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import i18n from '../i18n'
+import { useToast } from '../composables/useToast'
 import HistoryView from './HistoryView.vue'
 
 const api = vi.hoisted(() => ({
   getHistory: vi.fn(),
   getHistoryActions: vi.fn(),
   deleteHistoryEntry: vi.fn(),
+  restoreHistoryEntry: vi.fn(),
   clearHistory: vi.fn(),
 }))
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '' }))
@@ -125,6 +127,13 @@ describe('History', () => {
     await flushPromises()
     expect(api.deleteHistoryEntry).toHaveBeenCalledWith(5)
     expect(w.text()).not.toContain('Кобзар')
+    const said = useToast().toasts.value.slice(-1)[0]!
+    expect([said.message, said.action?.label]).toEqual(['Запись удалена', 'Вернуть'])
+    api.restoreHistoryEntry.mockResolvedValue({ ok: true })
+    said.action!.run()
+    await flushPromises()
+    expect(api.restoreHistoryEntry).toHaveBeenCalledWith(5)
+    expect(w.text()).toContain('Кобзар')
 
     const ask = vi.fn(() => false)
     vi.stubGlobal('confirm', ask)

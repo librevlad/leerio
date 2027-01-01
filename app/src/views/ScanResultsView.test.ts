@@ -40,6 +40,10 @@ vi.mock('../composables/useFileScanner', () => ({
   }),
   isLikelyNotBook: () => false,
 }))
+const updated = ref<typeof found>([])
+vi.mock('../composables/useFolderChanges', () => ({
+  useFolderChanges: () => ({ applyFolderChanges: async () => updated.value }),
+}))
 vi.mock('../composables/usePro', () => ({ usePro: () => ({ limited }), FREE_BOOKS: 5 }))
 vi.mock('../composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }) }))
 vi.mock('../composables/useTelemetry', () => ({ useTracking: () => ({ track: vi.fn() }) }))
@@ -131,6 +135,21 @@ describe('no access to files', () => {
     await flushPromises()
     expect(scan).toHaveBeenCalledTimes(2)
     expect(w.text()).toContain('Book 7')
+    w.unmount()
+  })
+
+  it('books whose folders have changed are named, alone and beside the new ones', async () => {
+    accessDenied.value = false
+    updated.value = found.slice(0, 1)
+    scan.mockResolvedValueOnce([])
+    let w = await open()
+    expect(w.get('h1').text()).toBe('Обновлена 1 книга')
+    expect(w.text()).not.toContain('не найдены')
+    expect(w.getComponent('[data-testid="updated-book"]').text()).toContain('Book 1')
+    w.unmount()
+    w = await open()
+    expect([w.get('h1').text(), w.get('h2').text()]).toEqual(['Найдено 7 книг', 'Обновлена 1 книга'])
+    updated.value = []
     w.unmount()
   })
 })

@@ -234,6 +234,7 @@ export const api = {
   },
   getHistoryActions: () => get<string[]>('/history/actions'),
   deleteHistoryEntry: (id: number) => del<{ ok: boolean }>(`/history/${id}`),
+  restoreHistoryEntry: (id: number) => put<{ ok: boolean }>(`/history/${id}/restore`, {}),
   clearHistory: () => del<{ ok: boolean }>('/history'),
 
   // Records

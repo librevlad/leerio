@@ -38,7 +38,7 @@ import { STORAGE } from '../constants/storage'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { PlaybackIntent, type AudioInterruption } from '../utils/playbackIntent'
-import { bookRate, saveBookRate, rewindAfterPause } from '../utils/listeningPreferences'
+import { bookRate, forgetBookRate, isOwnRate, saveBookRate, rewindAfterPause } from '../utils/listeningPreferences'
 import { bookCover, serverBookCover, shrinkCover } from '../utils/bookCover'
 import { formatTime, trackDisplayName } from '../utils/format'
 import {
@@ -87,6 +87,8 @@ const isPlayerVisible = ref(false)
 const playingOffline = ref(false)
 const _storedRate = parseFloat(localStorage.getItem(STORAGE.PLAYBACK_RATE) || '1')
 const playbackRate = ref(isNaN(_storedRate) || _storedRate <= 0 ? 1 : _storedRate)
+/** The speed was chosen for this book, not for all of them */
+const hasOwnRate = ref(false)
 const sleepTimer = ref<number | null>(null)
 const isFullscreen = ref(false)
 const audioError = ref(false)
@@ -656,6 +658,13 @@ function finishBook() {
     .catch(() => {})
 }
 
+/** From its first chapter once more: the book is being listened to, and not finished any more */
+async function startAgain(bookId: string) {
+  if ((await localData.getRecord('statuses', bookId)) !== 'done') return
+  await useBookStatus().saveStatus(bookId, 'reading')
+  await localData.setProgress(bookId, 0)
+}
+
 // The next person must not receive this one's place
 onAccountLeaving(() => {
   if (currentBook.value && isPersonal(currentBook.value.id)) closePlayer()
@@ -1125,8 +1134,10 @@ function restorePosition(bookId: string, startTrackIndex?: number, startSeconds 
 function openAt(bookId: string, place: ResumePlace, autoplay: boolean): ResumePlace {
   let start = place.trackIndex < tracks.value.length ? place : { trackIndex: 0, seekPos: 0 }
   if (start.finished && start.trackIndex === tracks.value.length - 1) {
-    if (autoplay) start = { trackIndex: 0, seekPos: 0 }
-    else bookFinished.value = true
+    if (autoplay) {
+      start = { trackIndex: 0, seekPos: 0 }
+      startAgain(bookId).catch(() => {})
+    } else bookFinished.value = true
   }
   currentTrackIndex.value = start.trackIndex
   pendingPosition = { bookId, trackIndex: start.trackIndex, position: start.seekPos }
@@ -1241,6 +1252,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   bookFinished.value = false
   manualPause = null
   playbackRate.value = bookRate(book.id)
+  hasOwnRate.value = isOwnRate(book.id)
   applyRate()
   // Until the audio gets there, a save writes where this book resumes — never the previous book's time
   const resume = restorePosition(book.id, startTrackIndex, startSeconds)
@@ -1532,8 +1544,14 @@ async function openTrack(index: number, seekTo: number, autoplay: boolean) {
   preloadNextTrack()
 }
 
+function startOver() {
+  if (currentBook.value) startAgain(currentBook.value.id).catch(() => {})
+  jumpTo(0)
+}
+
 function play() {
   if (bookFinished.value) {
+    if (!hasNextTrack() && currentBook.value) startAgain(currentBook.value.id).catch(() => {})
     void playTrack(hasNextTrack() ? currentTrackIndex.value + 1 : 0)
     return
   }
@@ -1701,10 +1719,22 @@ function setVolume(v: number) {
 
 function setPlaybackRate(rate: number) {
   if (!isFinite(rate) || rate < 0.25 || rate > 4) return
+  saveBookRate(currentBook.value?.id, rate)
+  playAtRate(rate)
+}
+
+/** The book goes back to the speed of all books */
+function resetPlaybackRate() {
+  if (!currentBook.value) return
+  forgetBookRate(currentBook.value.id)
+  playAtRate(bookRate())
+}
+
+function playAtRate(rate: number) {
   playbackRate.value = rate
+  hasOwnRate.value = isOwnRate(currentBook.value?.id)
   if (nativeActive.value) issueNative('speed', rate)
   else applyRate()
-  saveBookRate(currentBook.value?.id, rate)
   updatePositionState()
 }
 
@@ -2038,6 +2068,9 @@ export function usePlayer() {
     sleepTimer,
     isFullscreen,
     audioError,
+    hasOwnRate,
+    resetPlaybackRate,
+    startOver,
     bookFinished,
 
     // Computed

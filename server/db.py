@@ -13,6 +13,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -1340,15 +1341,39 @@ def get_user_history_actions(user_id: str) -> list[str]:
     return [row["action"] for row in rows]
 
 
-def delete_user_history(user_id: str, entry_id: int | None = None):
-    """Delete one entry, or all of them. A rating lives in its entry: that one is only taken out of the list."""
+def delete_user_history(user_id: str):
+    """A rating lives in its entry: that one is only taken out of the list."""
     conn = _get_conn()
-    where, params = "user_id = ?", [user_id]
-    if entry_id is not None:
-        where, params = where + " AND id = ?", [user_id, entry_id]
-    conn.execute(f"DELETE FROM user_history WHERE {where} AND rating = 0", params)
-    conn.execute(f"UPDATE user_history SET hidden = 1 WHERE {where}", params)
+    conn.execute("DELETE FROM user_history WHERE user_id = ? AND rating = 0", (user_id,))
+    conn.execute("UPDATE user_history SET hidden = 1 WHERE user_id = ?", (user_id,))
     conn.commit()
+
+
+# Seconds during which a deleted entry can come back
+HISTORY_UNDO = 600
+
+
+def hide_user_history(user_id: str, entry_id: int):
+    """`hidden` is the time of the deletion: an entry without a rating is gone for good some time after it."""
+    now = int(time.time())
+    conn = _get_conn()
+    conn.execute(
+        "DELETE FROM user_history WHERE user_id = ? AND rating = 0 AND hidden > 0 AND hidden < ?",
+        (user_id, now - HISTORY_UNDO),
+    )
+    conn.execute(
+        "UPDATE user_history SET hidden = ? WHERE user_id = ? AND id = ? AND hidden = 0", (now, user_id, entry_id)
+    )
+    conn.commit()
+
+
+def restore_user_history(user_id: str, entry_id: int) -> bool:
+    conn = _get_conn()
+    found = conn.execute(
+        "UPDATE user_history SET hidden = 0 WHERE user_id = ? AND id = ? AND hidden > 0", (user_id, entry_id)
+    )
+    conn.commit()
+    return found.rowcount > 0
 
 
 def add_user_history(

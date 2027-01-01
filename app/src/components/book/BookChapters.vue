@@ -10,6 +10,7 @@ import type { Book, Track } from '../../types'
 
 const { t } = useI18n()
 const props = defineProps<{ book: Book }>()
+const emit = defineEmits<{ listen: [] }>()
 
 const player = usePlayer()
 const { getLocalBook } = useLocalBooks()
@@ -45,6 +46,7 @@ async function handleTrackClick(index: number) {
   if (isCurrentBook.value) {
     player.jumpTo(index)
   } else {
+    emit('listen')
     await player.loadBook(props.book, index)
   }
   player.openFullscreen()

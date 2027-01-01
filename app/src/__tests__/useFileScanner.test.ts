@@ -149,38 +149,28 @@ describe('useFileScanner', () => {
     expect(books.map((b) => isLikelyNotBook(b.folderPath, b.tracks))).toEqual([false, true])
   })
 
-  it('a full storage leaves the visible library as it was', async () => {
+  it('a full storage leaves the visible library as it was', () => {
     native.isNative = true
-    const { addFsBooks, editFsBook, scan, fsBooks } = useFileScanner()
+    const { addFsBooks, editFsBook, fsBooks } = useFileScanner()
     const track = (n: number) => ({ index: n - 1, filename: `${n}.mp3`, path: `Audiobooks/grow/${n}.mp3`, duration: 0 })
     const book = { title: 'Grow', author: '', sizeBytes: 0, synced: false, addedAt: '' }
     addFsBooks([{ ...book, id: 'fs:grow', folderPath: 'Audiobooks/grow', tracks: [track(1)] }])
-    mockTree({
-      Audiobooks: [{ name: 'grow', type: 'directory' }],
-      'Audiobooks/grow': [
-        { name: '1.mp3', type: 'file' },
-        { name: '2.mp3', type: 'file' },
-      ],
-    })
     const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError')
     })
     try {
       expect(() => addFsBooks([{ ...book, id: 'fs:new', folderPath: 'Audiobooks/new', tracks: [] }])).toThrow()
       expect(() => editFsBook('fs:grow', 'Other', '', { coverDataUrl: 'data:image/jpeg;base64,x' })).toThrow()
-      expect(await scan()).toEqual([])
       expect(fsBooks.value['fs:new']).toBeUndefined()
       expect(fsBooks.value['fs:grow']).toMatchObject({ title: 'Grow', tracks: [track(1)] })
     } finally {
       write.mockRestore()
     }
-    await scan()
-    expect(fsBooks.value['fs:grow']?.tracks).toEqual([track(1), track(2)])
   })
 
   it('files added to a folder Leerio made are the listener’s own', async () => {
     native.isNative = true
-    const { addFsBooks, scan, fsBooks } = useFileScanner()
+    const { addFsBooks, scan, folderChanges } = useFileScanner()
     const written = { size: 5, modified: 1000 }
     const own = { index: 0, filename: '1.mp3', path: 'Audiobooks/made/1.mp3', duration: 0, written }
     const book = { title: 'Made', author: '', sizeBytes: 5, synced: false, addedAt: '' }
@@ -193,7 +183,7 @@ describe('useFileScanner', () => {
       ],
     })
     await scan()
-    expect(fsBooks.value['fs:made']!.tracks.map((track) => track.written)).toEqual([written, undefined])
+    expect(folderChanges.value[0]!.book.tracks.map((track) => track.written)).toEqual([written, undefined])
   })
 
   it('cleanTitle / extractAuthor handle real-world folder names', () => {

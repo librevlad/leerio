@@ -266,6 +266,35 @@ describe('actions of the book on a phone', () => {
   })
 })
 
+describe('the status follows listening', () => {
+  const open = async (book_status?: string) => {
+    api.getBook.mockResolvedValueOnce({ ...meta, id: '7', mp3_count: 3, book_status })
+    return openPage('7')
+  }
+  const shown = (w: Awaited<ReturnType<typeof open>>) => w.getComponent({ name: 'BookActions' }).props('bookStatus')
+
+  it.each([undefined, 'want_to_read', 'paused', 'rejected'])('%s: playing makes it "listening"', async (status) => {
+    const w = await open(status)
+    await w.get('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(shown(w)).toBe('reading')
+  })
+
+  it('a chapter begun by a tap as well', async () => {
+    const w = await open('paused')
+    w.getComponent({ name: 'BookChapters' }).vm.$emit('listen')
+    await flushPromises()
+    expect(shown(w)).toBe('reading')
+  })
+
+  it('a part of a finished book heard again: it stays finished', async () => {
+    const w = await open('done')
+    w.getComponent({ name: 'BookChapters' }).vm.$emit('listen')
+    await flushPromises()
+    expect(shown(w)).toBe('done')
+  })
+})
+
 describe('a finished book', () => {
   it('offers to start over, and follows the player that finished it', async () => {
     api.getBook.mockResolvedValueOnce({ ...meta, id: '7', mp3_count: 3, book_status: 'reading' })

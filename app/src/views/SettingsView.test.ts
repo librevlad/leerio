@@ -89,6 +89,19 @@ describe('a guest in Settings', () => {
     expect(goal(await open()).element.value).toBe('52')
   })
 
+  it('the goal can be switched off', async () => {
+    user.value = anna
+    api.getSessionStats.mockResolvedValue({ total_hours: 2, today_min: 5, week_hours: 2, peak_hour: 0 })
+    api.getDashboard.mockResolvedValue({ total_books: 12, total_done: 9, this_year_done: 4 })
+    api.updateUserSettings.mockResolvedValue({})
+    const w = await open()
+    await goal(w).setValue('0')
+    await flushPromises()
+    expect(api.updateUserSettings).toHaveBeenCalledWith({ yearly_goal: 0 })
+    expect(w.text()).toContain('Прослушано за год')
+    expect(w.text()).not.toContain('/0')
+  })
+
   it('is not offered to sign out or to delete an account', async () => {
     const w = await open()
     expect(button(w, 'Выйти')).toBeUndefined()
@@ -151,7 +164,7 @@ describe('Settings', () => {
     user.value = anna
     deletionRequest.mockResolvedValueOnce(true)
     const w = await open()
-    expect(w.text()).toContain('Запрос принят и ожидает обработки.')
+    expect(w.text()).toContain('Запрос принят и ожидает обработки')
     deletionRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await button(w, 'Отозвать запрос')!.trigger('click')
     await flushPromises()

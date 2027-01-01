@@ -8,7 +8,7 @@ import { IconSkipBack } from '../shared/icons'
 
 const { t } = useI18n()
 const downloads = useDownloads()
-const { currentBook, tracks, currentTrackIndex, currentTime, duration, jumpTo, formatTime } = usePlayer()
+const { currentBook, tracks, currentTrackIndex, currentTime, duration, jumpTo, startOver, formatTime } = usePlayer()
 
 const trackPercent = computed(() => (duration.value ? Math.min(100, (currentTime.value / duration.value) * 100) : 0))
 
@@ -22,7 +22,7 @@ const isDownloaded = (index: number) =>
       v-if="currentTrackIndex > 0 || currentTime > 5"
       class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-3 text-left text-[13px] text-(--t2) transition-colors hover:bg-white/[0.03]"
       data-testid="start-over"
-      @click="jumpTo(0)"
+      @click="startOver"
     >
       <span class="flex w-6 shrink-0 justify-end"><IconSkipBack :size="14" /></span>
       {{ t('player.startOver') }}

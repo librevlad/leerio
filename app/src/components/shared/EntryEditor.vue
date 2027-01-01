@@ -4,10 +4,11 @@ import { useI18n } from 'vue-i18n'
 import { useBackLayer } from '../../composables/useBackLayers'
 import { useTapOutside } from '../../composables/useTapOutside'
 
-/** Text of an entry being changed. `line`: a name, saved by Enter as well */
-const props = withDefaults(defineProps<{ text: string; label: string; line?: boolean; removable?: boolean }>(), {
-  removable: true,
-})
+/** Text of an entry being changed. `line`: a name, saved by Enter as well. `optional`: the entry stays without it */
+const props = withDefaults(
+  defineProps<{ text: string; label: string; line?: boolean; optional?: boolean; removable?: boolean }>(),
+  { removable: true },
+)
 const emit = defineEmits<{ save: [text: string]; cancel: []; remove: [] }>()
 const { t } = useI18n()
 
@@ -16,7 +17,7 @@ const vFocus = { mounted: (el: HTMLElement) => el.focus({ preventScroll: true })
 
 function save() {
   const text = draft.value.trim()
-  if (!text) return
+  if (!text && !props.optional) return
   if (text === props.text) emit('cancel')
   else emit('save', text)
 }
@@ -50,7 +51,9 @@ useTapOutside(form, leave)
       :aria-label="label"
     />
     <div class="mt-2 flex items-center gap-2">
-      <button type="submit" class="btn btn-primary min-h-11" :disabled="!draft.trim()">{{ t('common.save') }}</button>
+      <button type="submit" class="btn btn-primary min-h-11" :disabled="!optional && !draft.trim()">
+        {{ t('common.save') }}
+      </button>
       <button type="button" class="btn btn-ghost min-h-11" @click="emit('cancel')">{{ t('common.cancel') }}</button>
       <button
         v-if="removable"

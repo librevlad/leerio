@@ -1623,7 +1623,14 @@ def clear_history(user: dict = Depends(get_current_user)):
 
 @app.delete("/api/history/{entry_id}")
 def delete_history_entry(entry_id: int, user: dict = Depends(get_current_user)):
-    db.delete_user_history(user["user_id"], entry_id)
+    db.hide_user_history(user["user_id"], entry_id)
+    return {"ok": True}
+
+
+@app.put("/api/history/{entry_id}/restore")
+def restore_history_entry(entry_id: int, user: dict = Depends(get_current_user)):
+    if not db.restore_user_history(user["user_id"], entry_id):
+        raise HTTPException(404, "Entry not found")
     return {"ok": True}
 
 

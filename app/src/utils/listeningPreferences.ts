@@ -24,6 +24,12 @@ export function saveBookRate(bookId: string | undefined, rate: number): void {
   }
 }
 
+/** A speed chosen for this very book, whatever it is for the others */
+export const isOwnRate = (bookId?: string) =>
+  !!bookId && validRate(Number(localStorage.getItem(STORAGE.BOOK_RATE_PREFIX + bookId)))
+
+export const forgetBookRate = (bookId: string) => localStorage.removeItem(STORAGE.BOOK_RATE_PREFIX + bookId)
+
 /** Only explicit manual resumes use this, not audio focus gain or track changes. */
 export function rewindAfterPause(elapsedMs: number): number {
   if (!Number.isFinite(elapsedMs) || elapsedMs < 60_000) return 0

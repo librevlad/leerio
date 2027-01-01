@@ -171,7 +171,7 @@ def test_a_book_no_longer_finished_shows_how_far_it_was_listened_to(client, devi
     assert device.of("progress") == {"1": 40}
 
 
-def test_history(client, device):
+def test_history(client, device, monkeypatch):
     user_id = TEST_USER["user_id"]
     for title in ("Перша", "Друга"):
         db.add_user_history(user_id, "listen", 1, title)
@@ -184,6 +184,18 @@ def test_history(client, device):
     assert len(client.get("/api/history").json()) == 3
     client.delete(f"/api/history/{listened[0]['id']}")
     assert len(client.get("/api/history").json()) == 2
+
+    act_as(client, OTHER)
+    assert client.put(f"/api/history/{listened[0]['id']}/restore").status_code == 404
+    act_as(client, TEST_USER)
+    assert client.put(f"/api/history/{listened[0]['id']}/restore").json() == {"ok": True}
+    assert [e for e in client.get("/api/history").json() if e["action"] == "listen"] == listened
+    client.delete(f"/api/history/{listened[0]['id']}")
+    monkeypatch.setattr(db, "HISTORY_UNDO", -1)
+    client.delete(f"/api/history/{listened[1]['id']}")
+    assert client.put(f"/api/history/{listened[0]['id']}/restore").status_code == 404
+    assert client.put(f"/api/history/{listened[1]['id']}/restore").json() == {"ok": True}
+
     assert client.get("/api/history/actions").json() == ["listen", "rated"]
     client.delete("/api/history")
     assert client.get("/api/history").json() == []

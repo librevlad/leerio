@@ -144,22 +144,22 @@ def clean_text(text: str) -> str:
 _CHAPTER_PATTERNS = [
     # "Глава 1", "ГЛАВА 1. Название", "Глава первая"
     re.compile(
-        r"^[ \t]*(?:Глава|ГЛАВА)\s+[\dIVXLCDMivxlcdm]+[.:]?\s*.*$",
+        r"^[ \t]*(?:Глава|ГЛАВА)\s+[\dIVXLCDMivxlcdm]+[.:]?[ \t]*.*$",
         re.MULTILINE,
     ),
     # "Часть 1", "ЧАСТЬ II"
     re.compile(
-        r"^[ \t]*(?:Часть|ЧАСТЬ)\s+[\dIVXLCDMivxlcdm]+[.:]?\s*.*$",
+        r"^[ \t]*(?:Часть|ЧАСТЬ)\s+[\dIVXLCDMivxlcdm]+[.:]?[ \t]*.*$",
         re.MULTILINE,
     ),
     # "Chapter 1", "CHAPTER 1. Title"
     re.compile(
-        r"^[ \t]*(?:Chapter|CHAPTER)\s+[\dIVXLCDMivxlcdm]+[.:]?\s*.*$",
+        r"^[ \t]*(?:Chapter|CHAPTER)\s+[\dIVXLCDMivxlcdm]+[.:]?[ \t]*.*$",
         re.MULTILINE,
     ),
     # "Part 1", "PART II"
     re.compile(
-        r"^[ \t]*(?:Part|PART)\s+[\dIVXLCDMivxlcdm]+[.:]?\s*.*$",
+        r"^[ \t]*(?:Part|PART)\s+[\dIVXLCDMivxlcdm]+[.:]?[ \t]*.*$",
         re.MULTILINE,
     ),
     # Numbered headings: "1. Title", "12. Something"

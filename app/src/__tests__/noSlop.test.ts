@@ -34,6 +34,7 @@ const LONG_ALLOWED: Record<string, string> = {
   'settings.deleteHint': 'consequence of account deletion, required by Google Play',
   'settings.audioFocusHint': 'the switch acts from the next play',
   'settings.backupReload': 'question before a restart',
+  'scan.lostBookmarks': 'consequence of an update',
   'memory.empty': 'the only line of an empty list',
   'narrate.errUnsupported': 'what broke and which files fit',
   'narrate.noVoice': 'what broke and what to do',
@@ -89,6 +90,10 @@ describe('screen text', () => {
       ({ key, text }) => key !== 'narrate.errUnsupported' && (NOTE.test(text) || FORMATS.test(text)),
     )
     expect(found.map((s) => s.where)).toEqual([])
+  })
+
+  it('does not cheer', () => {
+    expect(strings.filter(({ text }) => text.includes('!')).map((s) => s.where)).toEqual([])
   })
 
   it('has no excuses, greetings or internal words', () => {

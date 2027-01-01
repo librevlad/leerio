@@ -17,6 +17,7 @@ import { STORAGE } from '../constants/storage'
 import { chapterFileNames, compareFileNames, stripAudioExtension } from '../utils/audioFiles'
 import { fetchCoversForBooks } from './useBookCovers'
 import type { LocalBookChanges } from './useLocalBooks'
+import { folderOrder } from '../utils/places'
 import type { AudioEdition, FsBookMeta, FsTrack } from '../types'
 
 const SCAN_DIRS = ['Audiobooks', 'Download', 'Music']
@@ -32,11 +33,19 @@ const AudioPermission = registerPlugin<{
   openSettings(): Promise<void>
 }>('AudioPermission')
 
+/** The files of a book are others now. `order[new] = old`, -1 for a new file */
+export interface FolderChange {
+  book: FsBookMeta
+  order: number[]
+}
+
 // ── Singleton state ────────────────────────────────────────────────────
 
 const fsBooks = ref<Record<string, FsBookMeta>>(loadFromStorage())
 const scanning = ref(false)
 const scanProgress = ref('')
+/** What the last scan found in the folders of the books of the library: see useFolderChanges */
+const folderChanges = ref<FolderChange[]>([])
 /** The last scan had no access to files: 'ask' to ask again, 'settings' when only the settings can open it */
 const accessDenied = ref<false | 'ask' | 'settings'>(false)
 let scanAborted = false
@@ -94,7 +103,7 @@ export function useFileScanner() {
 
     const found: FsBookMeta[] = []
     const knownPaths = new Map(Object.values(fsBooks.value).map((book) => [book.folderPath, book]))
-    const grown: Record<string, FsBookMeta> = {}
+    folderChanges.value = []
     const incompleteCloud = new Set<string>()
     try {
       const pending: { folder: string }[] = JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]')
@@ -122,24 +131,17 @@ export function useFileScanner() {
             if (standalone && !AUDIO_EXT.test(entry.name)) continue
             const existing = knownPaths.get(bookPath)
 
-            const { tracks, sizeBytes } = standalone
+            const { tracks, sizeBytes, isWhole } = standalone
               ? {
                   tracks: [{ index: 0, filename: entry.name, path: bookPath, duration: 0 }],
                   sizeBytes: entry.size || 0,
+                  isWhole: true,
                 }
               : await scanFolder(bookPath)
 
             if (existing) {
-              // Never silently shift chapter indices: only a verified append can change an existing list.
-              const prefix = existing.tracks.every((track, i) => track.path === tracks[i]?.path)
-              if (prefix && tracks.length > existing.tracks.length) {
-                grown[existing.id] = {
-                  ...existing,
-                  tracks: [...existing.tracks, ...tracks.slice(existing.tracks.length)],
-                  sizeBytes,
-                  edition: undefined,
-                }
-              }
+              // A folder that could not be read whole says nothing about the files that are gone
+              if (isWhole && tracks.length) await noteChange(existing, tracks, sizeBytes)
               continue
             }
 
@@ -171,18 +173,28 @@ export function useFileScanner() {
         }
       }
 
-      if (Object.keys(grown).length) {
-        try {
-          commit({ ...fsBooks.value, ...grown })
-        } catch {
-          /* Full storage: the next scan finds the new files again. */
-        }
-      }
       return found
     } finally {
       scanning.value = false
       scanProgress.value = ''
     }
+  }
+
+  async function noteChange(book: FsBookMeta, files: FsTrack[], sizeBytes: number) {
+    const order = folderOrder(book.tracks, files)
+    const isSame = files.length === book.tracks.length && files.every((f, i) => f.path === book.tracks[i]!.path)
+    if (isSame) return
+    const gone = book.tracks.filter(({ path }) => !files.some((file) => file.path === path))
+    for (const { path } of gone) if ((await folderState(path)) !== 'missing') return
+    const names = chapterFileNames(book.tracks.map(({ path }) => path))
+    const tracks = files.map((file, index) => {
+      const known = book.tracks[order[index]!]
+      if (!known) return file
+      const isNamed = known.filename !== names[order[index]!]
+      if (known.path === file.path) return { ...known, index, filename: isNamed ? known.filename : file.filename }
+      return { ...file, duration: known.duration, ...(isNamed && { filename: known.filename }) }
+    })
+    folderChanges.value.push({ book: { ...book, tracks, sizeBytes, edition: undefined }, order })
   }
 
   function abortScan() {
@@ -209,9 +221,9 @@ export function useFileScanner() {
     return state === 'present'
   }
 
-  async function scanFolder(path: string): Promise<{ tracks: FsTrack[]; sizeBytes: number }> {
+  async function scanFolder(path: string): Promise<{ tracks: FsTrack[]; sizeBytes: number; isWhole: boolean }> {
     const files: { rel: string; name: string; size: number }[] = []
-    await collectAudio(path, '', 0, files)
+    const isWhole = await collectAudio(path, '', 0, files)
     files.sort((a, b) => compareFileNames(a.rel, b.rel))
     const names = chapterFileNames(files.map((f) => `${path}/${f.rel}`))
 
@@ -223,15 +235,17 @@ export function useFileScanner() {
         duration: 0,
       })),
       sizeBytes: files.reduce((sum, f) => sum + f.size, 0),
+      isWhole,
     }
   }
 
+  /** False: a part of it could not be read */
   async function collectAudio(
     root: string,
     rel: string,
     depth: number,
     out: { rel: string; name: string; size: number }[],
-  ): Promise<void> {
+  ): Promise<boolean> {
     let entries
     try {
       const result = await Filesystem.readdir({
@@ -240,16 +254,22 @@ export function useFileScanner() {
       })
       entries = result.files
     } catch {
-      return
+      return false
     }
+    let isWhole = true
     for (const entry of entries) {
       const childRel = rel ? `${rel}/${entry.name}` : entry.name
       if (entry.type === 'directory') {
-        if (depth < MAX_DEPTH) await collectAudio(root, childRel, depth + 1, out)
+        if (depth < MAX_DEPTH) isWhole = (await collectAudio(root, childRel, depth + 1, out)) && isWhole
       } else if (AUDIO_EXT.test(entry.name)) {
         out.push({ rel: childRel, name: entry.name, size: entry.size || 0 })
       }
     }
+    return isWhole
+  }
+
+  function saveFsBook(book: FsBookMeta) {
+    commit({ ...fsBooks.value, [book.id]: book })
   }
 
   function addFsBooks(books: FsBookMeta[]) {
@@ -348,6 +368,8 @@ export function useFileScanner() {
     validateFsBooks,
     checkFsBook,
     addFsBooks,
+    saveFsBook,
+    folderChanges,
     editFsBook,
     removeFsBook,
     linkToCloud,

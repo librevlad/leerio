@@ -218,6 +218,7 @@ async function share(entry: MemoryEntry) {
           class="pt-1"
           :text="editing.text"
           :label="KIND_NAMES[entry.kind].one()"
+          :optional="entry.kind === 'bookmark'"
           @save="save"
           @cancel="editing = null"
           @remove="remove(entry)"

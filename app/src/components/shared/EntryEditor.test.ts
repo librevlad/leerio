@@ -54,3 +54,13 @@ it.each([
   await leave()
   expect(w.emitted('cancel')).toHaveLength(1)
 })
+
+it('an optional text may be emptied, another one may not', async () => {
+  const save = () => w.get('button[type="submit"]').attributes('disabled')
+  await w.get('input').setValue('')
+  expect(save()).toBeDefined()
+  await w.setProps({ optional: true })
+  expect(save()).toBeUndefined()
+  await w.get('form').trigger('submit')
+  expect(w.emitted('save')).toEqual([['']])
+})

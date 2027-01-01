@@ -29,7 +29,7 @@ import { useAuth } from '../composables/useAuth'
 import { useCloudCopies } from '../composables/useCloudCopies'
 import { useCategories } from '../composables/useCategories'
 import { isCatalogBook, isFolderBook, isServerBook, useLocalData } from '../composables/useLocalData'
-import { recordsChanged } from '../composables/useRecords'
+import { recordsChanged, useRecords } from '../composables/useRecords'
 import { openBook } from '../composables/useServerNumbers'
 import { useDeleteBook } from '../composables/useDeleteBook'
 import { useBookStatus } from '../composables/useBookStatus'
@@ -119,6 +119,13 @@ watch(
     if (finished) onStatusChanged('done')
   },
 )
+
+// The player takes "finished" off a book that is started over
+watch(useRecords().version, async () => {
+  if (!book.value) return
+  const [shown] = await withStatus([book.value])
+  if (shown && shown.id === book.value?.id) onStatusChanged(shown.book_status)
+})
 
 const deviceCover = ref('')
 const coverSrc = computed(() => {
@@ -272,9 +279,14 @@ async function startListening() {
     toast.info(t('book.loginToListen'))
     return router.push('/login')
   }
-  const { id, book_status } = book.value
+  void markListening()
   void player.loadBook(book.value)
-  if (book_status && book_status !== 'want_to_read') return
+}
+
+/** A finished one stays so while a part of it is listened to again */
+async function markListening() {
+  const { id, book_status } = book.value!
+  if (book_status === 'reading' || book_status === 'done') return
   try {
     await saveStatus(id, 'reading')
     if (book.value?.id === id) onStatusChanged('reading')
@@ -568,7 +580,12 @@ watch(() => route.params.id, loadBook)
           <BookRecords class="mb-4" :book="book" />
 
           <!-- Chapters -->
-          <BookChapters v-if="book.mp3_count && book.mp3_count > 0" :key="chaptersVersion" :book="book" />
+          <BookChapters
+            v-if="book.mp3_count && book.mp3_count > 0"
+            :key="chaptersVersion"
+            :book="book"
+            @listen="markListening"
+          />
 
           <!-- Description -->
           <div class="mt-6">

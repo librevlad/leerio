@@ -347,9 +347,9 @@ async function handleLogout() {
         </div>
         <div class="settings-stat-cell">
           <p class="settings-stat-num">
-            {{ doneThisYear }}<span class="text-[12px] text-(--t3)">/{{ yearlyGoal }}</span>
+            {{ doneThisYear }}<span v-if="yearlyGoal" class="text-[12px] text-(--t3)">/{{ yearlyGoal }}</span>
           </p>
-          <p class="settings-stat-label">{{ t('settings.yearlyGoal') }}</p>
+          <p class="settings-stat-label">{{ t(yearlyGoal ? 'settings.yearlyGoal' : 'settings.doneThisYear') }}</p>
         </div>
         <div class="settings-stat-cell">
           <p class="settings-stat-num">🔥 {{ animStreak }}</p>
@@ -395,13 +395,13 @@ async function handleLogout() {
                 <input
                   v-model.number="yearlyGoal"
                   type="range"
-                  min="1"
+                  min="0"
                   max="100"
                   aria-labelledby="yearly-goal"
                   class="h-11 w-36 min-w-0 accent-(--accent)"
                   @change="saveGoal"
                 />
-                <span class="text-[14px] font-bold text-(--accent)">{{ yearlyGoal }}</span>
+                <span class="text-[14px] font-bold text-(--accent)">{{ yearlyGoal || t('player.off') }}</span>
               </div>
             </div>
             <button class="settings-row w-full" role="switch" :aria-checked="smartRewind" @click="toggleSmartRewind">

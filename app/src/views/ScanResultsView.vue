@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useFileScanner, isLikelyNotBook } from '../composables/useFileScanner'
+import { useFolderChanges } from '../composables/useFolderChanges'
 import { saveErrorText } from '../composables/useLocalBooks'
 import { useToast } from '../composables/useToast'
 import { useTracking } from '../composables/useTelemetry'
@@ -19,6 +20,7 @@ const { t } = useI18n()
 const toast = useToast()
 const { track } = useTracking()
 const scanner = useFileScanner()
+const { applyFolderChanges } = useFolderChanges()
 const { isPlayerVisible } = usePlayer()
 const pro = usePro()
 const showPaywall = ref(false)
@@ -32,6 +34,8 @@ const room = computed(() =>
 const barBottom = computed(() => `calc(${isPlayerVisible.value ? '120px' : '56px'} + var(--safe-bottom))`)
 
 const scannedBooks = ref<FsBookMeta[]>([])
+/** Books of the library whose files have changed */
+const updatedBooks = ref<FsBookMeta[]>([])
 const selected = ref<Set<string>>(new Set())
 const hasScanned = ref(false)
 
@@ -42,6 +46,7 @@ const denied = scanner.accessDenied
 async function runScan() {
   hasScanned.value = false
   const found = await scanner.scan()
+  updatedBooks.value = await applyFolderChanges()
   scannedBooks.value = found
   selected.value = new Set()
   hasScanned.value = true
@@ -150,7 +155,11 @@ function fmtSize(bytes: number): string {
       <div class="flex-1">
         <h1 v-if="denied" class="text-[18px] font-bold text-(--t1)">{{ t('scan.denied') }}</h1>
         <h1 v-else-if="hasScanned" class="text-[18px] font-bold text-(--t1)">
-          {{ t('scan.found', scannedBooks.length) }}
+          {{
+            updatedBooks.length && !scannedBooks.length
+              ? t('scan.updated', updatedBooks.length)
+              : t('scan.found', scannedBooks.length)
+          }}
         </h1>
         <h1 v-else class="text-[18px] font-bold text-(--t1)">{{ t('scan.scanning') }}</h1>
       </div>
@@ -173,7 +182,10 @@ function fmtSize(bytes: number): string {
     </div>
 
     <!-- Nothing to show: no access, or no books in the folders -->
-    <div v-else-if="denied || (hasScanned && !scannedBooks.length)" class="flex flex-col items-center gap-4 py-12">
+    <div
+      v-else-if="denied || (hasScanned && !scannedBooks.length && !updatedBooks.length)"
+      class="flex flex-col items-center gap-4 py-12"
+    >
       <IconFolder :size="48" class="text-(--t3)" />
       <p v-if="!denied" class="text-[14px] text-(--t2)">{{ t('scan.nothingFound') }}</p>
       <button v-if="denied" class="btn btn-primary min-h-11" @click="giveAccess">
@@ -223,6 +235,22 @@ function fmtSize(bytes: number): string {
           </div>
         </div>
       </div>
+
+      <template v-if="hasScanned && updatedBooks.length">
+        <h2 v-if="scannedBooks.length" class="pt-4 text-[14px] font-bold text-(--t1)">
+          {{ t('scan.updated', updatedBooks.length) }}
+        </h2>
+        <router-link
+          v-for="book in updatedBooks"
+          :key="book.id"
+          :to="{ name: 'book', params: { id: book.id } }"
+          class="block rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-3 no-underline"
+          data-testid="updated-book"
+        >
+          <span class="block truncate text-[13px] font-semibold text-(--t1)">{{ book.title }}</span>
+          <span class="mt-0.5 block text-[11px] text-(--t3)">{{ t('scan.tracks', book.tracks.length) }}</span>
+        </router-link>
+      </template>
     </div>
 
     <!-- Add button (sticky bottom) -->

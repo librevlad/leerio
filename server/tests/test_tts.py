@@ -120,6 +120,13 @@ class TestDetectChapters:
         assert "Chapter 1" in chapters[0].title
         assert "Chapter 2" in chapters[1].title
 
+    def test_the_first_line_after_a_bare_heading_is_text(self):
+        text = "Глава 1\n\nПервый абзац.\n\nВторой абзац.\n\nГлава 2\nДальше."
+        assert _detect_chapters(text) == [
+            Chapter("Глава 1", "Первый абзац.\n\nВторой абзац."),
+            Chapter("Глава 2", "Дальше."),
+        ]
+
     def test_chast_headings(self):
         text = dedent("""\
             Часть 1 Введение

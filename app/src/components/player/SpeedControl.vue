@@ -4,7 +4,7 @@ import { PLAYBACK_SPEEDS, usePlayer } from '../../composables/usePlayer'
 
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
-const { playbackRate, setPlaybackRate } = usePlayer()
+const { playbackRate, hasOwnRate, setPlaybackRate, resetPlaybackRate } = usePlayer()
 
 const STEP = 0.05
 const SLOWEST = PLAYBACK_SPEEDS[0]
@@ -58,5 +58,13 @@ function pick(rate: number) {
         {{ rate }}x
       </button>
     </div>
+    <button
+      v-if="hasOwnRate"
+      class="h-11 w-full cursor-pointer rounded-lg border-0 bg-transparent text-[13px] text-(--t2) transition-colors hover:bg-white/5"
+      data-testid="reset-speed"
+      @click="resetPlaybackRate"
+    >
+      {{ t('library.reset') }}
+    </button>
   </div>
 </template>

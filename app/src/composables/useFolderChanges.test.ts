@@ -1,0 +1,154 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { mount } from '@vue/test-utils'
+import { Filesystem } from '@capacitor/filesystem'
+import i18n from '../i18n'
+import { useFileScanner } from './useFileScanner'
+import { useFolderChanges } from './useFolderChanges'
+import { useLocalData } from './useLocalData'
+
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => true },
+  registerPlugin: () => ({ request: async () => ({ granted: true, blocked: false }) }),
+}))
+vi.mock('@capacitor/filesystem', () => ({
+  Filesystem: { readdir: vi.fn(), stat: vi.fn(), requestPermissions: async () => ({ publicStorage: 'granted' }) },
+  Directory: { ExternalStorage: 'EXTERNAL_STORAGE' },
+}))
+const player = vi.hoisted(() => ({
+  currentBook: { value: null as unknown },
+  currentTrackIndex: { value: 0 },
+  closePlayer: vi.fn(),
+  reorderTracks: vi.fn(),
+}))
+vi.mock('./usePlayer', () => ({ usePlayer: () => player }))
+vi.mock('./useRecords', () => ({ recordsChanged: vi.fn(), useRecords: () => ({ version: ref(0) }) }))
+
+const ID = 'fs:Кобзар'
+const FOLDER = 'Audiobooks/Кобзар'
+const local = useLocalData()
+const scanner = useFileScanner()
+let apply: () => ReturnType<ReturnType<typeof useFolderChanges>['applyFolderChanges']>
+
+/** `unreadable`: a folder inside that gives no answer */
+function folder(files: string[], unreadable = false) {
+  const there = new Set(files.map((name) => `${FOLDER}/${name}`))
+  const entries = (names: string[], type = 'file') => names.map((name) => ({ name, type, size: 10 }))
+  vi.mocked(Filesystem.readdir).mockImplementation((async ({ path }: { path: string }) => {
+    if (path === 'Audiobooks') return { files: entries(['Кобзар'], 'directory') }
+    if (path === FOLDER) return { files: [...entries(files), ...(unreadable ? entries(['CD2'], 'directory') : [])] }
+    throw new Error('EACCES')
+  }) as never)
+  vi.mocked(Filesystem.stat).mockImplementation((async ({ path }: { path: string }) => {
+    if (!there.has(path)) throw new Error('ENOENT')
+    return {}
+  }) as never)
+}
+
+async function rescan(files: string[], unreadable = false) {
+  folder(files, unreadable)
+  expect(await scanner.scan()).toEqual([])
+  return (await apply()).map((book) => book.title)
+}
+const names = () => scanner.getFsBook(ID)!.tracks.map((track) => track.filename)
+const marks = async () => (await local.getBookmarks(ID)).map(({ track, note }) => [track, note])
+const place = () => JSON.parse(localStorage.getItem(`leerio_pos_${ID}`)!)
+
+beforeEach(async () => {
+  vi.clearAllMocks()
+  i18n.global.locale.value = 'ru'
+  vi.stubGlobal('confirm', () => true)
+  localStorage.clear()
+  delete scanner.fsBooks.value[ID]
+  player.currentBook.value = null
+  folder(['1.mp3', '2.mp3', '3.mp3'])
+  scanner.addFsBooks(await scanner.scan())
+  for (const mark of await local.storedMarks()) await local.dropMark(mark)
+  for (const track of [1, 2]) {
+    await local.saveMark({ id: track, bookId: ID, track, time: 5, note: `в ${track + 1}.mp3`, ts: '' })
+  }
+  localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ track_index: 2, position: 40, filename: '3.mp3' }))
+  mount({ setup: () => ((apply = useFolderChanges().applyFolderChanges), () => null) }, { global: { plugins: [i18n] } })
+})
+
+describe('the folder of a book has changed', () => {
+  it('nothing changed: nothing is updated', async () => {
+    expect(await rescan(['1.mp3', '2.mp3', '3.mp3'])).toEqual([])
+  })
+
+  it('a file in the middle: the place and the bookmarks stay with their chapters', async () => {
+    player.currentBook.value = { id: ID }
+    expect(await rescan(['1.mp3', '1a.mp3', '2.mp3', '3.mp3'])).toEqual(['Кобзар'])
+    expect(names()).toEqual(['1.mp3', '1a.mp3', '2.mp3', '3.mp3'])
+    expect(await marks()).toEqual([
+      [2, 'в 2.mp3'],
+      [3, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 3, position: 40 })
+    expect(player.reorderTracks).toHaveBeenCalledWith(ID, [0, -1, 1, 2], expect.any(Array))
+    expect(await rescan(['1.mp3', '1a.mp3', '2.mp3', '3.mp3'])).toEqual([])
+  })
+
+  it('renamed files are the same chapters, and a name given by the listener stays', async () => {
+    const tracks = scanner.getFsBook(ID)!.tracks
+    scanner.editFsBook(ID, 'Кобзар', '', {
+      chapters: tracks.map((t, i) => ({ ...t, filename: i ? t.filename : 'Пролог' })) as never,
+    })
+    await rescan(['Глава 1.mp3', 'Глава 2.mp3', 'Глава 3.mp3'])
+    expect(names()).toEqual(['Пролог', 'Глава 2.mp3', 'Глава 3.mp3'])
+    expect(await marks()).toEqual([
+      [1, 'в 2.mp3'],
+      [2, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 2, position: 40 })
+  })
+
+  it('a chapter with a bookmark is gone: the listener is asked', async () => {
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    expect(await rescan(['1.mp3', '3.mp3'])).toEqual([])
+    expect(ask).toHaveBeenCalledWith('В «Кобзар» больше нет глав с закладками (1). Удалить эти закладки?')
+    expect(names()).toHaveLength(3)
+    expect(await marks()).toHaveLength(2)
+
+    ask.mockReturnValue(true)
+    expect(await rescan(['1.mp3', '3.mp3'])).toEqual(['Кобзар'])
+    expect(await marks()).toEqual([[1, 'в 3.mp3']])
+    expect(place()).toMatchObject({ track_index: 1, position: 40 })
+  })
+
+  it('the server hears of a bookmark that went with its chapter', async () => {
+    await local.saveMark({ id: 1, bookId: ID, track: 1, time: 5, note: '', ts: '', uid: 'u', seen: 'rev' } as never)
+    await rescan(['1.mp3', '3.mp3'])
+    expect((await local.storedMarks()).find((mark) => mark.uid === 'u')).toMatchObject({ deleted: true })
+  })
+
+  it('the chapter that plays is gone: the player closes', async () => {
+    player.currentBook.value = { id: ID }
+    player.currentTrackIndex.value = 0
+    await rescan(['2.mp3', '3.mp3'])
+    expect(player.closePlayer).toHaveBeenCalled()
+  })
+
+  it('a folder that could not be read whole or is empty changes nothing', async () => {
+    expect(await rescan(['1.mp3'], true)).toEqual([])
+    expect(await rescan([])).toEqual([])
+    expect(names()).toHaveLength(3)
+  })
+
+  it('full storage: everything stays as it was', async () => {
+    const original = localStorage.setItem.bind(localStorage)
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === 'leerio_fs_books') throw new DOMException('full', 'QuotaExceededError')
+      original(key, value)
+    })
+    expect(await rescan(['0.mp3', '1.mp3', '2.mp3', '3.mp3'])).toEqual([])
+    write.mockRestore()
+    expect(names()).toHaveLength(3)
+    expect(await marks()).toEqual([
+      [1, 'в 2.mp3'],
+      [2, 'в 3.mp3'],
+    ])
+  })
+})

@@ -111,7 +111,7 @@ const catalogById = computed(() => new Map(catalog.value.map((book) => [book.id,
 /** Until the first sync the catalog may know of a status given on another device */
 const statusOf = (id: string) =>
   statuses.value[id] ?? (statusesSynced.value ? undefined : catalogById.value.get(id)?.book_status)
-const isFinished = (id: string) => statusOf(id) === 'done' || !!resumePosition(id)?.finished
+const isFinished = (id: string) => statusOf(id) === 'done'
 
 /** A status, a started book or a tag puts a book of the catalog here; "not interested" says the opposite */
 function isMine(id: string) {

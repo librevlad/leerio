@@ -821,7 +821,12 @@ export function useLocalData() {
       if (bookmarks.length) {
         await set(
           bookId,
-          bookmarks.flatMap((b) => (placeOf.has(b.track) ? { ...b, track: placeOf.get(b.track)! } : [])),
+          bookmarks.flatMap((b) => {
+            const track = placeOf.get(b.track)
+            if (track !== undefined) return { ...b, track }
+            // The server is still to hear that it is gone
+            return b.seen || b.sent ? { ...b, deleted: true } : []
+          }),
           bookmarkStore,
         )
       }

@@ -60,6 +60,7 @@ vi.mock('./useLocalData', () => ({
     getPosition: vi.fn().mockResolvedValue(undefined),
     setProgress: async (id: string, pct: number) => void (store.progress[id] = pct),
     getProgress: vi.fn().mockResolvedValue(undefined),
+    getRecord: async (_kind: string, id: string) => store.statuses[id],
     getTrackMeta: vi.fn().mockResolvedValue(undefined),
     setTrackMeta: vi.fn().mockResolvedValue(undefined),
   }),
@@ -189,6 +190,7 @@ vi.stubGlobal('Audio', function () {
 })
 
 import { computed } from 'vue'
+import { bookRate, saveBookRate } from '../utils/listeningPreferences'
 import { useFileScanner } from './useFileScanner'
 import { api } from '../api'
 import {
@@ -2036,6 +2038,7 @@ describe('the end of a chapter and of the book', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(p.currentTrackIndex.value).toBe(0)
     expect(p.bookFinished.value).toBe(false)
+    expect([store.statuses['1'], store.progress['1']]).toEqual(['reading', 0])
 
     await p.playTrack(2)
     chapterLoads()
@@ -2044,6 +2047,7 @@ describe('the end of a chapter and of the book', () => {
     p.closePlayer()
     await p.loadBook(book('1'), undefined, false)
     expect([p.currentTrackIndex.value, p.bookFinished.value]).toEqual([2, true])
+    expect(store.statuses['1']).toBe('done')
     chapterLoads()
     expect(mockAudio.currentTime).toBe(90)
     p.closePlayer()
@@ -2052,6 +2056,31 @@ describe('the end of a chapter and of the book', () => {
     await p.loadBook(book('1'))
     expect([p.currentTrackIndex.value, p.bookFinished.value]).toEqual([0, false])
     expect(mockAudio.play).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.statuses['1']).toBe('reading')
+  })
+
+  it('a chapter of a finished book heard again does not take the mark off, "start over" does', async () => {
+    const p = await playing('1', 2, 80)
+    await chapterEnds()
+    p.jumpTo(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.statuses['1']).toBe('done')
+    p.startOver()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([p.currentTrackIndex.value, store.statuses['1']]).toEqual([0, 'reading'])
+  })
+
+  it('the speed of a book goes back to the one of all books', async () => {
+    saveBookRate(undefined, 1.25)
+    const p = await playing('1', 0, 10)
+    expect([p.playbackRate.value, p.hasOwnRate.value]).toEqual([1.25, false])
+    p.setPlaybackRate(2)
+    expect([p.playbackRate.value, p.hasOwnRate.value]).toEqual([2, true])
+    p.resetPlaybackRate()
+    expect([p.playbackRate.value, p.hasOwnRate.value, mockAudio.playbackRate]).toEqual([1.25, false, 1.25])
+    saveBookRate(undefined, 1.5)
+    expect(bookRate('1')).toBe(1.5)
   })
 
   it('going back in a finished book makes it unfinished', async () => {

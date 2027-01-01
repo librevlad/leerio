@@ -113,6 +113,16 @@ async function remove(entry: HistoryEntry) {
     await api.deleteHistoryEntry(entry.id)
     entries.value = entries.value.filter((e) => e.id !== entry.id)
     void loadKinds()
+    toast.success(t('history.deleted'), { label: t('common.undo'), run: () => void restore(entry.id) })
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function restore(id: number) {
+  try {
+    await api.restoreHistoryEntry(id)
+    await refresh()
   } catch (e) {
     toast.error(errorText(e))
   }
