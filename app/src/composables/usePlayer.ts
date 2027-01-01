@@ -15,15 +15,19 @@ import {
   isNear,
   isUnsent,
   LISTENED,
+  orderOf,
   ownNames,
   spotOf,
   taken,
 } from '../utils/places'
 import { ownDataInPlace, sessionAccount } from '../utils/sessionAccount'
+import { isUploadedBook } from '../utils/bookNumbers'
+import { exclusive } from '../utils/exclusive'
+import { ApiError } from '../utils/apiError'
 import { useLocalBooks } from './useLocalBooks'
 import { onAccountLeaving, onAccountLeft } from './useAccountData'
 import { hasServerRecords, isFolderBook, isPersonal, useLocalData } from './useLocalData'
-import { syncRecords } from './useRecords'
+import { recordsChanged, syncRecords } from './useRecords'
 import { useBookStatus } from './useBookStatus'
 import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
@@ -546,9 +550,14 @@ let heardTo = { bookId: '', at: 0, isPlaying: false }
 /** The listener chose the place in this book: however short the listening, it is not a book opened for a moment */
 let chosenIn: string | undefined
 
+/** Chapters of the listener's books of the server, as they were last read here */
+const chaptersRead = new Map<string, Track[]>()
+/** The one of them whose chapters the player has */
+let chaptersOf = ''
+
 /** The name of the file itself, which stays when the listener gives the chapter another one */
 const fileName = (bookId: string, tracks: Track[], index: number) =>
-  isFolderBook(bookId) ? ownNames(tracks)[index] : tracks[index]?.filename
+  isFolderBook(bookId) || isUploadedBook(bookId) ? ownNames(tracks)[index] : tracks[index]?.filename
 
 /** `unwatched`: it went on without this window */
 function savePosition(unwatched = false) {
@@ -563,7 +572,11 @@ function savePosition(unwatched = false) {
   const pos = pending ? pending.position : currentTime.value
   if (!Number.isInteger(trackIdx) || trackIdx < 0 || !Number.isFinite(pos) || pos < 0) return
   const previous = storedPosition(bookId)
-  const filename = fileName(bookId, tracks.value, trackIdx) ?? currentTrack.value.filename
+  // While the chapters of the book are on their way, `tracks` are of the one before
+  const filename = isUploadedBook(bookId)
+    ? (fileName(bookId, chaptersRead.get(bookId) ?? [], trackIdx) ??
+      (previous?.track_index === trackIdx ? previous.filename : undefined))
+    : (fileName(bookId, tracks.value, trackIdx) ?? currentTrack.value.filename)
   const now = Date.now()
   const wasPlaying = isPlaying.value && heardTo.isPlaying && heardTo.bookId === bookId
   const choice = chosenIn === bookId ? LISTENED : 0
@@ -842,7 +855,7 @@ async function resolveAudioSrc(bookId: string, trackIndex: number): Promise<stri
   }
   playingOffline.value = false
   // The chapters of the server are out of reach without a connection
-  return useNetwork().isOnline.value ? audioUrl(bookId, trackIndex) : ''
+  return useNetwork().isOnline.value ? audioUrl(bookId, trackIndex, track?.path) : ''
 }
 
 /** Without a source the player says why and offers to try again */
@@ -916,7 +929,7 @@ const keptPlace = async (bookId: string) =>
 
 /** The place among the chapters that are here: a folder may hold others than on another device */
 function here<T extends Spot>(bookId: string, spot: T | null | undefined): T | undefined {
-  const files = spot && isFolderBook(bookId) ? useFileScanner().getFsBook(bookId)?.tracks : undefined
+  const files = isFolderBook(bookId) ? useFileScanner().getFsBook(bookId)?.tracks : chaptersRead.get(bookId)
   if (!spot || !files) return spot ?? undefined
   const track_index = chapterHere(spot, files)
   return track_index === undefined ? undefined : { ...spot, track_index }
@@ -1148,6 +1161,35 @@ function startAt(a: HTMLAudioElement, seekPos: number, autoplay: boolean, opId: 
   }
 }
 
+/** The chapter of that number is not here: the player says so and waits for another one to be chosen */
+function sayMissing(number: number) {
+  chapterMissing.value = number
+  pendingPosition = null
+  currentTime.value = 0
+  duration.value = 0
+  failAudio()
+  updateMediaSession()
+}
+
+/**
+ * The chapter of the kept place is not here, or is known by its number only: the place itself is kept beside.
+ * False: there is nothing to play until the listener has chosen.
+ */
+function settleChapter(bookId: string, isChosen: boolean): boolean {
+  const place = storedPosition(bookId)
+  if (!place) return true
+  const files = tracks.value
+  if (!here(bookId, place)) {
+    if (!isChosen) sayMissing(place.track_index + 1)
+    else keepPlace(bookId, apartFrom(place))
+    return isChosen
+  }
+  if (!isFileHere(place, files)) {
+    keepPlace(bookId, { ...place, filename: fileName(bookId, files, place.track_index), former: spotOf(place) })
+  }
+  return true
+}
+
 async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, startSeconds = 0) {
   if (startTrackIndex !== undefined && (!Number.isInteger(startTrackIndex) || startTrackIndex < 0)) return
   trackEvent('player_load_book', { bookId: book.id })
@@ -1190,6 +1232,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
     activeSessionBook = null
   }
   activeEdition = null
+  chaptersOf = ''
   isLoading.value = true
   audioError.value = false
   chapterMissing.value = 0
@@ -1246,24 +1289,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         if (kept) keepPlace(book.id, kept)
         place = restorePosition(book.id)
       }
-      // Its chapter is not here, or is known by its number only: the place itself is kept beside
-      const elsewhere = storedPosition(book.id)
-      if (elsewhere && !here(book.id, elsewhere)) {
-        if (startTrackIndex === undefined) {
-          chapterMissing.value = elsewhere.track_index + 1
-          pendingPosition = null
-          currentTime.value = 0
-          duration.value = 0
-          failAudio()
-          return updateMediaSession()
-        }
-        keepPlace(book.id, apartFrom(elsewhere))
-      } else if (elsewhere && !isFileHere(elsewhere, tracks.value))
-        keepPlace(book.id, {
-          ...elsewhere,
-          filename: fileName(book.id, tracks.value, elsewhere.track_index),
-          former: spotOf(elsewhere),
-        })
+      if (!settleChapter(book.id, startTrackIndex !== undefined)) return
 
       if (nativeEnabled()) {
         await watchNative()
@@ -1344,22 +1370,25 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
     if (!isOnline.value && downloads.isBookDownloaded(book.id)) {
       const meta = downloads.meta.value.books[book.id]
       if (meta?.tracks) {
-        tracks.value = meta.tracks.map((t: { index: number; filename: string }, i: number) => ({
-          index: i,
-          filename: t.filename,
-          path: '',
-          duration: 0,
-        }))
+        tracks.value = meta.tracks.map(({ filename, path = '' }, i) => ({ index: i, filename, path, duration: 0 }))
         playingOffline.value = true
       }
     } else {
       try {
-        const ubSlug = isUserBook ? (book.id.split(':')[2] ?? '') : ''
-        const res = isUserBook ? await api.getUserBookTracks(ubSlug) : await api.getBookTracks(book.id)
+        const res = isUserBook ? await api.getUserBookTracks(book.id) : await api.getBookTracks(book.id)
         if (loadOpId !== opId) return
-        tracks.value = res.tracks
-        // Cache for offline
-        localData.setTrackMeta(book.id, res.tracks).catch(() => {})
+        if (isUserBook) {
+          const order = await followChapters(book.id, res.tracks, true)
+          if (loadOpId !== opId) return
+          const chosen = startTrackIndex ?? 0
+          if (startTrackIndex !== undefined) startTrackIndex = order.indexOf(chosen)
+          tracks.value = res.tracks
+          if (startTrackIndex === -1) return sayMissing(chosen + 1)
+        } else {
+          tracks.value = res.tracks
+          // Cache for offline
+          localData.setTrackMeta(book.id, res.tracks).catch(() => {})
+        }
       } catch {
         // Offline fallback — try cached track metadata
         const cached = await localData.getTrackMeta(book.id)
@@ -1370,6 +1399,10 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
           throw new Error('No tracks available offline')
         }
       }
+    }
+    if (isUserBook) {
+      chaptersRead.set(book.id, tracks.value)
+      chaptersOf = book.id
     }
 
     // Guard: if book has no tracks, show error and stop
@@ -1389,8 +1422,9 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       const kept = await keptPlace(book.id)
       if (loadOpId !== opId) return
       if (kept) keepPlace(book.id, kept)
-      pos = kept ?? pos
+      pos = here(book.id, kept) ?? pos
     }
+    if (isUserBook && !settleChapter(book.id, startTrackIndex !== undefined)) return
     const start = openAt(book.id, placeOf(pos), autoplay)
     const a = ensureAudio()
     const src = await resolveAudioSrc(book.id, start.trackIndex)
@@ -1823,6 +1857,44 @@ function renameBook(id: string, title: string, author: string) {
 }
 
 /**
+ * The chapters of the listener's book on the server as they are now: they may have been moved, renamed or deleted,
+ * here or on another device. What is kept here about them follows their files. Returns `order[new] = old`.
+ * `opening`: the player takes the list by itself.
+ */
+function followChapters(bookId: string, now: Track[], opening = false): Promise<number[]> {
+  return exclusive('leerio-chapters', async () => {
+    const before = (await localData.getTrackMeta(bookId).catch(() => undefined)) ?? now
+    const order = orderOf(before, now)
+    const isMoved = order.length !== before.length || order.some((from, to) => from !== to)
+    const inPlayer = !opening && currentBook.value?.id === bookId && chaptersOf === bookId ? tracks.value : []
+    const ofPlayer = orderOf(inPlayer, now)
+    if (inPlayer.length && !ofPlayer.includes(currentTrackIndex.value)) closePlayer()
+    if (isMoved) await localData.moveChapters(bookId, order, ownNames(now))
+    chaptersRead.set(bookId, now)
+    const isChanged = now.length !== inPlayer.length || now.some((t, i) => t.filename !== inPlayer[i]!.filename)
+    if (inPlayer.length && (isChanged || ofPlayer.some((from, to) => from !== to))) reorderTracks(bookId, ofPlayer, now)
+    await localData.setTrackMeta(bookId, now).catch(() => {})
+    await downloads.followChapters(bookId, now).catch(() => {})
+    if (isMoved) recordsChanged()
+    return order
+  })
+}
+
+/** Chapters of a book of the server; without a connection, the listener's own as they were last read */
+export async function readChapters(bookId: string): Promise<Track[]> {
+  if (!isUploadedBook(bookId)) return (await api.getBookTracks(bookId)).tracks
+  try {
+    const { tracks: now } = await api.getUserBookTracks(bookId)
+    await followChapters(bookId, now)
+    return now
+  } catch (e) {
+    const kept = e instanceof ApiError ? undefined : await localData.getTrackMeta(bookId).catch(() => undefined)
+    if (!kept) throw e
+    return kept
+  }
+}
+
+/**
  * The chapters of a device book have changed (`order[new] = old`, -1 for an added one): what plays goes on under
  * its new number. The chapter that plays is not removed under the player: close it first.
  */
@@ -1999,6 +2071,7 @@ export function usePlayer() {
     closeFullscreen,
     renameBook,
     reorderTracks,
+    followChapters,
     closePlayer,
     retryAudio,
     skipErrorTrack,

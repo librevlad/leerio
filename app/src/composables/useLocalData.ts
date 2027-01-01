@@ -788,18 +788,20 @@ export function useLocalData() {
   /**
    * The chapters of a book have changed: `order[new] = old`, -1 for an added one. The saved place and the
    * bookmarks stay with their file. A removed chapter takes its bookmarks along, and a place in it moves to
-   * the chapter that followed. Returns the way back.
+   * the chapter that followed. `files`, in the new order, where places have their names: a place that came from
+   * the server may already be by that order. Returns the way back.
    */
-  async function moveChapters(bookId: string, order: number[]): Promise<() => Promise<void>> {
+  async function moveChapters(bookId: string, order: number[], files: string[] = []): Promise<() => Promise<void>> {
     const placeOf = new Map(order.map((from, to) => [from, to]))
     function movedPlace(place: PlaybackPosition): PlaybackPosition {
-      const { track_index: was, finished, former } = place
+      const { track_index: was, filename, finished, former } = place
       const next = [...placeOf.keys()].filter((index) => index > was).sort((a, b) => a - b)[0]
-      const now = placeOf.get(was)
+      const now = filename && files.includes(filename) ? files.indexOf(filename) : placeOf.get(was)
+      const track_index = now ?? placeOf.get(next ?? -1) ?? 0
       const moved = {
         ...place,
-        track_index: now ?? placeOf.get(next ?? -1) ?? 0,
-        ...(now === undefined && { position: 0, filename: undefined }),
+        track_index,
+        ...(now === undefined && { position: 0, filename: files[track_index] }),
         ...(former && { former: { ...former, ...movedPlace(former) } }),
       }
       // Chapters added after the end: the book goes on

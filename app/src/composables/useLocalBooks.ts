@@ -141,13 +141,19 @@ export interface ChapterDraft {
   from?: number
   file?: File
   filename: string
+  /** Where its sound is, of one the book had */
+  path?: string
 }
 
 export interface LocalBookChanges {
+  /** Books of the device do not have it */
+  reader?: string
   /** Empty: the book goes without a cover */
   coverDataUrl?: string
   /** All chapters the book is to have, in their order */
   chapters?: ChapterDraft[]
+  /** Paths of the ones that are left out */
+  removed?: string[]
 }
 
 /** `order[new] = old`, -1 for an added chapter */

@@ -229,4 +229,17 @@ describe('useDownloads', () => {
     )
     expect(dl.isBookDownloaded('9')).toBe(true)
   })
+
+  it('a corrected book shows its new name and cover, and the one taken away is gone', async () => {
+    const dl = await openApp()
+    const own = { ...book, id: 'ub:me:a', has_cover: true }
+    await dl.downloadBook(own, tracks)
+    const before = dl.coverOf(own.id)
+    await dl.changeBook(own.id, 'Гайдамаки', 'Ш', true)
+    expect(dl.meta.value.books[own.id]).toMatchObject({ title: 'Гайдамаки', author: 'Ш' })
+    expect(dl.coverOf(own.id)).toMatch(/cover\.jpg\?\d+$/)
+    expect(dl.coverOf(own.id)).not.toBe(before)
+    await dl.changeBook(own.id, 'Гайдамаки', 'Ш', false)
+    expect(dl.coverOf(own.id)).toBeUndefined()
+  })
 })

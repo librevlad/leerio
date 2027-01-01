@@ -109,7 +109,7 @@ async function handleTTSConvert() {
         toast.success(t('upload.successTts'))
         converting.value = false
       } else if (j.status === 'error') {
-        toast.error(t('errors.narration'))
+        toast.error(t(j.no_text ? 'narrate.errEmpty' : 'errors.narration'))
         converting.value = false
       }
     })

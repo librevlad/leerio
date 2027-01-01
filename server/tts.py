@@ -14,6 +14,8 @@ import unicodedata
 from pathlib import Path
 from typing import NamedTuple
 
+from .core import personal_audio_files
+
 logger = logging.getLogger("leerio.tts")
 
 # ── OpenAI-compatible TTS config ─────────────────────────────────────────────
@@ -536,6 +538,36 @@ async def convert_chapter_openai(text: str, voice: str, output: Path, rate: str 
         output.write_bytes(r.content)
 
 
+# One worker serves the site: a job that is not here does not run
+_running: dict[str, asyncio.Task] = {}
+
+
+def start_tts_job(user_data, job_id: str, *args) -> None:
+    task = asyncio.create_task(run_tts_job(user_data, job_id, *args))
+    _running[job_id] = task
+    task.add_done_callback(lambda _: _running.pop(job_id, None))
+
+
+def is_running(job_id: str) -> bool:
+    return job_id in _running
+
+
+async def stop_tts_job(job_id: str) -> bool:
+    """False: it was not running. After this it writes nothing more."""
+    task = _running.get(job_id)
+    if not task:
+        return False
+    task.cancel()
+    await asyncio.wait([task])
+    return True
+
+
+def drop_empty_book(user_data, slug: str) -> None:
+    """Finished chapters stay: the listener may be at one of them"""
+    if not personal_audio_files(user_data.books_dir / slug):
+        user_data.user_book_delete(slug)
+
+
 async def run_tts_job(
     user_data,
     job_id: str,
@@ -548,10 +580,11 @@ async def run_tts_job(
     engine: str = "edge",
 ):
     """Full TTS pipeline: extract text → clean → detect chapters → convert concurrently."""
+    chapters = None
     try:
         # Extract text
         logger.info("TTS job %s: extracting text from %s", job_id, source_path.name)
-        chapters = extract_text(source_path)
+        chapters = await asyncio.to_thread(extract_text, source_path)
         total = len(chapters)
 
         user_data.tts_job_update(job_id, total_chapters=total, status="processing")
@@ -564,18 +597,23 @@ async def run_tts_job(
         sem = asyncio.Semaphore(TTS_CONCURRENCY)
         done_count = 0
         lock = asyncio.Lock()
+        # Chapters are played in the order of these numbers
+        digits = max(2, len(str(total)))
 
         async def convert_one(i: int, chapter: Chapter):
             nonlocal done_count
             fname = _safe_filename(chapter.title)
-            output = book_dir / f"{i:02d}. {fname}.mp3"
+            output = book_dir / f"{i:0{digits}d}. {fname}.mp3"
+            part = output.with_name(f"{output.name}.part")
             logger.info("TTS job %s: converting chapter %d/%d — %s", job_id, i, total, chapter.title)
 
             async with sem:
-                if engine == "openai":
-                    await convert_chapter_openai(chapter.text, voice, output, rate)
-                else:
-                    await convert_chapter(chapter.text, voice, output, rate)
+                convert = convert_chapter_openai if engine == "openai" else convert_chapter
+                try:
+                    await convert(chapter.text, voice, part, rate)
+                    part.replace(output)
+                finally:
+                    part.unlink(missing_ok=True)
 
             async with lock:
                 done_count += 1
@@ -585,7 +623,13 @@ async def run_tts_job(
                     progress=int(done_count / total * 100),
                 )
 
-        await asyncio.gather(*(convert_one(i, ch) for i, ch in enumerate(chapters, 1)))
+        conversions = [asyncio.create_task(convert_one(i, ch)) for i, ch in enumerate(chapters, 1)]
+        try:
+            await asyncio.gather(*conversions)
+        finally:
+            for conversion in conversions:
+                conversion.cancel()
+            await asyncio.gather(*conversions, return_exceptions=True)
 
         # Done
         user_data.tts_job_update(job_id, status="done", progress=100)
@@ -593,7 +637,11 @@ async def run_tts_job(
 
     except Exception as e:
         logger.error("TTS job %s failed: %s", job_id, e, exc_info=True)
-        user_data.tts_job_update(job_id, status="error", error=f"Processing failed: {type(e).__name__}")
+        no_text = chapters is None and type(e) is ValueError
+        user_data.tts_job_update(
+            job_id, status="error", error=f"Processing failed: {type(e).__name__}", no_text=no_text
+        )
+        drop_empty_book(user_data, slug)
     finally:
         # Clean up source file even on error
         try:

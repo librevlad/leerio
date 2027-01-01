@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { coverUrl, userBookCoverUrl } from '../api'
 import { useDownloads } from '../composables/useDownloads'
 import { useFileScanner } from '../composables/useFileScanner'
@@ -9,8 +10,14 @@ import type { Book } from '../types'
 export function serverBookCover(id: string): string {
   const kept = useDownloads().coverOf(id)
   if (kept) return kept
-  return id.startsWith('ub:') ? userBookCoverUrl(id.split(':')[2] ?? '') : coverUrl(id)
+  if (!id.startsWith('ub:')) return coverUrl(id)
+  const changed = changedCovers.value[id]
+  return userBookCoverUrl(id.split(':')[2] ?? '') + (changed ? `?changed=${changed}` : '')
 }
+
+/** When the listener gave the book another cover: a page does not ask twice for the picture of one address */
+const changedCovers = ref<Record<string, number>>({})
+export const coverChanged = (id: string) => void (changedCovers.value[id] = Date.now())
 
 /** Address of a book's cover wherever the book lives; empty when it has none */
 export function bookCover(book: Book): string {

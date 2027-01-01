@@ -200,6 +200,9 @@ class TestEditOwnedBook:
         assert r.status_code == 200
         data = api_client.get(f"/api/books/{own_ids[0]}").json()
         assert (data["title"], data["author"]) == ("Кобзар", "Шевченко")
+        api_client.put(f"/api/books/{own_ids[0]}", json={"title": "Кобзар", "reader": "Чтец"})
+        api_client.put(f"/api/books/{own_ids[0]}", json={"title": "Кобзар"})
+        assert api_client.get(f"/api/books/{own_ids[0]}").json()["reader"] == "Чтец"
 
     def test_public_and_foreign_books_stay(self, api_client):
         pub_ids, _ = _insert_books_with_owner("someone-else-999")

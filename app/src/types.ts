@@ -163,10 +163,19 @@ export interface Track {
   url?: string // Direct MP3 URL for external sources (e.g. archive.org)
 }
 
+/** What the listener corrects in a book of the server. Without `reader` the one it has stays */
+export interface BookDetails {
+  title: string
+  author: string
+  reader?: string
+}
+
 export interface TrackList {
   book_id: string
   count: number
   tracks: Track[]
+  /** Of the listener's own book: numbers of the `tracks` in the order they chose, and the names they gave */
+  chapters?: { track: number; filename: string }[]
 }
 
 export interface Spot {
@@ -174,6 +183,8 @@ export interface Spot {
   position: number
   filename?: string
   updated?: string | null
+  /** From the server, of the listener's own book: the number in the order they chose */
+  chapter?: number
 }
 
 export interface PlaybackPosition extends Spot {
@@ -435,6 +446,8 @@ export interface TTSJob {
   total_chapters: number
   done_chapters: number
   error: string | null
+  /** There was nothing to say in the document */
+  no_text?: boolean
   created_at: string
 }
 

@@ -6,6 +6,8 @@ meanwhile, the later listening stays, and the place that gave way is kept to com
 
 import json
 import sqlite3
+import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
@@ -28,6 +30,8 @@ class Spot(BaseModel):
 
 
 class Place(Spot):
+    # Its number in the order the listener chose: the app knows that the number of the file is another one
+    chapter: int | None = Field(None, ge=0)
     # The time of the place of the server this one goes on from
     seen: datetime | None = None
     # Seconds listened to since then; earlier versions did not count
@@ -137,3 +141,40 @@ def forget(user_id: str, book_id: int | str) -> None:
             "UPDATE user_playback SET forgotten = 1, former = NULL WHERE user_id = ? AND book_id = ?",
             (user_id, book_id),
         )
+
+
+def settle(user_id: str, book_id: str, find: Callable[[dict], dict]) -> None:
+    """The files of the book have other numbers now: the place goes with its file, as a new one for the devices"""
+
+    def settled(row: dict | None) -> tuple[dict, list[dict]] | None:
+        if not row or row["forgotten"]:
+            return None
+        spot, former = _spot(row), json.loads(row["former"] or "[]")
+        found = find(spot), [find(other) for other in former]
+        return None if found == (spot, former) else found
+
+    if not settled(_row(db._get_conn(), user_id, book_id)):
+        return
+    with db.writing() as conn:
+        row = _row(conn, user_id, book_id)
+        found = settled(row)
+        if not found:
+            return
+        spot, former = found
+        if spot != _spot(row):
+            spot["updated"] = (_utc(row["updated"] or LONG_AGO) + timedelta(milliseconds=1)).isoformat()
+        conn.execute(
+            """UPDATE user_playback SET track_index = :track_index, position = :position, filename = :filename,
+               updated = :updated, former = :former WHERE user_id = :user_id AND book_id = :book_id""",
+            {**spot, "former": json.dumps(former, ensure_ascii=False), "user_id": user_id, "book_id": book_id},
+        )
+
+
+def of_another(user_id: str, book_id: str) -> dict:
+    """The place under the name of no device: the one that has sent it takes it with its number as it is here"""
+    with db.writing() as conn:
+        conn.execute(
+            "UPDATE user_playback SET by = ? WHERE user_id = ? AND book_id = ?",
+            (uuid.uuid4().hex, user_id, book_id),
+        )
+        return _shown(_row(conn, user_id, book_id))

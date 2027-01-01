@@ -1,6 +1,8 @@
 import { ref } from 'vue'
 import { api } from '@/api'
-import type { UserBook, TTSJob } from '@/types'
+import type { BookDetails, Track, UserBook, TTSJob } from '@/types'
+import { coverFile } from '@/utils/cover'
+import type { LocalBookChanges } from './useLocalBooks'
 
 const userBooks = ref<UserBook[]>([])
 const ttsJobs = ref<TTSJob[]>([])
@@ -34,6 +36,26 @@ export function useUserBooks() {
     }
   }
 
+  /** Resolves to the chapters as they are now, if they were asked about */
+  async function editBook(id: string, details: BookDetails, changes: LocalBookChanges): Promise<Track[] | undefined> {
+    const { coverDataUrl, chapters, removed } = changes
+    // Waits for a connection, if there is none
+    if (coverDataUrl === undefined && !chapters) return void (await api.updateUserBook(id, details))
+    const form = new FormData()
+    for (const [name, value] of Object.entries(details)) form.append(name, value)
+    if (coverDataUrl) form.append('cover', coverFile(coverDataUrl))
+    else if (coverDataUrl === '') form.append('no_cover', 'true')
+    if (chapters) {
+      const files = chapters.flatMap(({ file }) => file ?? [])
+      const list = chapters.map(({ file, path, filename }) =>
+        file ? { upload: files.indexOf(file), filename } : { path, filename },
+      )
+      form.append('changes', JSON.stringify({ chapters: list, removed }))
+      for (const file of files) form.append('files', file)
+    }
+    return (await api.editUserBook(id, form)).tracks
+  }
+
   async function deleteBook(slug: string) {
     await api.deleteUserBook(slug)
     userBooks.value = userBooks.value.filter((b) => b.slug !== slug)
@@ -62,6 +84,7 @@ export function useUserBooks() {
     error,
     loadUserBooks,
     loadTTSJobs,
+    editBook,
     deleteBook,
     pollJob,
   }

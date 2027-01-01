@@ -1,5 +1,8 @@
-from server import core, db, records
+import pytest
+
+from server import api, core, db, records
 from server.account_deletion import purge_requested_account
+from server.auth import get_current_user
 
 
 def test_confirmed_request_purge_preserves_other_accounts(tmp_data_dir):
@@ -30,3 +33,27 @@ def test_verification_code_is_single_use(tmp_data_dir):
     code = db.create_verification_code("delete-test@example.org", "account_deletion")
     assert db.verify_code("delete-test@example.org", code, "account_deletion")
     assert not db.verify_code("delete-test@example.org", code, "account_deletion")
+
+
+def test_a_withdrawn_request_is_never_carried_out(api_client):
+    user, other = (db.create_or_update_user(f"{name}@example.org", name, "") for name in ("one", "two"))
+    api.app.dependency_overrides[get_current_user] = lambda: user
+    for one in (user, other):
+        db.request_account_deletion(one["user_id"])
+    (core.USERS_DIR / user["user_id"]).mkdir()
+    assert api_client.get("/api/auth/deletion").json() == {"pending": True}
+    assert api_client.delete("/api/auth/deletion").json() == {"pending": False}
+    assert api_client.get("/api/auth/deletion").json() == {"pending": False}
+    with pytest.raises(ValueError, match="No confirmed deletion request"):
+        purge_requested_account(user["user_id"])
+    assert db.get_user_by_id(user["user_id"]) and (core.USERS_DIR / user["user_id"]).is_dir()
+    assert db.account_deletion_pending(other["user_id"])
+    # It can be asked for again, with a new code only
+    code = db.create_verification_code(user["email"], "account_deletion")
+    assert api_client.post("/api/auth/deletion/confirm", json={"code": code}).json() == {"pending": True}
+    api_client.delete("/api/auth/deletion")
+    assert api_client.post("/api/auth/deletion/confirm", json={"code": code}).status_code == 400
+
+
+def test_only_its_owner_can_withdraw_a_request(anon_client):
+    assert anon_client.delete("/api/auth/deletion").status_code == 401

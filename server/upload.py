@@ -12,10 +12,11 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Json, StringConstraints
 
-from . import db
+from . import chapters, db, places
 from .auth import get_current_user
 from .constants import (
     FREE_BOOK_LIMIT,
@@ -26,6 +27,7 @@ from .constants import (
     VALID_IMAGE_HEADERS,
 )
 from .core import UserData, estimate_personal_duration_hours, folder_size_mb, make_slug, personal_audio_files
+from .tts import stop_tts_job
 
 logger = logging.getLogger("leerio.upload")
 
@@ -37,11 +39,17 @@ def _sanitize_filename(name: str) -> str:
     return name or "track.mp3"
 
 
-class BookEditRequest(BaseModel):
-    """Title and author as the listener wants to see them."""
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
-    author: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+
+class BookEditRequest(BaseModel):
+    """Title, author and reader as the listener wants to see them."""
+
+    title: Title
+    author: Name = ""
+    # An earlier app does not send it: the reader stays
+    reader: Name | None = None
 
 
 router = APIRouter(prefix="/api/user/books", tags=["user-books"])
@@ -265,16 +273,65 @@ def get_user_book(slug: str, user: dict = Depends(get_current_user)):
 
 @router.put("/{slug}")
 def update_user_book(slug: str, req: BookEditRequest, user: dict = Depends(get_current_user)):
-    if not _user_data(user).user_book_update(slug, req.title, req.author):
+    if not _user_data(user).user_book_update(slug, **req.model_dump(exclude_none=True)):
         raise HTTPException(404, "Book not found")
     return {"ok": True}
 
 
+@router.post("/{slug}/edit")
+async def edit_user_book(
+    slug: str,
+    title: Annotated[Title, Form()],
+    author: Annotated[Name, Form()] = "",
+    reader: Annotated[Name, Form()] = "",
+    changes: Annotated[Json[chapters.Changes] | None, Form()] = None,
+    files: list[UploadFile] = File([]),
+    cover: UploadFile | None = File(None),
+    no_cover: Annotated[bool, Form()] = False,
+    user: dict = Depends(get_current_user),
+):
+    """The cover and the chapters with the rest: a book is not left changed by half."""
+    meta = _user_data(user).user_book_get(slug)
+    if not meta:
+        raise HTTPException(404, "Book not found")
+    if files and meta.get("source") == "cloud-sync" and user.get("plan", "free") != "premium":
+        raise HTTPException(403, {"error": "premium_required"})
+    if files and not changes:
+        raise HTTPException(400, "The new chapters have no place in the book")
+    audio_files = (
+        [(_sanitize_filename(name), content) for name, content in await _extract_audio_files(files)] if files else []
+    )
+    picture = await _read_cover(cover) if cover else None
+
+    book_dir = Path(meta["path"])
+    details = {"title": title, "author": author, "reader": reader}
+    await run_in_threadpool(chapters.edit, book_dir, details, changes, audio_files)
+    if picture:
+        chapters.replace_file(book_dir / "cover.jpg", picture)
+    elif no_cover:
+        (book_dir / "cover.jpg").unlink(missing_ok=True)
+    return chapters.listing(f"ub:{user['user_id']}:{slug}", book_dir)
+
+
+async def _read_cover(cover: UploadFile) -> bytes:
+    picture = await cover.read(MAX_COVER_SIZE + 1)
+    if len(picture) > MAX_COVER_SIZE:
+        raise HTTPException(413, "Cover too large")
+    if not any(picture.startswith(header) for header in VALID_IMAGE_HEADERS):
+        raise HTTPException(400, "Not a picture")
+    return picture
+
+
 @router.delete("/{slug}")
-def delete_user_book(slug: str, user: dict = Depends(get_current_user)):
+async def delete_user_book(slug: str, user: dict = Depends(get_current_user)):
     ud = _user_data(user)
+    for job in ud.tts_jobs_load():
+        if job["slug"] == slug and await stop_tts_job(job["id"]):
+            ud.tts_job_delete(job["id"])
     if not ud.user_book_delete(slug):
         raise HTTPException(404, "Book not found")
+    # Another book may get the same name
+    places.forget(user["user_id"], f"ub:{user['user_id']}:{slug}")
     logger.info("Book deleted: %s by user %s", slug, user["user_id"])
     return {"ok": True}
 
@@ -286,31 +343,7 @@ def get_user_book_tracks(slug: str, user: dict = Depends(get_current_user)):
     if not meta:
         raise HTTPException(404, "Book not found")
 
-    book_dir = Path(meta["path"])
-    audio_files = personal_audio_files(book_dir)
-    tracks = []
-    for i, f in enumerate(audio_files):
-        dur = 0.0
-        try:
-            from mutagen import File as MutagenFile
-
-            audio = MutagenFile(str(f))
-            if audio and audio.info:
-                dur = audio.info.length
-        except (OSError, Exception):
-            pass
-        tracks.append(
-            {
-                "index": i,
-                "filename": f.name,
-                "path": str(f.relative_to(book_dir)),
-                "duration": round(dur, 2),
-                "size_bytes": f.stat().st_size,
-            }
-        )
-
-    book_id = f"ub:{user['user_id']}:{slug}"
-    return {"book_id": book_id, "count": len(tracks), "tracks": tracks}
+    return chapters.listing(f"ub:{user['user_id']}:{slug}", Path(meta["path"]))
 
 
 @router.get("/{slug}/cover")
@@ -323,4 +356,4 @@ def get_user_book_cover(slug: str, user: dict = Depends(get_current_user)):
     cover = Path(meta["path"]) / "cover.jpg"
     if not cover.exists():
         raise HTTPException(404, "No cover")
-    return FileResponse(str(cover), media_type="image/jpeg")
+    return FileResponse(str(cover), media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})

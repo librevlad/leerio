@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { formatSizeMB, formatTime, formatRemaining as _formatRemaining, titleInitial } from '../utils/format'
-import type { Book, BookStatusValue } from '../types'
+import type { Book, BookDetails, BookStatusValue } from '../types'
 import BookActions from '../components/book/BookActions.vue'
 import BookChapters from '../components/book/BookChapters.vue'
 import BookDownload from '../components/book/BookDownload.vue'
@@ -34,13 +34,13 @@ import { openBook } from '../composables/useServerNumbers'
 import { useDeleteBook } from '../composables/useDeleteBook'
 import { useBookStatus } from '../composables/useBookStatus'
 import { useToast } from '../composables/useToast'
-import { useFileScanner } from '../composables/useFileScanner'
 import { useUserBooks } from '../composables/useUserBooks'
+import { useFileScanner } from '../composables/useFileScanner'
 import { chapterOrder, saveErrorText, useLocalBooks, type LocalBookChanges } from '../composables/useLocalBooks'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { ApiError } from '../utils/apiError'
-import { bookCover } from '../utils/bookCover'
-import { isAbsentBook } from '../utils/bookNumbers'
+import { bookCover, coverChanged } from '../utils/bookCover'
+import { isAbsentBook, isUploadedBook } from '../utils/bookNumbers'
 import { deviceBook } from '../utils/deviceBook'
 import { errorText } from '../utils/errorText'
 import { identifyEdition } from '../utils/audioEdition'
@@ -63,6 +63,7 @@ const toast = useToast()
 const { deleteBook: deleteOwnBook } = useDeleteBook()
 const { getFsBook, linkToCloud, setEdition, editFsBook } = useFileScanner()
 const { getLocalBook, editLocalBook } = useLocalBooks()
+const { editBook: editUploaded } = useUserBooks()
 
 const isFsBook = computed(() => !!book.value?.id?.startsWith('fs:'))
 const isLbBook = computed(() => !!book.value?.id?.startsWith('lb:'))
@@ -127,7 +128,7 @@ const coverSrc = computed(() => {
   return bookCover(book.value)
 })
 
-const isUserBook = computed(() => !!book.value?.id?.startsWith('ub:'))
+const isUserBook = computed(() => !!book.value && isUploadedBook(book.value.id))
 const isOwned = computed(() => !!book.value?.is_owned)
 const canAdd = computed(
   () => isLoggedIn.value && !!book.value && isCatalogBook(book.value.id) && !book.value.book_status && !isOwned.value,
@@ -212,6 +213,17 @@ const savingEdit = ref(false)
 /** The list of chapters is read again after their order was changed */
 const chaptersVersion = ref(0)
 
+/** Resolves to what else the page shows of the book now */
+async function saveUploaded(id: string, details: BookDetails, changes: LocalBookChanges): Promise<Partial<Book>> {
+  const { coverDataUrl } = changes
+  const tracks = await editUploaded(id, details, changes)
+  const hasCover = coverDataUrl === undefined ? undefined : !!coverDataUrl
+  if (hasCover !== undefined) coverChanged(id)
+  if (tracks) await player.followChapters(id, tracks)
+  await dl.changeBook(id, details.title, details.author, hasCover)
+  return { ...(tracks && { mp3_count: tracks.length }), ...(hasCover !== undefined && { has_cover: hasCover }) }
+}
+
 async function saveEdit(title: string, author: string, changes: LocalBookChanges) {
   const current = book.value
   if (!current || savingEdit.value) return
@@ -221,27 +233,28 @@ async function saveEdit(title: string, author: string, changes: LocalBookChanges
     const order = changes.chapters && chapterOrder(changes.chapters)
     // The chapter that plays is removed: there is nothing left to go on with
     if (order && isCurrentBook.value && !order.includes(player.currentTrackIndex.value)) player.closePlayer()
+    const next = { title, author, reader: changes.reader ?? current.reader }
     if (id.startsWith('fs:')) editFsBook(id, title, author, changes)
     else if (id.startsWith('lb:')) await editLocalBook(id, title, author, changes)
-    else if (id.startsWith('ub:')) await api.updateUserBook(id.split(':').slice(2).join(':'), title, author)
-    else await api.updateOwnedBook(id, title, author)
-    book.value = { ...current, title, author }
+    else if (isUploadedBook(id)) Object.assign(next, await saveUploaded(id, { ...next }, changes))
+    else await api.updateOwnedBook(id, next)
+    book.value = { ...current, ...next }
     document.title = `${title} — Leerio`
     player.renameBook(id, title, author)
     if (changes.coverDataUrl !== undefined) {
       deviceCover.value = changes.coverDataUrl
       coverError.value = false
     }
-    if (order) {
-      const tracks = (getLocalBook(id) ?? getFsBook(id))!.tracks
+    const tracks = order && (getLocalBook(id) ?? getFsBook(id))?.tracks
+    if (tracks) {
       player.reorderTracks(id, order, tracks)
       book.value.mp3_count = tracks.length
       recordsChanged()
-      chaptersVersion.value++
     }
+    if (order) chaptersVersion.value++
     showEdit.value = false
   } catch (e) {
-    toast.error(saveErrorText(e, t, 'book.editError'))
+    toast.error(isServerBook(id) ? errorText(e, 'editBook') : saveErrorText(e, t, 'book.editError'))
   } finally {
     savingEdit.value = false
   }
@@ -395,6 +408,8 @@ watch(() => route.params.id, loadBook)
         :book-id="book.id"
         :title="book.title"
         :author="book.author"
+        :reader="isServerBook(book.id) ? (book.reader ?? '') : undefined"
+        :cover="coverError ? '' : coverSrc"
         :busy="savingEdit"
         @close="showEdit = false"
         @save="saveEdit"

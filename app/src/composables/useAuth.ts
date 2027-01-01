@@ -242,18 +242,23 @@ export function useAuth() {
     await finishSignOut()
   }
 
-  async function deletionRequest(action: 'status' | 'code' | 'confirm', code?: string): Promise<boolean> {
+  async function deletionRequest(action: 'status' | 'code' | 'confirm' | 'withdraw', code?: string): Promise<boolean> {
     if (!user.value) throw new Error('Sign in required')
-    const suffix = action === 'status' ? '' : `/${action}`
+    const method = { status: 'GET', withdraw: 'DELETE', code: 'POST', confirm: 'POST' }[action]
+    const suffix = method === 'POST' ? `/${action}` : ''
     const res = await fetch(apiUrl(`/auth/deletion${suffix}`), {
-      method: action === 'status' ? 'GET' : 'POST',
+      method,
       credentials: 'include',
       headers: { 'Content-Type': 'application/json', ...APP_PROTOCOL, 'X-Leerio-Account': user.value.user_id },
       body: action === 'confirm' ? JSON.stringify({ code }) : undefined,
     })
     if (!res.ok) throw await toApiError(res)
     const { pending } = (await res.json()) as { pending?: boolean }
+    // Without the address, nothing that is here goes to a new account under it
     if (pending) localStorage.setItem(STORAGE.DATA_EMAIL, '')
+    else if (localStorage.getItem(STORAGE.DATA_EMAIL) === '') {
+      localStorage.setItem(STORAGE.DATA_EMAIL, user.value.email)
+    }
     return pending === true
   }
 

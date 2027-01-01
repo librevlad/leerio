@@ -3,7 +3,8 @@ import { Capacitor } from '@capacitor/core'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { api, audioUrl, coverUrl, userBookCoverUrl } from '../api'
 import type { Book, Track } from '../types'
-import { movedBooks, type KnownBook } from '../utils/bookNumbers'
+import { isUploadedBook, movedBooks, type KnownBook } from '../utils/bookNumbers'
+import { ownNames } from '../utils/places'
 import { sessionAccount } from '../utils/sessionAccount'
 import { onCatalog, useLocalData } from './useLocalData'
 
@@ -13,6 +14,10 @@ interface DownloadedTrack {
   index: number
   filename: string
   size: number
+  /** The file on the server, of the listener's own book */
+  path?: string
+  /** The file on the phone, if it is not the one of the number: the chapter was moved */
+  file?: string
 }
 
 interface BookMeta {
@@ -57,7 +62,9 @@ const BOOKS_DIR = 'leerio/books'
 const isNative = ref(Capacitor.isNativePlatform())
 const meta = ref<DownloadsMeta>({ books: {} })
 const downloading = ref<Record<string, DownloadProgress>>({})
-const jobs = new Map<string, { cancelled: boolean }>()
+const jobs = new Map<string, { cancelled: boolean; tracks: Track[] }>()
+/** Being written now, by abandoned downloads too */
+const writing = new Set<string>()
 let loaded: Promise<void> = Promise.resolve()
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -65,6 +72,10 @@ let loaded: Promise<void> = Promise.resolve()
 function trackFileName(index: number): string {
   return `track_${String(index).padStart(3, '0')}.mp3`
 }
+
+const fileOf = ({ index, file }: Pick<DownloadedTrack, 'index' | 'file'>) => file ?? trackFileName(index)
+/** As it is written down: only when it says something */
+const fileFor = (index: number, file: string) => (file === trackFileName(index) ? undefined : file)
 
 const dirOf = ({ bookId, dir = bookId }: Pick<BookMeta, 'bookId' | 'dir'>) => `${BOOKS_DIR}/${dir}`
 
@@ -217,7 +228,7 @@ async function addMissingCovers(): Promise<void> {
  */
 async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
   if (!isNative.value || jobs.has(book.id)) return true
-  const job = { cancelled: false }
+  const job = { cancelled: false, tracks: trackList }
   // Whoever started it, not whoever is here when it ends
   const owner = sessionAccount() ?? ''
   jobs.set(book.id, job)
@@ -255,15 +266,29 @@ async function downloadBook(book: Book, trackList: Track[]): Promise<boolean> {
       if (have.has(track.index)) continue
       if (job.cancelled) break
 
-      // Straight to disk: the audio never passes through the WebView's memory
-      await Filesystem.downloadFile({
-        url: audioUrl(book.id, track.index),
-        path: `${bookDir}/${trackFileName(track.index)}`,
-        directory: Directory.Data,
-      })
-      if (jobs.get(book.id) !== job) return true // deleted meanwhile
+      // A chapter that was moved may have the file of this number
+      const taken = new Set(done.map(fileOf))
+      let number = track.index
+      while (taken.has(trackFileName(number)) || writing.has(`${bookDir}/${trackFileName(number)}`)) number++
+      const file = trackFileName(number)
+      const path = `${bookDir}/${file}`
+      writing.add(path)
+      try {
+        // Straight to disk: the audio never passes through the WebView's memory
+        const url = audioUrl(book.id, track.index, track.path)
+        await Filesystem.downloadFile({ url, path, directory: Directory.Data })
+      } finally {
+        writing.delete(path)
+      }
+      if (jobs.get(book.id) !== job) return true // deleted or given other chapters meanwhile
 
-      done.push({ index: track.index, filename: track.filename, size: track.size_bytes || 0 })
+      done.push({
+        index: track.index,
+        filename: track.filename,
+        size: track.size_bytes || 0,
+        file: fileFor(track.index, file),
+        ...(isUploadedBook(book.id) && { path: track.path }),
+      })
       done.sort((a, b) => a.index - b.index)
       meta.value.books[book.id] = {
         ...(meta.value.books[book.id]?.cover && { cover: true }),
@@ -305,6 +330,52 @@ function abandonDownload(bookId: string): void {
   cancelDownload(bookId)
   jobs.delete(bookId)
   delete downloading.value[bookId]
+}
+
+// ── A book of the server has changed ───────────────────────────────────────
+
+/** The chapters were moved, renamed or deleted: each file here stays with its own */
+async function followChapters(bookId: string, chapters: Track[]): Promise<void> {
+  if (!isNative.value) return
+  await loaded
+  const names = ownNames(chapters)
+  const job = jobs.get(bookId)
+  if (job && ownNames(job.tracks).join('/') !== names.join('/')) abandonDownload(bookId)
+  const book = meta.value.books[bookId]
+  if (!book) return
+  const here = new Map(ownNames(book.tracks).map((name, i) => [name, book.tracks[i]!]))
+  const tracks = chapters.flatMap(({ filename, path }, index): DownloadedTrack[] => {
+    const track = here.get(names[index]!)
+    return track ? [{ index, filename, path, size: track.size, file: fileFor(index, fileOf(track)) }] : []
+  })
+  if (book.totalTracks === chapters.length && JSON.stringify(tracks) === JSON.stringify(book.tracks)) return
+  meta.value.books[bookId] = {
+    ...book,
+    tracks,
+    totalTracks: chapters.length,
+    totalSize: tracks.reduce((sum, track) => sum + track.size, 0),
+  }
+  await saveMeta()
+  const kept = new Set(tracks.map(fileOf))
+  for (const file of book.tracks.map(fileOf).filter((file) => !kept.has(file))) {
+    await Filesystem.deleteFile({ path: `${dirOf(book)}/${file}`, directory: Directory.Data }).catch(() => {})
+  }
+}
+
+/** `hasCover`: the picture is another one now */
+async function changeBook(bookId: string, title: string, author: string, hasCover?: boolean): Promise<void> {
+  const book = meta.value.books[bookId]
+  if (!book) return
+  Object.assign(book, { title, author })
+  if (hasCover !== undefined) {
+    delete book.cover
+    delete covers.value[bookId]
+  }
+  await saveMeta()
+  if (!hasCover) return
+  await keepCover(bookId)
+  // The address is the one the former picture had
+  if (covers.value[bookId]) covers.value[bookId] += `?${Date.now()}`
 }
 
 // ── Delete book ────────────────────────────────────────────────────────────
@@ -349,10 +420,11 @@ async function getLocalAudioUrl(bookId: string, trackIndex: number): Promise<str
   if (!isNative.value) return null
   const book = meta.value.books[bookId]
   if (!book) return null
+  const track = book.tracks.find(({ index }) => index === trackIndex) ?? { index: trackIndex }
 
   try {
     const result = await Filesystem.getUri({
-      path: `${dirOf(book)}/${trackFileName(trackIndex)}`,
+      path: `${dirOf(book)}/${fileOf(track)}`,
       directory: Directory.Data,
     })
     return Capacitor.convertFileSrc(result.uri)
@@ -413,6 +485,8 @@ export function useDownloads() {
     init,
     downloadBook,
     cancelDownload,
+    followChapters,
+    changeBook,
     deleteBook,
     deleteAllBooks,
     getLocalAudioUrl,
