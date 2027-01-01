@@ -433,8 +433,11 @@ async def know_whose_numbers(request: Request, call_next):
             status = 426 if not is_sound and app_is.isdigit() and int(app_is) >= 5 else 503
             return JSONResponse(
                 status_code=status,
-                content={"detail": "This version of the app is too old",
-                         "code": "protocol_mismatch", "required_protocol": APP_PROTOCOL},
+                content={
+                    "detail": "This version of the app is too old",
+                    "code": "protocol_mismatch",
+                    "required_protocol": APP_PROTOCOL,
+                },
                 headers={"Cache-Control": "no-store", "Retry-After": "60"},
             )
         here = db.whose_numbers() if by_numbers else server
