@@ -194,10 +194,14 @@ function fmtSize(bytes: number): string {
         {{ t('pro.freeBooks', { n: FREE_BOOKS }) }}
       </p>
 
-      <div
+      <button
         v-for="book in scannedBooks"
+        type="button"
+        role="checkbox"
+        :aria-checked="selected.has(book.id)"
+        :aria-label="book.author ? `${book.title} — ${book.author}` : book.title"
         :key="book.id"
-        class="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 transition-all"
+        class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left transition-all focus-visible:outline-2 focus-visible:outline-(--accent)"
         :class="
           selected.has(book.id)
             ? 'border border-(--accent)/30 bg-white/[0.05]'
@@ -206,23 +210,24 @@ function fmtSize(bytes: number): string {
         @click="toggle(book.id)"
       >
         <!-- Checkbox -->
-        <div
+        <span
+          aria-hidden="true"
           class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors"
           :class="selected.has(book.id) ? 'bg-(--accent)' : 'border-2 border-(--border)'"
         >
           <IconCheck v-if="selected.has(book.id)" :size="12" class="text-white" />
-        </div>
+        </span>
 
         <!-- Info -->
-        <div class="min-w-0 flex-1">
-          <div class="truncate text-[13px] font-semibold text-(--t1)">{{ book.title }}</div>
-          <div class="mt-0.5 text-[11px] text-(--t3)">
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-[13px] font-semibold text-(--t1)">{{ book.title }}</span>
+          <span class="mt-0.5 block text-[11px] text-(--t3)">
             <span v-if="book.author">{{ book.author }} · </span>
             {{ t('scan.tracks', book.tracks.length) }}
             <span v-if="book.sizeBytes"> · {{ fmtSize(book.sizeBytes) }}</span>
-          </div>
-        </div>
-      </div>
+          </span>
+        </span>
+      </button>
     </div>
 
     <!-- Add button (sticky bottom) -->

@@ -55,8 +55,10 @@ const choice = computed(() =>
 async function change(action: () => Promise<unknown>) {
   try {
     await action()
+    return true
   } catch {
     toast.error(t('book.recordError'))
+    return false
   }
 }
 
@@ -81,7 +83,7 @@ function toggle(bookId: string) {
 
 async function takeOut(bookId: string) {
   const before = collection.value!.books
-  await setBooks(before.filter((id) => id !== bookId))
+  if (!(await setBooks(before.filter((id) => id !== bookId)))) return
   toast.success(t('collections.bookRemoved'), { label: t('common.undo'), run: () => void setBooks(before) })
 }
 
@@ -95,7 +97,7 @@ function rename(name: string) {
 
 async function remove() {
   const col = collection.value!
-  await change(() => records.removeCollection(col))
+  if (!(await change(() => records.removeCollection(col)))) return
   const undo = () => void change(() => records.addCollection(col.name, col.books))
   toast.success(t('collections.deleted'), { label: t('common.undo'), run: undo })
 }

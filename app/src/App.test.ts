@@ -10,7 +10,10 @@ import { useToast } from './composables/useToast'
 
 vi.mock('idb-keyval', () => import('./test/idbMemory'))
 const authLoading = ref(false)
-vi.mock('./composables/useAuth', () => ({ useAuth: () => ({ loading: authLoading, isLoggedIn: ref(false) }) }))
+const protocolMismatch = ref(false)
+vi.mock('./composables/useAuth', () => ({
+  useAuth: () => ({ loading: authLoading, protocolMismatch, isLoggedIn: ref(false) }),
+}))
 const currentBook = ref<Book | null>(null)
 const isPlayerVisible = ref(false)
 const loadBook = vi.fn(async (book: Book) => void (currentBook.value = book))
@@ -80,6 +83,7 @@ beforeEach(() => {
   localStorage.clear()
   getBook.mockReset()
   authLoading.value = false
+  protocolMismatch.value = false
   broken.value = false
   currentBook.value = null
   i18n.global.locale.value = 'ru'
@@ -87,6 +91,25 @@ beforeEach(() => {
 })
 
 describe('App', () => {
+  it('protocol transition is localized, non-modal, and leaves the library usable', async () => {
+    const w = await openApp('/my-library')
+    expect(w.find('[data-testid="protocol-transition"]').exists()).toBe(false)
+    protocolMismatch.value = true
+    await flushPromises()
+    for (const locale of ['ru', 'uk', 'en'] as const) {
+      i18n.global.locale.value = locale
+      await flushPromises()
+      const banner = w.get('[data-testid="protocol-transition"]')
+      expect(banner.attributes('role')).toBe('status')
+      expect(banner.text()).toBe([i18n.global.t('errors.protocolTransition'), i18n.global.t('errors.protocolLocal'), i18n.global.t('errors.protocolUpdate')].join(' '))
+      expect(banner.text()).not.toContain('errors.protocolTransition')
+      expect(w.find('#page').exists()).toBe(true)
+    }
+    protocolMismatch.value = false
+    await flushPromises()
+    expect(w.find('[data-testid="protocol-transition"]').exists()).toBe(false)
+    w.unmount()
+  })
   it('the mini player starts where the side menu ends', async () => {
     isPlayerVisible.value = true
     currentBook.value = { id: 'lb:1', title: 'Своя' } as Book

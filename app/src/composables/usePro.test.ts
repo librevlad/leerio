@@ -255,3 +255,71 @@ describe('Pro state against late answers', () => {
     expect(await m.usePro().restore()).toBe('none')
   })
 })
+
+describe('overlapping entitlement verification outcomes', () => {
+  it('applies explicit revocation even when a newer query is unavailable', async () => {
+    play.getOffers.mockResolvedValue({ available: false })
+    play.getEntitlement.mockResolvedValueOnce({ available: true, active: true })
+    const pro = (await load()).usePro()
+    await pro.refresh()
+    expect(pro.isPro.value).toBe(true)
+    let deferred: (value: unknown) => void = () => {}
+    play.getEntitlement
+      .mockImplementationOnce(() => new Promise((resolve) => (deferred = resolve)))
+      .mockRejectedValueOnce(new Error('offline'))
+    const verified = pro.refresh()
+    expect(await pro.refresh()).toBe(false)
+    deferred({ available: true, active: false })
+    expect(await verified).toBe(true)
+    expect(pro.isPro.value).toBe(false)
+    expect((await load()).usePro().isPro.value).toBe(false)
+  })
+
+  it('applies a genuine active response if a newer query could not be verified', async () => {
+    play.getOffers.mockResolvedValue({ available: false })
+    let deferred: (value: unknown) => void = () => {}
+    play.getEntitlement
+      .mockImplementationOnce(() => new Promise((resolve) => (deferred = resolve)))
+      .mockResolvedValueOnce({ available: false })
+    const pro = (await load()).usePro()
+    expect(pro.isPro.value).toBe(false)
+    const verified = pro.refresh()
+    expect(await pro.refresh()).toBe(false)
+    expect(pro.isPro.value).toBe(false)
+    deferred({ available: true, active: true })
+    expect(await verified).toBe(true)
+    expect(pro.isPro.value).toBe(true)
+  })
+
+  it('never grants from an older verified answer after a newer explicit revocation', async () => {
+    play.getOffers.mockResolvedValue({ available: false })
+    let deferred: (value: unknown) => void = () => {}
+    play.getEntitlement
+      .mockImplementationOnce(() => new Promise((resolve) => (deferred = resolve)))
+      .mockResolvedValueOnce({ available: true, active: false })
+    const pro = (await load()).usePro()
+    const stale = pro.refresh()
+    expect(await pro.refresh()).toBe(true)
+    deferred({ available: true, active: true })
+    await stale
+    expect(pro.isPro.value).toBe(false)
+    expect((await load()).usePro().isPro.value).toBe(false)
+  })
+
+  it('does not treat a missing active flag as explicit revocation or grant', async () => {
+    play.getOffers.mockResolvedValue({ available: false })
+    play.getEntitlement
+      .mockResolvedValueOnce({ available: true, active: true })
+      .mockResolvedValueOnce({ available: true })
+    const pro = (await load()).usePro()
+    await pro.refresh()
+    expect(await pro.refresh()).toBe(false)
+    expect(pro.isPro.value).toBe(true)
+    play.getEntitlement
+      .mockResolvedValueOnce({ available: true, active: false })
+      .mockResolvedValueOnce({ available: true })
+    await pro.refresh()
+    expect(await pro.refresh()).toBe(false)
+    expect(pro.isPro.value).toBe(false)
+  })
+})

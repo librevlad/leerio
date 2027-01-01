@@ -20,6 +20,24 @@ test.describe('Login page', () => {
     await takeScreenshot('login-form')
   })
 
+  test('sign-in and registration fields have explicit localized accessible names', async ({ page }) => {
+    const email = page.locator('form input[type="email"]')
+    const password = page.locator('form input[type="password"]')
+    await expect(email).toHaveAttribute('aria-label', 'Email')
+    await expect(email).toHaveAccessibleName('Email')
+    await expect(password).toHaveAttribute('aria-label', 'Пароль')
+    await expect(password).toHaveAccessibleName('Пароль')
+
+    await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click()
+    const fields = page.locator('form input')
+    const names = ['Как вас зовут?', 'Email', 'Пароль', 'Подтвердите пароль']
+    await expect(fields).toHaveCount(names.length)
+    for (const [i, name] of names.entries()) {
+      await expect(fields.nth(i)).toHaveAttribute('aria-label', name)
+      await expect(fields.nth(i)).toHaveAccessibleName(name)
+    }
+  })
+
   test('submit button is disabled when fields are empty', async ({ page }) => {
     const btn = page.locator('form button:has-text("Войти")')
     await expect(btn).toBeDisabled()

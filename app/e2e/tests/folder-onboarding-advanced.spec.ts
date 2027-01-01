@@ -221,6 +221,12 @@ test.describe('FAB position', () => {
 // A BOOK FROM FILES OF THE DEVICE
 // ══════════════════════════════════════════════════════════════════════
 
+test('local book inputs are associated with their visible labels', async ({ page }) => {
+  await page.goto('/upload?tab=local')
+  await expect(page.getByLabel('Название *', { exact: true })).toHaveAccessibleName('Название *')
+  await expect(page.getByLabel('Автор', { exact: true })).toHaveAccessibleName('Автор')
+})
+
 test('files stand in reading order, a broken one is refused, leaving asks first', async ({ page }) => {
   const audio = readFileSync(join(__dirname, '..', 'test-audio.mp3'))
   const file = (name: string, buffer: Buffer) => ({ name, mimeType: 'audio/mpeg', buffer })

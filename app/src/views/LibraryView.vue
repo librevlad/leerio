@@ -155,6 +155,7 @@ watch(loadMoreRef, (el) => {
         v-model="search"
         type="search"
         :placeholder="t('library.search')"
+        :aria-label="t('library.search')"
         class="input-field min-h-[44px] w-full rounded-xl px-4 py-3 text-[13px]"
       />
     </div>
@@ -168,6 +169,7 @@ watch(loadMoreRef, (el) => {
             ? 'border-white/10 bg-white/[0.08] text-(--t1)'
             : 'border-transparent bg-transparent text-(--t3) hover:bg-white/5 hover:text-(--t2)'
         "
+        :aria-pressed="category === ''"
         @click="category = ''"
       >
         {{ t('library.filterAll') }}
@@ -181,6 +183,7 @@ watch(loadMoreRef, (el) => {
             ? 'border-white/10 bg-white/[0.08] text-(--t1)'
             : 'border-transparent bg-transparent text-(--t3) hover:bg-white/5 hover:text-(--t2)'
         "
+        :aria-pressed="category === cat"
         @click="category = cat"
       >
         {{ categoryLabel(cat) }}
@@ -197,6 +200,8 @@ watch(loadMoreRef, (el) => {
             ? 'border-white/10 bg-white/[0.08] text-(--t1)'
             : 'border-transparent text-(--t3) hover:bg-white/5 hover:text-(--t2)'
         "
+        :aria-expanded="showStatusMenu"
+        aria-controls="catalog-status-options"
         @click="showStatusMenu = !showStatusMenu"
       >
         {{ statusFilter ? statusPills.find((p) => p.value === statusFilter)?.label : t('library.filterStatus') }}
@@ -204,6 +209,7 @@ watch(loadMoreRef, (el) => {
       </button>
       <div
         v-if="showStatusMenu"
+        id="catalog-status-options"
         class="absolute top-full left-0 z-20 mt-1 rounded-xl border border-(--border) p-1"
         style="background: var(--card-solid)"
       >
@@ -212,6 +218,7 @@ watch(loadMoreRef, (el) => {
           :key="sp.value"
           class="block min-h-11 w-full cursor-pointer rounded-lg border-0 bg-transparent px-3 py-2 text-left text-[12px] whitespace-nowrap transition-colors"
           :class="statusFilter === sp.value ? 'text-(--accent)' : 'text-(--t2) hover:bg-white/5'"
+          :aria-pressed="statusFilter === sp.value"
           @click="selectStatus(sp.value)"
         >
           {{ sp.label }}

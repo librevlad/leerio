@@ -4,7 +4,7 @@ import type { User } from '../types'
 import { apiUrl } from '../api'
 import { STORAGE } from '../constants/storage'
 import { exclusive } from '../utils/exclusive'
-import { toApiError } from '../utils/apiError'
+import { isProtocolMismatch, toApiError } from '../utils/apiError'
 import { APP_PROTOCOL, sessionAccount } from '../utils/sessionAccount'
 import {
   adoptFormerAccount,
@@ -23,6 +23,7 @@ const checked = ref(false)
 // server-only UI (catalog, sign in) is hidden in the APK instead of showing dead screens
 // APK starts as "not yet" so server tabs appear when the server answers instead of flashing away
 const serverReachable = ref(!Capacitor.isNativePlatform())
+const protocolMismatch = ref(false)
 let checkPromise: Promise<boolean> | null = null
 let checkAbort: AbortController | null = null
 const AUTH_TIMEOUT_MS = 5_000
@@ -88,6 +89,7 @@ async function signIn(data: User): Promise<User> {
   if (await claimAccountData(data.user_id)) replacedAnother = true
   await adoptFormer(data)
   user.value = data
+  protocolMismatch.value = false
   checked.value = true
   loading.value = false
   rememberUser()
@@ -123,6 +125,7 @@ export function useAuth() {
         })
         if (checkAbort !== controller) return !!user.value
         serverReachable.value = true
+        protocolMismatch.value = false
         if (res.ok) {
           const data = await res.json()
           if (checkAbort !== controller) return !!user.value
@@ -141,9 +144,10 @@ export function useAuth() {
           rememberUser()
           return false
         }
-        throw new Error('Authentication unavailable')
-      } catch {
+        throw await toApiError(res)
+      } catch (error) {
         if (checkAbort !== controller) return !!user.value
+        protocolMismatch.value = isProtocolMismatch(error)
         serverReachable.value = false
         // Offline: whoever was signed in stays, as long as it is their data that is here
         try {
@@ -271,6 +275,7 @@ export function useAuth() {
     setEmail,
     loading,
     serverReachable,
+    protocolMismatch,
     isLoggedIn,
     isGuest,
     isAdmin,
