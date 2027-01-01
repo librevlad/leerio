@@ -38,9 +38,10 @@ _local = threading.local()
 
 def _get_conn() -> sqlite3.Connection:
     conn = getattr(_local, "conn", None)
-    if conn is None:
+    # A thread may outlive the database it was opened for
+    if conn is None or _local.path != DB_PATH:
         conn = _fresh_conn()
-        _local.conn = conn
+        _local.conn, _local.path = conn, DB_PATH
     return conn
 
 

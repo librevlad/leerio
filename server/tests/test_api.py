@@ -13,6 +13,7 @@ class TestAuth:
         """GET /api/auth/me without auth returns 401."""
         import server.api as api_mod
 
+        api_mod.db.init_db()
         # No dependency override — real auth check
         client = app_client(api_mod.app, raise_server_exceptions=False)
         r = client.get("/api/auth/me")
