@@ -178,6 +178,24 @@ describe('useFileScanner', () => {
     expect(fsBooks.value['fs:grow']?.tracks).toEqual([track(1), track(2)])
   })
 
+  it('files added to a folder Leerio made are the listener’s own', async () => {
+    native.isNative = true
+    const { addFsBooks, scan, fsBooks } = useFileScanner()
+    const written = { size: 5, modified: 1000 }
+    const own = { index: 0, filename: '1.mp3', path: 'Audiobooks/made/1.mp3', duration: 0, written }
+    const book = { title: 'Made', author: '', sizeBytes: 5, synced: false, addedAt: '' }
+    addFsBooks([{ ...book, id: 'fs:made', folderPath: 'Audiobooks/made', tracks: [own] }])
+    mockTree({
+      Audiobooks: [{ name: 'made', type: 'directory' }],
+      'Audiobooks/made': [
+        { name: '1.mp3', type: 'file' },
+        { name: '2.mp3', type: 'file' },
+      ],
+    })
+    await scan()
+    expect(fsBooks.value['fs:made']!.tracks.map((track) => track.written)).toEqual([written, undefined])
+  })
+
   it('cleanTitle / extractAuthor handle real-world folder names', () => {
     const { cleanTitle, extractAuthor } = useFileScanner()
     const cases: [string, string, string][] = [

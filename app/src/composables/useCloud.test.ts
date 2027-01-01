@@ -67,7 +67,9 @@ beforeEach(() => {
   fs.readFile.mockResolvedValue({ data: JSON.stringify(KEY) })
   fs.mkdir.mockResolvedValue(undefined)
   fs.stat.mockImplementation(({ path }: { path: string }) =>
-    disk.has(path) ? Promise.resolve({ size: disk.get(path) }) : Promise.reject(new Error('missing')),
+    disk.has(path)
+      ? Promise.resolve({ type: 'file', size: disk.get(path), mtime: 1000 })
+      : Promise.reject(new Error('missing')),
   )
   fs.downloadFile.mockImplementation(({ path }: { path: string }) => {
     const final = path.replace(/\.leerio-part$/, '')
@@ -247,6 +249,26 @@ describe('useCloud — downloading', () => {
     })
     expect(cloud.fsBooks.value[`fs:${FOLDER}`]!.tracks.map((t) => t.filename)).toEqual(['01.mp3', '02.mp3', '10.mp3'])
     expect(cloud.jobs.value[FOLDER]).toBeUndefined()
+  })
+
+  it('only files it brought itself are marked as its own, also those of an earlier try', async () => {
+    disk.set(`Audiobooks/${FOLDER}/01.mp3`, 10)
+    offline.add(`Audiobooks/${FOLDER}/02.mp3`)
+    let cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+
+    offline.clear()
+    cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeDefined())
+    expect(cloud.fsBooks.value[`fs:${FOLDER}`]!.tracks.map((t) => [t.filename, t.written])).toEqual([
+      ['01.mp3', undefined],
+      ['02.mp3', { size: 20, modified: 1000 }],
+      ['10.mp3', { size: 30, modified: 1000 }],
+    ])
   })
 
   it('a dropped connection leaves no half book; the retry fetches only what is missing', async () => {

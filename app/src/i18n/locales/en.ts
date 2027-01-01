@@ -111,6 +111,11 @@ export default {
     goToCatalog: 'Go to Catalog',
     deleteAriaLabel: 'Delete book',
     removeFsConfirm: 'Remove "{title}"? Its progress, bookmarks and notes go, the files stay on the device',
+    deleteFilesConfirm: 'Delete "{title}" with its files on the device? Its progress, bookmarks and notes go too',
+    deleteSomeFilesConfirm:
+      'Delete "{title}"? Leerio files ({n} of {total}), progress, bookmarks and notes go, your own files stay',
+    filesStayConfirm: 'Android did not let the files of "{title}" be deleted. Remove the book from the library only?',
+    beingNarrated: 'This book is being narrated. Pause the narration first.',
     removeConfirm: 'Remove "{title}" from the library? Progress and tags go too',
     removedFs: 'Removed from the library',
     ttsComplete: '"{title}" is ready!',

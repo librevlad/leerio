@@ -30,6 +30,7 @@ export interface NarrationFile {
   path: string // relative to external storage
   durationMs: number
   size: number
+  modified?: number // when the phone saved it
 }
 
 export interface NarrationStatus {
@@ -143,11 +144,28 @@ export function narrationToFsBook(s: NarrationStatus, now = new Date()): FsBookM
       filename: f.path.split('/').pop() ?? f.path,
       path: f.path,
       duration: Math.round(f.durationMs / 1000),
+      ...(f.modified ? { written: { size: f.size, modified: f.modified } } : {}),
     })),
     sizeBytes: files.reduce((sum, f) => sum + (f.size || 0), 0),
     synced: false,
     addedAt: now.toISOString(),
   }
+}
+
+/** What the phone is doing with the book of this folder */
+export async function narrationOf(folderPath: string): Promise<NarrationState> {
+  try {
+    const { dir, state } = await Narration.getStatus()
+    return dir === folderPath ? state : 'idle'
+  } catch {
+    return 'idle' // The browser narrates nothing
+  }
+}
+
+/** The stopped job goes for good; its finished chapters are a book of the library already */
+export async function discardNarration(): Promise<void> {
+  await Narration.clearStatus()
+  status.value = { state: 'idle' }
 }
 
 // ── Voices ─────────────────────────────────────────────────────────────
@@ -248,12 +266,6 @@ export function useNarration() {
     if (status.value.state === 'error') status.value = { ...status.value, state: 'running', error: undefined }
   }
 
-  /** The stopped job goes for good; its finished chapters are a book of the library already */
-  async function discard(): Promise<void> {
-    await Narration.clearStatus()
-    status.value = { state: 'idle' }
-  }
-
   /** Back to the form after a finished job (not while one is running or can go on) */
   function reset() {
     if (status.value.state !== 'running' && !resumable.value) status.value = { state: 'idle' }
@@ -270,7 +282,7 @@ export function useNarration() {
     start,
     resume,
     sync,
-    discard,
+    discard: discardNarration,
     reset,
     cancel: () => Narration.cancel(),
     preview: (voice: TtsVoice, text: string) =>

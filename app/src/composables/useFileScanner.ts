@@ -262,7 +262,11 @@ export function useFileScanner() {
       const sameTracks =
         existing?.tracks.length === book.tracks.length &&
         existing.tracks.every((track, i) => track.path === book.tracks[i]?.path)
-      next[id] = { ...existing, ...book, id, edition: sameTracks ? existing?.edition : undefined }
+      const written = new Map(existing?.tracks.flatMap((track) => (track.written ? [[track.path, track.written]] : [])))
+      const tracks = book.tracks.map((track) =>
+        written.has(track.path) ? { written: written.get(track.path), ...track } : track,
+      )
+      next[id] = { ...existing, ...book, tracks, id, edition: sameTracks ? existing?.edition : undefined }
     }
     commit(next)
   }

@@ -314,7 +314,8 @@ public class NarrationService extends Service {
                 deleteQuietly(m4a);
 
                 files.put(new JSONObject().put("index", i).put("title", ch.optString("title"))
-                    .put("path", path).put("durationMs", durationUs / 1000).put("size", size));
+                    .put("path", path).put("durationMs", durationUs / 1000).put("size", size)
+                    .put("modified", new File(Environment.getExternalStorageDirectory(), path).lastModified()));
                 // Flush the checkpoint before advertising a finished chapter.
                 try {
                     writeText(statusFile(this), status.toString());

@@ -64,6 +64,14 @@ describe('narrationToFsBook', () => {
     })
   })
 
+  it('remembers the files as the phone saved them', () => {
+    const file = { index: 0, title: '', path: 'Audiobooks/X/01.m4a', durationMs: 0, size: 7 }
+    const tracks = (files: object[]) =>
+      narrationToFsBook({ state: 'done', dir: 'Audiobooks/X', files: files as (typeof file)[] })!.tracks
+    expect(tracks([{ ...file, modified: 1000 }])[0]!.written).toEqual({ size: 7, modified: 1000 })
+    expect(tracks([file])[0]).not.toHaveProperty('written')
+  })
+
   it('makes nothing from a job without files', () => {
     expect(narrationToFsBook({ state: 'cancelled', dir: 'Audiobooks/X', files: [] })).toBeNull()
     expect(narrationToFsBook({ state: 'error' })).toBeNull()

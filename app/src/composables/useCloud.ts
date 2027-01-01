@@ -15,7 +15,8 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem'
 import { presignGet, type S3Config } from '../utils/s3'
 import { useFileScanner, cleanTitle, extractAuthor } from './useFileScanner'
 import { STORAGE } from '../constants/storage'
-import type { FsBookMeta } from '../types'
+import { fileMark } from '../utils/writtenFiles'
+import type { FileMark, FsBookMeta } from '../types'
 
 export interface CloudFile {
   /** Object key in the bucket */
@@ -31,6 +32,11 @@ export interface CloudBook {
   folder: string
   files: CloudFile[]
   bytes: number
+}
+
+interface PendingBook extends CloudBook {
+  /** Files written for it, by name: any other file found in its folder is the listener's own */
+  written: Record<string, FileMark>
 }
 
 export interface CloudJob {
@@ -59,7 +65,7 @@ const durable = new Map(readPending().map((book) => [book.folder, book]))
 const jobs = ref<Record<string, CloudJob>>(
   Object.fromEntries([...durable.keys()].map((folder) => [folder, { state: 'failed', done: 0 }])),
 )
-const pending = new Map<string, CloudBook>()
+const pending = new Map<string, PendingBook>()
 let running = false
 
 function readCache(): unknown {
@@ -70,9 +76,13 @@ function readCache(): unknown {
   }
 }
 
-function readPending(): CloudBook[] {
+function readPending(): PendingBook[] {
   try {
-    return parseLibrary({ books: JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]') })
+    const stored: PendingBook[] = JSON.parse(localStorage.getItem(STORAGE.CLOUD_PENDING) || '[]')
+    return parseLibrary({ books: stored }).map((book) => ({
+      ...book,
+      written: stored.find(({ folder }) => folder === book.folder)?.written ?? {},
+    }))
   } catch {
     return []
   }
@@ -128,7 +138,7 @@ export function parseLibrary(data: unknown): CloudBook[] {
 }
 
 /** A downloaded book, as the device scanner would see it: tracks in natural file order */
-export function toFsBook(book: CloudBook): FsBookMeta {
+export function toFsBook(book: CloudBook, written: Record<string, FileMark> = {}): FsBookMeta {
   const folderPath = `${BOOKS_DIR}/${book.folder}`
   const files = [...book.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
   return {
@@ -141,6 +151,7 @@ export function toFsBook(book: CloudBook): FsBookMeta {
       filename: f.name.split('/').pop() || f.name,
       path: `${folderPath}/${f.name}`,
       duration: 0,
+      ...(written[f.name] ? { written: written[f.name] } : {}),
     })),
     sizeBytes: book.bytes,
     synced: false,
@@ -200,7 +211,7 @@ async function sizeOf(path: string): Promise<number> {
   }
 }
 
-async function fetchBook(cfg: S3Config, book: CloudBook, job: CloudJob): Promise<void> {
+async function fetchBook(cfg: S3Config, book: PendingBook, job: CloudJob): Promise<void> {
   const dir = `${BOOKS_DIR}/${book.folder}`
   const dirs = new Set(book.files.map((f) => `${dir}/${f.name}`.replace(/\/[^/]+$/, '')))
   for (const path of dirs) {
@@ -230,6 +241,9 @@ async function fetchBook(cfg: S3Config, book: CloudBook, job: CloudJob): Promise
       if ((await sizeOf(temporary)) !== f.size) throw new Error(`incomplete: ${f.name}`)
       if ((await sizeOf(path)) >= 0) throw new Error(`conflicting local file: ${f.name}`)
       await Filesystem.rename({ from: temporary, to: path, directory: Directory.ExternalStorage })
+      const mark = await fileMark(path)
+      if (mark) book.written[f.name] = mark
+      persistPending()
       if (supportsTransfer()) {
         await Filesystem.deleteFile({ path: path + '.leerio-etag', directory: Directory.ExternalStorage }).catch(
           () => {},
@@ -238,7 +252,7 @@ async function fetchBook(cfg: S3Config, book: CloudBook, job: CloudJob): Promise
     }
     job.done += f.size
   }
-  useFileScanner().addFsBooks([toFsBook(book)])
+  useFileScanner().addFsBooks([toFsBook(book, book.written)])
 }
 
 async function runQueue(): Promise<void> {
@@ -269,7 +283,8 @@ async function runQueue(): Promise<void> {
 function download(book: CloudBook): void {
   const job = jobs.value[book.folder]
   if (job && job.state !== 'failed') return
-  durable.set(book.folder, book)
+  const waiting = { ...book, written: durable.get(book.folder)?.written ?? {} }
+  durable.set(book.folder, waiting)
   try {
     persistPending()
   } catch {
@@ -277,7 +292,7 @@ function download(book: CloudBook): void {
     return
   }
   jobs.value[book.folder] = { state: 'queued', done: job?.done ?? 0 }
-  pending.set(book.folder, book)
+  pending.set(book.folder, waiting)
   void runQueue()
 }
 

@@ -389,11 +389,18 @@ export interface LocalBook {
 
 // ── Filesystem Book types (scanned from device) ─────────────────────────
 
+/** A file as Leerio left it on the device */
+export interface FileMark {
+  size: number
+  modified: number
+}
+
 export interface FsTrack {
   index: number
   filename: string
   path: string // relative to ExternalStorage, e.g. "Audiobooks/Author - Title/01.mp3"
   duration: number
+  written?: FileMark // only when Leerio wrote the file; without it the file is the listener's own
 }
 
 export interface AudioEdition {
