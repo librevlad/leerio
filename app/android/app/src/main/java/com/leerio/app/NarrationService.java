@@ -134,8 +134,16 @@ public class NarrationService extends Service {
         }
     }
 
-    static void clearStatus(Context c) {
-        if (!statusFile(c).delete()) Log.d(TAG, "No status to clear");
+    private static File workDir(Context c) {
+        return new File(c.getCacheDir(), "narration");
+    }
+
+    /** The job goes for good: its text, its status and the sound of an unfinished chapter */
+    static void clearJob(Context c) {
+        deleteQuietly(jobFile(c));
+        deleteQuietly(statusFile(c));
+        File[] leftovers = workDir(c).listFiles();
+        if (leftovers != null) for (File f : leftovers) deleteQuietly(f);
     }
 
     /** Plain streams, not java.nio.file: that only exists from Android 8, the app runs from Android 7 */
@@ -267,7 +275,7 @@ public class NarrationService extends Service {
             for (int i = 0; i < start; i++) doneChars += chapters.getJSONObject(i).getString("text").length();
             status.put("progress", (double) doneChars / Math.max(1, totalChars));
             int limit = Math.min(CHUNK_LIMIT, TextToSpeech.getMaxSpeechInputLength() - 1);
-            File workDir = new File(getCacheDir(), "narration");
+            File workDir = workDir(this);
             if (!workDir.exists() && !workDir.mkdirs()) throw new NarrationException("storage");
             File wav = new File(workDir, "chunk.wav");
             File m4a = new File(workDir, "chapter.m4a");
@@ -306,7 +314,8 @@ public class NarrationService extends Service {
                 deleteQuietly(m4a);
 
                 files.put(new JSONObject().put("index", i).put("title", ch.optString("title"))
-                    .put("path", path).put("durationMs", durationUs / 1000).put("size", size));
+                    .put("path", path).put("durationMs", durationUs / 1000).put("size", size)
+                    .put("modified", new File(Environment.getExternalStorageDirectory(), path).lastModified()));
                 // Flush the checkpoint before advertising a finished chapter.
                 try {
                     writeText(statusFile(this), status.toString());

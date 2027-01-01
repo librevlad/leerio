@@ -344,7 +344,7 @@ export interface UserBook {
   title: string
   author: string
   reader: string
-  source: 'upload' | 'tts'
+  source: 'upload' | 'tts' | 'cloud-sync'
   created_at: string
   is_personal: true
   has_cover: boolean
@@ -389,11 +389,18 @@ export interface LocalBook {
 
 // ── Filesystem Book types (scanned from device) ─────────────────────────
 
+/** A file as Leerio left it on the device */
+export interface FileMark {
+  size: number
+  modified: number
+}
+
 export interface FsTrack {
   index: number
   filename: string
   path: string // relative to ExternalStorage, e.g. "Audiobooks/Author - Title/01.mp3"
   duration: number
+  written?: FileMark // only when Leerio wrote the file; without it the file is the listener's own
 }
 
 export interface AudioEdition {
@@ -409,7 +416,9 @@ export interface FsBookMeta {
   folderPath: string // relative to ExternalStorage, e.g. "Audiobooks/Author - Title"
   tracks: FsTrack[]
   sizeBytes: number
-  synced: boolean
+  /** Its copy on the server, for the account that uploaded it */
+  cloudId?: string
+  synced?: boolean // sent to the server by a version that did not keep the id of the copy
   addedAt: string
   coverUrl?: string // fetched from Open Library
   coverDataUrl?: string // chosen by the listener

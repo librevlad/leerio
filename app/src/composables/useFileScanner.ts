@@ -156,7 +156,6 @@ export function useFileScanner() {
                 folderPath: bookPath,
                 tracks,
                 sizeBytes,
-                synced: false,
                 addedAt: new Date().toISOString(),
               })
             }
@@ -262,12 +261,16 @@ export function useFileScanner() {
       const sameTracks =
         existing?.tracks.length === book.tracks.length &&
         existing.tracks.every((track, i) => track.path === book.tracks[i]?.path)
-      next[id] = { ...existing, ...book, id, edition: sameTracks ? existing?.edition : undefined }
+      const written = new Map(existing?.tracks.flatMap((track) => (track.written ? [[track.path, track.written]] : [])))
+      const tracks = book.tracks.map((track) =>
+        written.has(track.path) ? { written: written.get(track.path), ...track } : track,
+      )
+      next[id] = { ...existing, ...book, tracks, id, edition: sameTracks ? existing?.edition : undefined }
     }
     commit(next)
   }
 
-  /** The files are the listener's own: of the chapters only their names change, the order is that of the folder */
+  /** The files stay as they are: of the chapters only their names change, the order is that of the folder */
   function editFsBook(id: string, title: string, author: string, { coverDataUrl, chapters }: LocalBookChanges = {}) {
     const book = fsBooks.value[id]
     if (!book) throw new Error('Book not found')
@@ -304,11 +307,10 @@ export function useFileScanner() {
     }
   }
 
-  function markSynced(id: string) {
-    if (fsBooks.value[id]) {
-      fsBooks.value[id]!.synced = true
-      persist()
-    }
+  /** `cloudId`: the copy of the book on the server */
+  function linkToCloud(id: string, cloudId: string) {
+    const book = fsBooks.value[id]
+    if (book) commit({ ...fsBooks.value, [id]: { ...book, cloudId } })
   }
 
   function getFsBook(id: string): FsBookMeta | undefined {
@@ -348,7 +350,7 @@ export function useFileScanner() {
     addFsBooks,
     editFsBook,
     removeFsBook,
-    markSynced,
+    linkToCloud,
     setEdition,
     recordDuration,
     getFsBook,

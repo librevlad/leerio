@@ -8,7 +8,21 @@ import { useFileScanner } from './useFileScanner'
 import i18n from '../i18n'
 import { ApiError } from '../utils/apiError'
 import { errorText } from '../utils/errorText'
-import type { YouTubeChapter, YouTubeResolveResult } from '../types'
+import { bookFolderName } from '../utils/ebook'
+import { deleteWritten, fileMark } from '../utils/writtenFiles'
+import type { FsTrack, YouTubeChapter, YouTubeResolveResult } from '../types'
+
+/** "Title (2)" when a folder "Title" is there: its files are not to be written over */
+async function freeFolder(wanted: string): Promise<string> {
+  const taken = (path: string) =>
+    Filesystem.stat({ path, directory: Directory.ExternalStorage }).then(
+      () => true,
+      () => false,
+    )
+  let path = wanted
+  for (let n = 2; await taken(path); n++) path = `${wanted} (${n})`
+  return path
+}
 
 type Step = 'idle' | 'resolving' | 'resolved' | 'downloading' | 'splitting' | 'saving' | 'done' | 'error'
 
@@ -169,6 +183,8 @@ export function useYouTubeImport() {
       return
     }
 
+    /** Chapters written for a book that is not in the library yet */
+    let unsaved: { folderPath: string; tracks: FsTrack[] } | undefined
     try {
       const blob = await download()
       if (!blob) return
@@ -189,21 +205,12 @@ export function useYouTubeImport() {
       if (Capacitor.isNativePlatform()) {
         // APK: save to filesystem as fs: book
         const { addFsBooks } = useFileScanner()
-        const folderPath = `Audiobooks/${title.value}`
-
-        // Create folder
-        try {
-          await Filesystem.mkdir({
-            path: folderPath,
-            directory: Directory.ExternalStorage,
-            recursive: true,
-          })
-        } catch {
-          /* already exists */
-        }
+        const folderPath = await freeFolder(`Audiobooks/${bookFolderName('', title.value)}`)
+        await Filesystem.mkdir({ path: folderPath, directory: Directory.ExternalStorage, recursive: true })
 
         // Write chapter files (chunked base64 to avoid stack overflow)
-        const fsTracks = []
+        const fsTracks: FsTrack[] = []
+        unsaved = { folderPath, tracks: fsTracks }
         for (let i = 0; i < files.length; i++) {
           const file = files[i]!
           const arrayBuf = await file.arrayBuffer()
@@ -215,32 +222,27 @@ export function useYouTubeImport() {
             binary += String.fromCharCode.apply(null, chunk as unknown as number[])
           }
           const base64 = btoa(binary)
-          await Filesystem.writeFile({
-            path: `${folderPath}/${file.name}`,
-            data: base64,
-            directory: Directory.ExternalStorage,
-          })
-          fsTracks.push({
-            index: i,
-            filename: file.name,
-            path: `${folderPath}/${file.name}`,
-            duration: 0,
-          })
+          const path = `${folderPath}/${file.name}`
+          try {
+            await Filesystem.writeFile({ path, data: base64, directory: Directory.ExternalStorage })
+          } finally {
+            fsTracks.push({ index: i, filename: file.name, path, duration: 0, written: await fileMark(path) })
+          }
           progress.value = Math.round(((i + 1) / files.length) * 100)
         }
 
         addFsBooks([
           {
-            id: `fs:${title.value}`,
+            id: `fs:${folderPath.split('/').pop()}`,
             title: title.value,
             author: author.value,
             folderPath,
             tracks: fsTracks,
             sizeBytes: files.reduce((sum, f) => sum + f.size, 0),
-            synced: false,
             addedAt: new Date().toISOString(),
           },
         ])
+        unsaved = undefined
       } else {
         // Web fallback: save to IndexedDB as before
         let coverDataUrl: string | undefined
@@ -262,6 +264,7 @@ export function useYouTubeImport() {
       step.value = 'done'
       progress.value = 100
     } catch (e) {
+      if (unsaved) await deleteWritten(unsaved).catch(() => {})
       step.value = 'error'
       errorMessage.value = errorText(e)
     }

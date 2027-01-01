@@ -27,6 +27,9 @@ const MAX = 60
 const LONG_ALLOWED: Record<string, string> = {
   'login.noServer': 'what broke and what still works',
   'myLibrary.removeFsConfirm': 'consequence of a removal',
+  'myLibrary.deleteFilesConfirm': 'consequence of a deletion',
+  'myLibrary.deleteSomeFilesConfirm': 'what goes and what stays',
+  'myLibrary.filesStayConfirm': 'what broke, and a question before a removal',
   'book.confirmDelete': 'consequence of a deletion',
   'settings.deleteHint': 'consequence of account deletion, required by Google Play',
   'settings.audioFocusHint': 'the switch acts from the next play',

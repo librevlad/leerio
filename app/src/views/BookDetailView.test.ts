@@ -3,6 +3,7 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import { useBookmarks } from '../composables/useBookmarks'
 import { useFileScanner } from '../composables/useFileScanner'
+import { useUserBooks } from '../composables/useUserBooks'
 import { exportLocalData, useLocalData } from '../composables/useLocalData'
 import { syncRecords, useRecords } from '../composables/useRecords'
 import i18n from '../i18n'
@@ -20,8 +21,14 @@ vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => false },
   registerPlugin: () => ({ addListener: vi.fn(async () => ({ remove: vi.fn() })) }),
 }))
+const readFile = vi.hoisted(() => vi.fn())
+vi.mock('@capacitor/filesystem', () => ({
+  Filesystem: { readFile, stat: vi.fn(async () => Promise.reject(new Error('missing'))) },
+  Directory: { ExternalStorage: 'EXTERNAL_STORAGE', Data: 'DATA' },
+}))
 const loggedIn = ref(true)
-vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn, user: ref(null) }) }))
+const user = ref<{ plan: string } | null>(null)
+vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: loggedIn, user }) }))
 const player = vi.hoisted(() => ({
   renameBook: vi.fn(),
   loadBook: vi.fn(),
@@ -46,7 +53,14 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(
 vi.mock('../composables/useToast', () => ({ useToast: () => toast }))
 const { server, api } = await vi.hoisted(async () => {
   const server = (await import('../test/server')).fakeServer()
-  const mine = { getBook: vi.fn(), updateUserBook: vi.fn(), updateOwnedBook: vi.fn(), deleteOwnedBook: vi.fn() }
+  const mine = {
+    getBook: vi.fn(),
+    getUserBooks: vi.fn(),
+    cloudSyncBook: vi.fn(),
+    updateUserBook: vi.fn(),
+    updateOwnedBook: vi.fn(),
+    deleteOwnedBook: vi.fn(),
+  }
   return { server, api: { ...server.api, ...mine } }
 })
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', audioUrl: () => '' }))
@@ -493,5 +507,65 @@ describe('correcting a device book: cover and chapters', () => {
     await edit(w)
     expect(w.find('form input[type="file"]').exists()).toBe(false)
     expect(w.find('[data-testid="chapter"]').exists()).toBe(false)
+  })
+})
+
+describe('the copy of a folder on the server', () => {
+  const copy = { id: 'ub:me:kobzar', title: 'Кобзар', author: 'Шевченко', source: 'cloud-sync', mp3_count: 1 }
+  const track = { index: 0, filename: '01.mp3', path: 'Audiobooks/a/01.mp3', duration: 0 }
+  const stored = () => JSON.parse(localStorage.getItem('leerio_fs_books')!)['fs:a'] as FsBookMeta
+
+  async function openFolder(changes: Partial<FsBookMeta>) {
+    const folder = { ...meta, ...copy, id: 'fs:a', folderPath: 'Audiobooks/a', tracks: [track], ...changes }
+    useFileScanner().fsBooks.value = { 'fs:a': folder as unknown as FsBookMeta }
+    localStorage.setItem('leerio_fs_books', JSON.stringify(useFileScanner().fsBooks.value))
+    const w = await openPage('fs:a')
+    await flushPromises()
+    return { w, said: () => [w.text().includes('В облаке'), !!phoneButton(w, 'Загрузить в облако')] }
+  }
+  const IN_CLOUD = [true, false]
+  const CAN_SEND = [false, true]
+  const NOT_KNOWN = [false, false]
+
+  beforeEach(() => {
+    const { userBooks, loaded } = useUserBooks()
+    userBooks.value = []
+    loaded.value = false
+    user.value = { plan: 'premium' }
+    api.getUserBooks.mockResolvedValue([copy])
+  })
+
+  it.each([
+    ['it is there', { cloudId: copy.id }, [copy], IN_CLOUD],
+    ['it was deleted there', { cloudId: copy.id }, [], CAN_SEND],
+    ['sent before its id was kept', { synced: true }, [copy], IN_CLOUD],
+    ['sent before its id was kept, deleted there', { synced: true }, [], CAN_SEND],
+    ['sent before its id was kept, another book there', { synced: true }, [{ ...copy, mp3_count: 9 }], CAN_SEND],
+    ['uploaded by hand under the same name', { synced: true }, [{ ...copy, source: 'upload' }], CAN_SEND],
+    ['never sent', {}, [copy], CAN_SEND],
+  ])('%s', async (_name, changes, books, expected) => {
+    api.getUserBooks.mockResolvedValue(books)
+    const { said } = await openFolder(changes)
+    expect(said()).toEqual(expected)
+    expect(stored().cloudId).toBe(expected === IN_CLOUD ? copy.id : 'cloudId' in changes ? changes.cloudId : undefined)
+  })
+
+  it('without the server nothing is claimed of a book that was sent', async () => {
+    api.getUserBooks.mockRejectedValue(new TypeError('Failed to fetch'))
+    expect((await openFolder({ cloudId: copy.id })).said()).toEqual(NOT_KNOWN)
+    expect((await openFolder({ synced: true })).said()).toEqual(NOT_KNOWN)
+    expect((await openFolder({})).said()).toEqual(CAN_SEND)
+  })
+
+  it('a book deleted there is sent again, and the new copy is the one kept', async () => {
+    api.getUserBooks.mockResolvedValue([])
+    api.cloudSyncBook.mockResolvedValueOnce({ ...copy, id: 'ub:me:kobzar-2' })
+    readFile.mockResolvedValue({ data: btoa('sound') })
+    const { w, said } = await openFolder({ cloudId: copy.id })
+    await phoneButton(w, 'Загрузить в облако')!.trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith('Книга загружена в облако'))
+    expect(said()).toEqual(IN_CLOUD)
+    expect(stored().cloudId).toBe('ub:me:kobzar-2')
   })
 })

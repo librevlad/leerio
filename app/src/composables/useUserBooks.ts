@@ -5,6 +5,8 @@ import type { UserBook, TTSJob } from '@/types'
 const userBooks = ref<UserBook[]>([])
 const ttsJobs = ref<TTSJob[]>([])
 const loading = ref(false)
+/** The server has told what it has at least once */
+const loaded = ref(false)
 /** Why the list is empty; null while there are books, or when there are really none */
 const error = ref<unknown>(null)
 
@@ -16,6 +18,7 @@ export function useUserBooks() {
     try {
       userBooks.value = await api.getUserBooks()
       error.value = null
+      loaded.value = true
     } catch (e) {
       error.value = userBooks.value.length ? null : e
     } finally {
@@ -55,6 +58,7 @@ export function useUserBooks() {
     userBooks,
     ttsJobs,
     loading,
+    loaded,
     error,
     loadUserBooks,
     loadTTSJobs,

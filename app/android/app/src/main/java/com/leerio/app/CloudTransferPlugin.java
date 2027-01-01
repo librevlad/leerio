@@ -24,8 +24,42 @@ import javax.net.ssl.HttpsURLConnection;
 public class CloudTransferPlugin extends Plugin {
     private static final Object TRANSFER_LOCK = new Object();
 
+    /** Calls come one by one: the newest download is the one on its way */
+    private volatile Transfer latest;
+
+    /** A download that can be stopped, also while it waits for the network */
+    private static final class Transfer {
+        private HttpsURLConnection connection;
+        private boolean cancelled;
+
+        synchronized void use(HttpsURLConnection opened) throws IOException {
+            check();
+            connection = opened;
+        }
+
+        synchronized void check() throws IOException {
+            if (cancelled) throw new IOException("Cancelled");
+        }
+
+        synchronized HttpsURLConnection cancel() {
+            cancelled = true;
+            return connection;
+        }
+    }
+
+    /** The cancelled download rejects when its file is closed. */
+    @PluginMethod
+    public void cancel(PluginCall call) {
+        Transfer transfer = latest;
+        HttpsURLConnection connection = transfer == null ? null : transfer.cancel();
+        if (connection != null) new Thread(connection::disconnect, "leerio-cloud-cancel").start();
+        call.resolve();
+    }
+
     @PluginMethod
     public void download(PluginCall call) {
+        Transfer transfer = new Transfer();
+        latest = transfer;
         new Thread(() -> {
             try {
                 synchronized (TRANSFER_LOCK) {
@@ -33,7 +67,7 @@ public class CloudTransferPlugin extends Plugin {
                     long size = expectedSize(call);
                     String hash = call.getString("sha256");
                     validateHash(hash);
-                    fetch(call.getString("url", ""), resolve(path), size, hash);
+                    fetch(call.getString("url", ""), resolve(path), size, hash, transfer);
                 }
                 call.resolve();
             } catch (Exception e) {
@@ -123,7 +157,8 @@ public class CloudTransferPlugin extends Plugin {
         return actual.toString().equalsIgnoreCase(expected);
     }
 
-    private static void fetch(String address, File destination, long size, String hash) throws Exception {
+    private static void fetch(String address, File destination, long size, String hash, Transfer transfer)
+        throws Exception {
         URL url = new URL(address);
         if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null) throw new IOException("HTTPS required");
         if (destination.exists()) throw new IOException("Destination exists");
@@ -137,6 +172,7 @@ public class CloudTransferPlugin extends Plugin {
         }
         if (offset <= 0 || offset >= size || !CloudRange.strongEtag(previous)) offset = 0;
         HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
+        transfer.use(connection);
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
@@ -147,6 +183,7 @@ public class CloudTransferPlugin extends Plugin {
         }
         try {
             int status = connection.getResponseCode();
+            transfer.check();
             String etag = connection.getHeaderField("ETag");
             if (status == 412 || status == 416) {
                 // A changed object or invalid range invalidates the resume token. Retry starts fresh.
@@ -176,6 +213,7 @@ public class CloudTransferPlugin extends Plugin {
                     long written = offset;
                     int count;
                     while ((count = in.read(buffer)) != -1) {
+                        transfer.check();
                         if (count > size - written) throw new IOException("Response exceeds expected size");
                         output.write(buffer, 0, count);
                         written += count;

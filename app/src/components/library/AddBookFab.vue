@@ -66,10 +66,10 @@ function openTTS() {
   router.push('/upload?tab=tts')
 }
 
-// On-device narration: straight to the file picker; a running job shows its progress instead
+// On-device narration: straight to the file picker; a job that runs or can go on is shown instead
 function narrateBook() {
   close()
-  if (narration.status.value.state === 'running') router.push('/narrate')
+  if (narration.status.value.state === 'running' || narration.resumable.value) router.push('/narrate')
   else bookInput.value?.click()
 }
 

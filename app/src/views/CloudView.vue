@@ -5,8 +5,9 @@ import { useI18n } from 'vue-i18n'
 import { useCloud, type CloudBook } from '../composables/useCloud'
 import { useFileScanner, cleanTitle, extractAuthor } from '../composables/useFileScanner'
 import { usePro, FREE_BOOKS } from '../composables/usePro'
+import { useToast } from '../composables/useToast'
 import { formatSize, titleInitial } from '../utils/format'
-import { IconArrowLeft } from '../components/shared/icons'
+import { IconArrowLeft, IconX } from '../components/shared/icons'
 import ProgressBar from '../components/shared/ProgressBar.vue'
 import PaywallModal from '../components/shared/PaywallModal.vue'
 
@@ -15,6 +16,7 @@ const { t } = useI18n()
 const cloud = useCloud()
 const { fsBooks } = useFileScanner()
 const pro = usePro()
+const toast = useToast()
 const showPaywall = ref(false)
 const ready = ref(false)
 
@@ -24,15 +26,20 @@ onMounted(async () => {
   await cloud.refresh()
 })
 
-const rows = computed(() =>
-  cloud.books.value.map((book) => ({
-    book,
-    title: cleanTitle(book.folder),
-    author: extractAuthor(book.folder),
-    onDevice: Object.values(fsBooks.value).find((b) => b.folderPath === `Audiobooks/${book.folder}`),
-    job: cloud.jobs.value[book.folder],
-  })),
-)
+const rows = computed(() => {
+  const listed = new Set(cloud.books.value.map((book) => book.folder))
+  const waiting = Object.values(cloud.jobs.value).flatMap(({ book }) => (listed.has(book.folder) ? [] : [book]))
+  return [...cloud.books.value, ...waiting].map((book) => {
+    const onDevice = Object.values(fsBooks.value).find((b) => b.folderPath === `Audiobooks/${book.folder}`)
+    return {
+      book,
+      title: onDevice?.title ?? cleanTitle(book.folder),
+      author: onDevice?.author ?? extractAuthor(book.folder),
+      onDevice,
+      job: cloud.jobs.value[book.folder],
+    }
+  })
+})
 
 function percent(book: CloudBook, done: number): number {
   return book.bytes ? Math.min(100, Math.round((done / book.bytes) * 100)) : 0
@@ -46,6 +53,11 @@ function get(book: CloudBook) {
     return
   }
   cloud.download(book)
+}
+
+async function cancel({ folder }: CloudBook, title: string) {
+  if (!confirm(t('cloud.cancelConfirm', { title }))) return
+  if (!(await cloud.cancel(folder))) toast.error(t('myLibrary.deleteError'))
 }
 </script>
 
@@ -129,8 +141,22 @@ function get(book: CloudBook) {
         <span v-else-if="row.job?.state === 'queued'" class="shrink-0 text-[12px] text-(--t3)">
           {{ t('cloud.queued') }}
         </span>
-        <button v-else class="btn btn-secondary shrink-0 px-4 py-2 text-[13px]" @click="get(row.book)">
+        <button
+          v-else
+          class="btn btn-secondary shrink-0 px-4 py-2 text-[13px]"
+          :disabled="row.job?.state === 'cancelling'"
+          @click="get(row.book)"
+        >
           {{ row.job ? t('common.retry') : t('cloud.download') }}
+        </button>
+        <button
+          v-if="row.job && !row.onDevice"
+          class="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-(--t3) hover:bg-white/10 hover:text-(--t1)"
+          :aria-label="t('cloud.cancel')"
+          :disabled="row.job.state === 'cancelling'"
+          @click="cancel(row.book, row.title)"
+        >
+          <IconX :size="16" />
         </button>
       </div>
     </div>

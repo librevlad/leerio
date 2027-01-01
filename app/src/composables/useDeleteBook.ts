@@ -1,9 +1,11 @@
 import { useI18n } from 'vue-i18n'
 import { api } from '../api'
 import { errorText } from '../utils/errorText'
+import { countWritten, deleteWritten } from '../utils/writtenFiles'
 import { useDownloads } from './useDownloads'
 import { useFileScanner } from './useFileScanner'
 import { useLocalBooks } from './useLocalBooks'
+import { discardNarration, narrationOf } from './useNarration'
 import { useBookStatus } from './useBookStatus'
 import { isCatalogBook, isFolderBook, isServerBook, useLocalData } from './useLocalData'
 import { forgetPlaceElsewhere, usePlayer } from './usePlayer'
@@ -17,7 +19,7 @@ export function useDeleteBook() {
   const toast = useToast()
   const player = usePlayer()
   const downloads = useDownloads()
-  const { removeFsBook } = useFileScanner()
+  const { fsBooks, removeFsBook } = useFileScanner()
   const { removeLocalBook } = useLocalBooks()
   const { deleteBook: deleteUploaded, userBooks } = useUserBooks()
   const { forgetBook, saveBookRecord } = useRecords()
@@ -38,11 +40,33 @@ export function useDeleteBook() {
 
   /** False: the listener said no, or it did not work out and they have been told */
   async function deleteBook({ id, title }: { id: string; title: string }): Promise<boolean> {
-    // Files in the device's own folders stay: a scan brings the book back
     const inFolder = id.startsWith('fs:')
-    if (!confirm(t(inFolder ? 'myLibrary.removeFsConfirm' : 'book.confirmDelete', { title }))) return false
+    const folder = inFolder ? fsBooks.value[id] : undefined
+    const narration = folder ? await narrationOf(folder.folderPath) : 'idle'
+    if (narration === 'running') {
+      toast.error(t('myLibrary.beingNarrated'))
+      return false
+    }
+    const total = folder?.tracks.length
+    const written = folder ? await countWritten(folder) : 0
+    // Files of the listener's own stay: a scan brings the book back
+    let question = inFolder ? 'myLibrary.removeFsConfirm' : 'book.confirmDelete'
+    if (written) question = written === total ? 'myLibrary.deleteFilesConfirm' : 'myLibrary.deleteSomeFilesConfirm'
+    if (!confirm(t(question, { title, n: written, total }))) return false
+    let filesStay = inFolder && !written
+    if (folder && written) {
+      try {
+        await deleteWritten(folder)
+      } catch {
+        // After a reinstall the files are no longer the app's: Android keeps them
+        if (!confirm(t('myLibrary.filesStayConfirm', { title }))) return false
+        filesStay = true
+      }
+    }
     try {
       await removeFromItsPlace(id)
+      // Left behind, the stopped job would bring the book back
+      if (narration !== 'idle') await discardNarration().catch(() => {})
       // Closing saves the place once more: the rest is forgotten after it
       if (player.currentBook.value?.id === id) player.closePlayer()
       await forgetBook(id)
@@ -52,7 +76,7 @@ export function useDeleteBook() {
       toast.error(isServerBook(id) ? errorText(e) : t('myLibrary.deleteError'))
       return false
     }
-    toast.success(t(inFolder ? 'myLibrary.removedFs' : 'book.deleted'))
+    toast.success(t(filesStay ? 'myLibrary.removedFs' : 'book.deleted'))
     return true
   }
 

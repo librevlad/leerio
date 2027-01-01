@@ -25,10 +25,14 @@ const { records, api } = await vi.hoisted(async () => {
 })
 vi.mock('@/api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', userBookCoverUrl: () => '' }))
 vi.mock('@/composables/useCloud', () => ({ useCloud: () => ({ available: ref(env.cloud) }) }))
-const server = vi.hoisted(() => ({ error: { value: null as unknown }, load: vi.fn(async () => {}) }))
+const server = vi.hoisted(() => ({
+  books: [] as Record<string, unknown>[],
+  error: { value: null as unknown },
+  load: vi.fn(async () => {}),
+}))
 vi.mock('@/composables/useUserBooks', () => ({
   useUserBooks: () => ({
-    userBooks: ref([]),
+    userBooks: ref(server.books),
     ttsJobs: ref([]),
     loading: ref(false),
     error: server.error,
@@ -426,5 +430,42 @@ describe('My Library: a book of the device is sent to the server', () => {
     const w = await press()
     expect(w.findComponent({ name: 'PaywallModal' }).props('open')).toBe(true)
     expect(toast.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('My Library: a book of the device and its copy on the server', () => {
+  const copy = { id: 'ub:me:kobzar', title: 'Кобзар', author: 'Шевченко', has_cover: false, mp3_count: 1 }
+  const meta = { title: 'Мій Кобзар', author: 'Шевченко', addedAt: '', tracks: [{}] }
+
+  beforeEach(() => {
+    i18n.global.locale.value = 'ru'
+    Object.assign(env, { native: true, server: true, signedIn: true })
+    for (const id of Object.keys(scanner.books)) delete scanner.books[id]
+    server.books = [copy]
+  })
+  afterEach(() => {
+    for (const id of Object.keys(scanner.books)) delete scanner.books[id]
+    server.books = []
+    device.books = []
+  })
+
+  const titles = async () => {
+    const w = mount(MyLibraryView, {
+      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true, PaywallModal: true } },
+    })
+    await flushPromises()
+    return w.findAll('p.line-clamp-2').map((p) => p.text())
+  }
+
+  it.each(['fs:x', 'lb:x'])('%s: one row for both', async (id) => {
+    const book = { ...meta, id, folderPath: 'Audiobooks/x', cloudId: copy.id }
+    if (id.startsWith('fs:')) scanner.books[id] = book
+    else device.books = [book]
+    expect(await titles()).toEqual(['Мій Кобзар'])
+  })
+
+  it('a book without a copy here hides nothing', async () => {
+    scanner.books['fs:x'] = { ...meta, id: 'fs:x', folderPath: 'Audiobooks/x', cloudId: 'ub:other:kobzar' }
+    expect((await titles()).sort()).toEqual(['Кобзар', 'Мій Кобзар'])
   })
 })
