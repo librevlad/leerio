@@ -13,7 +13,10 @@ import BottomNav from './BottomNav.vue'
 const route = reactive({ path: '/library' })
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: vi.fn() }) }))
 const isPlayerVisible = ref(false)
-vi.mock('../../composables/usePlayer', () => ({ usePlayer: () => ({ isPlayerVisible, isFullscreen: ref(false) }) }))
+vi.mock('../../composables/usePlayer', () => ({
+  usePlayer: () => ({ isPlayerVisible, isFullscreen: ref(false) }),
+  readChapters: async () => [],
+}))
 vi.mock('../../composables/useAuth', () => ({
   useAuth: () => ({ isLoggedIn: ref(false), serverReachable: ref(true) }),
 }))
@@ -59,7 +62,11 @@ it('"Sign in" is lit only while it is open', async () => {
 
 it.each([
   ['a sheet', BottomSheet, { label: 'Теги' }],
-  ['the edit dialog of a book', EditBookDialog, { bookId: 'ub:me:a', title: 'Книга', author: '', busy: false }],
+  [
+    'the edit dialog of a book',
+    EditBookDialog,
+    { bookId: 'ub:me:a', title: 'Книга', author: '', cover: '', busy: false },
+  ],
   ['the limit of the free plan', PaywallModal, {}],
 ])('messages go to the top while %s is open: its fields and buttons stay free', async (_name, sheet, props) => {
   const toast = mount(AppToast, { global })

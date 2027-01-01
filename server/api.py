@@ -30,7 +30,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 from starlette.requests import Request
 
-from . import db, places, records
+from . import chapters, db, places, records
 from .auth import (
     check_jwt_secret,
     clear_auth_cookie,
@@ -1295,9 +1295,9 @@ def get_book(book_id: str, user: dict | None = Depends(get_optional_user)):
 
 @app.put("/api/books/{book_id}")
 def update_owned_book(book_id: str, req: BookEditRequest, user: dict = Depends(get_current_user)):
-    """Correct title/author of a book owned by the current user."""
+    """Correct title, author and reader of a book owned by the current user."""
     bid = _parse_book_id(book_id)
-    if not db.update_owned_book(bid, user["user_id"], req.title, req.author):
+    if not db.update_owned_book(bid, user["user_id"], **req.model_dump(exclude_none=True)):
         raise HTTPException(404, "Book not found or not owned by you")
     return {"ok": True}
 
@@ -1367,27 +1367,7 @@ def get_book_tracks(book_id: str, user: dict | None = Depends(get_optional_user)
         raise HTTPException(401, "Not authenticated")
     ub_path = _resolve_user_book_path(book_id, user) if user else None
     if ub_path:
-        tracks = []
-        for i, f in enumerate(_audio_files(ub_path)):
-            dur = 0.0
-            try:
-                from mutagen import File as MutagenFile
-
-                audio = MutagenFile(str(f))
-                if audio and audio.info:
-                    dur = audio.info.length
-            except (OSError, Exception):
-                pass
-            tracks.append(
-                {
-                    "index": i,
-                    "filename": f.name,
-                    "path": str(f.relative_to(ub_path)),
-                    "duration": round(dur, 2),
-                    "size_bytes": f.stat().st_size,
-                }
-            )
-        return {"book_id": book_id, "count": len(tracks), "tracks": tracks}
+        return chapters.listing(book_id, ub_path)
 
     # Catalog books
     bid = _parse_book_id(book_id)
@@ -1500,13 +1480,21 @@ def _s3_stream(body, chunk_size=64 * 1024):
 
 
 @app.get("/api/audio/{book_id}/{track_index}")
-def stream_audio(book_id: str, track_index: int, request: Request, user: dict | None = Depends(get_optional_user)):
+def stream_audio(
+    book_id: str,
+    track_index: int,
+    request: Request,
+    # The file of a listener's own book by its name: its number changes when another one is deleted
+    file: str = "",
+    user: dict | None = Depends(get_optional_user),
+):
     # User books — require auth
     if book_id.startswith("ub:") and not user:
         raise HTTPException(401, "Not authenticated")
     ub_path = _resolve_user_book_path(book_id, user) if user else None
     if ub_path:
-        return _stream_from_filesystem(ub_path, track_index, request, personal=True)
+        number = chapters.number_of(ub_path, file) if file else track_index
+        return _stream_from_filesystem(ub_path, number, request, personal=True)
 
     # Catalog books — try S3, fallback to filesystem
     bid = _parse_book_id(book_id)
@@ -1565,7 +1553,8 @@ def get_playback(book_id: str, user: dict | None = Depends(get_optional_user)):
             raise HTTPException(401, "Not authenticated")
         return {"track_index": 0, "position": 0, "filename": "", "updated": None}
     bid = _playback_book_id(book_id, user)
-    pos = places.get(user["user_id"], bid)
+    book_dir = _resolve_user_book_path(book_id, user)
+    pos = chapters.place(user["user_id"], book_id, book_dir) if book_dir else places.get(user["user_id"], bid)
     if pos:
         return pos
     return {"track_index": 0, "position": 0, "filename": "", "updated": None}
@@ -1573,7 +1562,9 @@ def get_playback(book_id: str, user: dict | None = Depends(get_optional_user)):
 
 @app.put("/api/books/{book_id:path}/playback")
 def set_playback(book_id: str, place: places.Place, user: dict = Depends(get_current_user)):
-    return places.save(user["user_id"], _playback_book_id(book_id, user), place)
+    uid, bid = user["user_id"], _playback_book_id(book_id, user)
+    book_dir = _resolve_user_book_path(book_id, user)
+    return chapters.save_place(uid, book_id, book_dir, place) if book_dir else places.save(uid, bid, place)
 
 
 @app.delete("/api/books/{book_id:path}/playback")

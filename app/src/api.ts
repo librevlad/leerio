@@ -4,6 +4,7 @@ import { useNetwork } from './composables/useNetwork'
 import { useOfflineCache } from './composables/useOfflineCache'
 import { useOfflineQueue } from './composables/useOfflineQueue'
 import { ApiError, toApiError } from './utils/apiError'
+import { isUploadedBook } from './utils/bookNumbers'
 import { byNumbersOfHere, serverHere } from './utils/serverNumbers'
 import { appHeaders, withinSession } from './utils/sessionAccount'
 
@@ -136,8 +137,10 @@ function del<T>(path: string): Promise<T> {
 /** The browser asks for sound and covers by itself, without our headers, and keeps them by the address */
 const ofServer = () => `?server=${serverHere()?.split('.')[0] ?? ''}`
 
-export function audioUrl(bookId: string, trackIndex: number): string {
-  return apiUrl(`/audio/${bookId}/${trackIndex}${ofServer()}`)
+/** `file`: of the listener's own book, whose chapters may get other numbers while one of them plays */
+export function audioUrl(bookId: string, trackIndex: number, file?: string): string {
+  const named = file && isUploadedBook(bookId) ? `&file=${encodeURIComponent(file)}` : ''
+  return apiUrl(`/audio/${bookId}/${trackIndex}${ofServer()}${named}`)
 }
 
 export function coverUrl(bookId: string): string {
@@ -151,6 +154,7 @@ export function userBookCoverUrl(slug: string): string {
 import type {
   DashboardData,
   Book,
+  BookDetails,
   SimilarBook,
   HistoryEntry,
   AnalyticsData,
@@ -162,6 +166,7 @@ import type {
   Category,
   TrackList,
   PlaybackPosition,
+  Spot,
   User,
   UserBook,
   WriteAnswer,
@@ -174,6 +179,19 @@ import type {
 
 /** A folder may have any name; the offline queue keeps addresses with the colon as it is */
 const placePath = (bookId: string) => `/books/${encodeURIComponent(bookId).replace(/%3A/g, ':')}/playback`
+
+const slugOf = (bookId: string) => bookId.split(':').slice(2).join(':')
+
+function inChosenOrder({ chapters, tracks, ...list }: TrackList): TrackList {
+  if (!chapters) return { ...list, tracks }
+  return { ...list, tracks: chapters.map(({ track, filename }, index) => ({ ...tracks[track]!, index, filename })) }
+}
+
+function byChosenOrder(place: PlaybackPosition): PlaybackPosition {
+  const numbered = <T extends Spot>(spot: T): T =>
+    spot.chapter === undefined ? spot : { ...spot, track_index: spot.chapter }
+  return { ...numbered(place), ...(place.former && { former: numbered(place.former) }) }
+}
 
 export const api = {
   // Config
@@ -197,12 +215,14 @@ export const api = {
   // Audio / Playback
   getBookTracks: (bookId: string) => get<TrackList>(`/books/${bookId}/tracks`),
   getPlaybackPosition: (bookId: string, signal?: AbortSignal) =>
-    request<PlaybackPosition>(placePath(bookId), { signal }),
+    request<PlaybackPosition>(placePath(bookId), { signal }).then(byChosenOrder),
   /** Past the offline queue: what was not sent is known by the place itself. The answer is the place that stays. */
   setPlaybackPosition: (bookId: string, place: PlaybackPosition, signal?: AbortSignal) => {
     const { track_index, position, filename = '', updated, seen, heard, by, former } = place
-    const body = { track_index, position, filename, updated, seen, heard, by, former, now: Date.now() }
-    return request<PlaybackPosition>(placePath(bookId), { method: 'PUT', body: JSON.stringify(body), signal })
+    const chapter = isUploadedBook(bookId) ? track_index : undefined
+    const body = { track_index, chapter, position, filename, updated, seen, heard, by, former, now: Date.now() }
+    const options = { method: 'PUT', body: JSON.stringify(body), signal }
+    return request<PlaybackPosition>(placePath(bookId), options).then(byChosenOrder)
   },
 
   forgetPlaybackPosition: (bookId: string) => del<{ ok: boolean }>(placePath(bookId)),
@@ -271,13 +291,15 @@ export const api = {
 
   uploadBook: (formData: FormData) => requestFormData<UserBook>('/user/books', formData),
   getUserBook: (slug: string) => get<UserBook>(`/user/books/${slug}`),
-  updateUserBook: (slug: string, title: string, author: string) =>
-    put<{ ok: boolean }>(`/user/books/${slug}`, { title, author }),
-  updateOwnedBook: (bookId: string, title: string, author: string) =>
-    put<{ ok: boolean }>(`/books/${bookId}`, { title, author }),
+  updateUserBook: (bookId: string, details: BookDetails) =>
+    put<{ ok: boolean }>(`/user/books/${slugOf(bookId)}`, details),
+  /** With the cover or the chapters; the answer is the chapters as they are now */
+  editUserBook: (bookId: string, formData: FormData) =>
+    requestFormData<TrackList>(`/user/books/${slugOf(bookId)}/edit`, formData).then(inChosenOrder),
+  updateOwnedBook: (bookId: string, details: BookDetails) => put<{ ok: boolean }>(`/books/${bookId}`, details),
   deleteUserBook: (slug: string) => del<{ ok: boolean }>(`/user/books/${slug}`),
   deleteOwnedBook: (bookId: string) => del<{ ok: boolean }>(`/books/${bookId}`),
-  getUserBookTracks: (slug: string) => get<TrackList>(`/user/books/${slug}/tracks`),
+  getUserBookTracks: (bookId: string) => get<TrackList>(`/user/books/${slugOf(bookId)}/tracks`).then(inChosenOrder),
 
   // TTS
   getTTSEngines: () => get<TTSEngine[]>('/tts/engines'),

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api } from '../../api'
 import type { Book } from '../../types'
 import { useDownloads } from '../../composables/useDownloads'
+import { readChapters } from '../../composables/usePlayer'
 import { useToast } from '../../composables/useToast'
 import { errorText } from '../../utils/errorText'
 import ProgressBar from '../shared/ProgressBar.vue'
@@ -31,7 +31,7 @@ async function start() {
   const { book } = props
   starting.value = true
   try {
-    const { tracks } = await api.getBookTracks(book.id)
+    const tracks = await readChapters(book.id)
     starting.value = false
     if (!(await dl.downloadBook(book, tracks))) toast.error(t('book.downloadInterrupted'))
   } catch (e) {

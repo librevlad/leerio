@@ -28,6 +28,12 @@ type File = Pick<Track, 'filename'> & Partial<Pick<Track, 'path'>>
 /** Names of the files themselves: the listener may have given the chapters others */
 export const ownNames = (tracks: File[]) => chapterFileNames(tracks.map(({ path, filename }) => path || filename))
 
+/** `order[new] = old`: where each of the files was, -1 for one that was not there */
+export function orderOf(before: File[], now: File[]): number[] {
+  const names = ownNames(before)
+  return ownNames(now).map((name) => names.indexOf(name))
+}
+
 /** Whether the file of the place is here, by its own name or by the one the listener gave it */
 export function isFileHere({ filename }: Spot, tracks: File[]): boolean {
   return !filename || ownNames(tracks).includes(filename) || tracks.some((track) => track.filename === filename)

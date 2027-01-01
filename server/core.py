@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import unicodedata
 from collections import Counter
 from datetime import datetime
@@ -279,9 +280,11 @@ PERSONAL_AUDIO_EXTENSIONS = frozenset({".mp3", ".m4a", ".m4b", ".ogg", ".opus", 
 def personal_audio_files(path: Path) -> list[Path]:
     """One stable file/index mapping for personal listings, tracks and streaming."""
     root = path.resolve()
+    # Deleted by the listener; a server that stopped at that moment may have left the file
+    removed = _load_json(path / "meta.json", dict).get("removed", {})
     files = []
     for file in path.rglob("*"):
-        if file.suffix.lower() not in PERSONAL_AUDIO_EXTENSIONS:
+        if file.suffix.lower() not in PERSONAL_AUDIO_EXTENSIONS or str(file.relative_to(path)) in removed:
             continue
         try:
             if file.is_file() and file.resolve().is_relative_to(root):
@@ -588,6 +591,10 @@ def sparkline(values: list[int], width: int = 12) -> str:
 BOOK_STATUSES = ["want_to_read", "reading", "paused", "done", "rejected"]
 
 
+# What a book is like is one file, read and written again by each change
+editing_books = threading.Lock()
+
+
 class UserData:
     """Per-user data access — reads/writes from data/users/{user_id}/."""
 
@@ -867,20 +874,20 @@ class UserData:
         meta["path"] = str(self.books_dir / slug)
         return meta
 
-    def user_book_update(self, slug: str, title: str, author: str) -> bool:
-        """Correct a user book's title and author; the slug (and so the book id) stays."""
+    def user_book_update(self, slug: str, **details: str) -> bool:
+        """Correct a user book's title, author and reader; the slug (and so the book id) stays."""
         meta_path = self.books_dir / slug / "meta.json"
-        if not meta_path.exists():
-            return False
-        meta = _load_json(meta_path, dict)
-        meta.update(title=title, author=author)
-        _safe_json_write(meta_path, meta)
+        with editing_books:
+            if not meta_path.exists():
+                return False
+            _safe_json_write(meta_path, _load_json(meta_path, dict) | details)
         return True
 
     def user_book_delete(self, slug: str) -> bool:
         """Delete a user book directory."""
         book_dir = self.books_dir / slug
-        if book_dir.exists() and book_dir.is_dir():
+        # Not "..": that is everything the listener has
+        if book_dir.is_dir() and book_dir.resolve().parent == self.books_dir.resolve():
             shutil.rmtree(book_dir)
             return True
         return False

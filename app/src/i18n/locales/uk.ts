@@ -257,6 +257,7 @@ export default {
     readBy: 'Читає {name}',
     edit: 'Змінити',
     editError: 'Не вдалося зберегти зміни',
+    changedMeanwhile: 'Глави вже змінено. Відкрийте «Змінити» ще раз',
     editionSync: 'Синхронізація позиції між пристроями',
     editionWorking: 'Перевірка аудіофайлів…',
     editionReady: 'Синхронізацію позиції увімкнено.',

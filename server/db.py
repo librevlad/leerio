@@ -1173,12 +1173,12 @@ def release_owned_book(book_id: int, owner_user_id: str) -> bool:
     return cur.rowcount > 0
 
 
-def update_owned_book(book_id: int, owner_user_id: str, title: str, author: str) -> bool:
-    """Correct title/author of a book the user owns. Returns True if updated."""
+def update_owned_book(book_id: int, owner_user_id: str, **details: str) -> bool:
+    """Correct title, author and reader of a book the user owns. Returns True if updated."""
     conn = _get_conn()
     cur = conn.execute(
-        "UPDATE books SET title = ?, author = ? WHERE id = ? AND owner_user_id = ?",
-        (title, author, book_id, owner_user_id),
+        f"UPDATE books SET {', '.join(f'{column} = ?' for column in details)} WHERE id = ? AND owner_user_id = ?",
+        (*details.values(), book_id, owner_user_id),
     )
     conn.commit()
     return cur.rowcount > 0

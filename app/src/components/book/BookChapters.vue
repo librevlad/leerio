@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { api } from '../../api'
 import { formatTime, trackDisplayName as _trackDisplayName } from '../../utils/format'
-import { usePlayer } from '../../composables/usePlayer'
+import { readChapters, usePlayer } from '../../composables/usePlayer'
 import { useLocalBooks } from '../../composables/useLocalBooks'
 import { useFileScanner } from '../../composables/useFileScanner'
 import { IconChevronDown, IconChevronUp, IconPlay } from '../shared/icons'
@@ -88,9 +87,9 @@ async function loadTracks() {
         loadError.value = true
       }
     } else {
-      const res = await api.getBookTracks(props.book.id)
+      const chapters = await readChapters(props.book.id)
       if (op !== loadOp) return
-      tracks.value = res.tracks
+      tracks.value = chapters
     }
   } catch {
     if (op === loadOp) loadError.value = true

@@ -18,8 +18,8 @@ const dl = {
 vi.mock('../../composables/useDownloads', () => ({ useDownloads: () => dl }))
 const toast = vi.hoisted(() => ({ error: vi.fn() }))
 vi.mock('../../composables/useToast', () => ({ useToast: () => toast }))
-const api = vi.hoisted(() => ({ getBookTracks: vi.fn() }))
-vi.mock('../../api', () => ({ apiUrl: (path: string) => path, api }))
+const readChapters = vi.hoisted(() => vi.fn())
+vi.mock('../../composables/usePlayer', () => ({ readChapters }))
 
 const open = () =>
   mount(BookDownload, { props: { book: { id: '7', title: 'Кобзар' } as Book }, global: { plugins: [i18n] } })
@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   i18n.global.locale.value = 'ru'
   Object.assign(state, { running: false, part: null })
-  api.getBookTracks.mockResolvedValue({ tracks: [{ index: 0 }] })
+  readChapters.mockResolvedValue([{ index: 0 }])
   vi.stubGlobal(
     'confirm',
     vi.fn(() => true),
@@ -68,7 +68,7 @@ describe('BookDownload', () => {
   })
 
   it('without a connection it says so instead of doing nothing', async () => {
-    api.getBookTracks.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    readChapters.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const w = open()
     await press(w, 'Скачать')
     expect(toast.error).toHaveBeenCalledWith('Нет связи с сервером Leerio. Проверьте интернет')

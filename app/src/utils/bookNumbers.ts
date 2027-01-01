@@ -11,6 +11,9 @@ export type KnownBook = Pick<Book, 'id' | 'folder' | 'title' | 'author'> & Parti
 const ABSENT = 'was:'
 export const isAbsentBook = (bookId: string) => bookId.startsWith(ABSENT)
 
+/** Uploaded, narrated on the server or copied to it: its chapters are known by their files */
+export const isUploadedBook = (bookId: string) => bookId.startsWith('ub:')
+
 const isNumbered = ({ id }: KnownBook) => /^\d+$/.test(id)
 const shelfOf = ({ category = '', folder }: KnownBook) => `${category}/${folder}`
 

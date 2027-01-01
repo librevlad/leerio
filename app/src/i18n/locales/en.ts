@@ -258,6 +258,7 @@ export default {
     share: 'Share',
     edit: 'Edit',
     editError: 'Failed to save changes',
+    changedMeanwhile: 'The chapters have changed. Open “Edit” again',
     editionSync: 'Link listening position across devices',
     editionWorking: 'Checking audio files…',
     editionReady: 'Position sync is on.',

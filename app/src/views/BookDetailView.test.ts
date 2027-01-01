@@ -12,7 +12,10 @@ import { ApiError } from '../utils/apiError'
 import BookDetailView from './BookDetailView.vue'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
-vi.mock('../utils/cover', () => ({ smallCover: vi.fn(async () => 'data:image/jpeg;base64,new') }))
+vi.mock('../utils/cover', async (actual) => ({
+  ...(await actual<typeof import('../utils/cover')>()),
+  smallCover: vi.fn(async () => 'data:image/jpeg;base64,bmV3'),
+}))
 const route = vi.hoisted(() => ({ params: { id: '' } }))
 const router = { push: vi.fn(), replace: vi.fn(), back: vi.fn() }
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => router }))
@@ -29,7 +32,9 @@ const player = vi.hoisted(() => ({
   togglePlay: vi.fn(),
   reorderTracks: vi.fn(),
   returnToFormer: vi.fn(),
+  followChapters: vi.fn(async () => []),
 }))
+const readChapters = vi.hoisted(() => vi.fn())
 const current = ref<{ id: string } | null>(null)
 const place = ref<{ trackIndex: number; seekPos: number; finished?: boolean } | null>(null)
 const former = vi.hoisted(() => ({ value: null as { trackIndex: number; seekPos: number } | null }))
@@ -39,6 +44,7 @@ vi.mock('../composables/usePlayer', () => ({
   resumePosition: () => place.value,
   takeRemotePosition: async () => {},
   formerPosition: () => former.value,
+  readChapters,
   forgetPlaceElsewhere,
 }))
 
@@ -46,10 +52,17 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(
 vi.mock('../composables/useToast', () => ({ useToast: () => toast }))
 const { server, api } = await vi.hoisted(async () => {
   const server = (await import('../test/server')).fakeServer()
-  const mine = { getBook: vi.fn(), updateUserBook: vi.fn(), updateOwnedBook: vi.fn(), deleteOwnedBook: vi.fn() }
+  const edits = { updateUserBook: vi.fn(), editUserBook: vi.fn(), updateOwnedBook: vi.fn() }
+  const mine = { getBook: vi.fn(), deleteOwnedBook: vi.fn(), ...edits }
   return { server, api: { ...server.api, ...mine } }
 })
-vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', audioUrl: () => '' }))
+vi.mock('../api', () => ({
+  apiUrl: (path: string) => path,
+  api,
+  coverUrl: () => '',
+  userBookCoverUrl: (slug: string) => `/cover/${slug}`,
+  audioUrl: () => '',
+}))
 
 const meta = { title: 'track 01', author: '', tracks: [], addedAt: '' }
 
@@ -81,6 +94,7 @@ beforeEach(() => {
   loggedIn.value = true
   i18n.global.locale.value = 'ru'
   current.value = place.value = null
+  readChapters.mockRejectedValue(new TypeError('Failed to fetch'))
   localStorage.setItem('leerio_fs_books', JSON.stringify({ 'fs:a': { ...meta, id: 'fs:a', folderPath: 'Books/a' } }))
   localStorage.setItem('leerio_local_books', JSON.stringify([{ ...meta, id: 'lb:b' }]))
 })
@@ -122,10 +136,15 @@ describe('correcting the title and author', () => {
   it('an uploaded and an owned book are corrected on the server', async () => {
     api.getBook.mockResolvedValueOnce({ ...meta, id: 'ub:u1:slug' })
     await correct(await openPage('ub:u1:slug'), 'A', 'B')
-    expect(api.updateUserBook).toHaveBeenCalledWith('slug', 'A', 'B')
+    expect(api.updateUserBook).toHaveBeenCalledWith('ub:u1:slug', { title: 'A', author: 'B', reader: '' })
     api.getBook.mockResolvedValueOnce({ ...meta, id: '7', is_owned: true })
-    await correct(await openPage('7'), 'A', 'B')
-    expect(api.updateOwnedBook).toHaveBeenCalledWith('7', 'A', 'B')
+    const w = await openPage('7')
+    await w.get('[data-testid="edit-book"]').trigger('click')
+    expect(w.find('form input[type="file"]').exists()).toBe(false)
+    await w.get('input[name="reader"]').setValue('Чтец')
+    await correct(w, 'A', 'B')
+    expect(api.updateOwnedBook).toHaveBeenCalledWith('7', { title: 'A', author: 'B', reader: 'Чтец' })
+    expect(w.text()).toContain('Читает Чтец')
   })
 
   it('keeps what was typed when saving fails, and never saves an empty title', async () => {
@@ -460,8 +479,8 @@ describe('correcting a device book: cover and chapters', () => {
     await edit(w)
     await pickCover(w)
     await save(w)
-    expect(book().coverDataUrl).toBe('data:image/jpeg;base64,new')
-    expect(w.get('img').attributes('src')).toBe('data:image/jpeg;base64,new')
+    expect(book().coverDataUrl).toBe('data:image/jpeg;base64,bmV3')
+    expect(w.get('img').attributes('src')).toBe('data:image/jpeg;base64,bmV3')
 
     await edit(w)
     await w.get('button[aria-label="Убрать обложку"]').trigger('click')
@@ -483,15 +502,92 @@ describe('correcting a device book: cover and chapters', () => {
       write.mockRestore()
     }
     expect(toast.error).toHaveBeenCalledWith('Не хватает места. Удалите книги и попробуйте снова')
-    expect(w.get('form img').attributes('src')).toBe('data:image/jpeg;base64,new')
+    expect(w.get('form img').attributes('src')).toBe('data:image/jpeg;base64,bmV3')
     expect(stored().coverDataUrl).toBeUndefined()
   })
 
-  it('a book of the server has only its title and author here', async () => {
-    api.getBook.mockResolvedValueOnce({ ...meta, id: 'ub:u1:slug' })
-    const w = await openPage('ub:u1:slug')
+  const ID = 'ub:u1:slug'
+  const uploaded = { ...meta, id: ID, title: 'Кобзар', reader: 'Чтец', has_cover: true, mp3_count: 3 }
+  const ofServer = tracks.map((track) => ({ ...track, path: `0${track.index + 1}. ${track.filename}` }))
+  async function openUploaded() {
+    api.getBook.mockResolvedValueOnce(uploaded)
+    readChapters.mockResolvedValue(ofServer)
+    const w = await openPage(ID)
     await edit(w)
-    expect(w.find('form input[type="file"]').exists()).toBe(false)
+    await flushPromises()
+    return w
+  }
+  const sent = () => {
+    const form = api.editUserBook.mock.calls[0]![1] as FormData
+    const { changes, ...rest } = Object.fromEntries(form)
+    return { ...rest, changes: changes && (JSON.parse(changes as string) as unknown), files: form.getAll('files') }
+  }
+
+  it('a book of the server: everything that was changed is sent at once', async () => {
+    vi.stubGlobal('confirm', () => true)
+    const w = await openUploaded()
+    expect(chapterNames(w)).toEqual(['1Глава 3', '2Глава 1', '3Глава 2'])
+    await item(w, 'Опустить «Глава 1»').trigger('click')
+    await item(w, 'Изменить: Глава 2').trigger('click')
+    await w.get('input[aria-label="Название главы"]').setValue('Пролог')
+    await item(w, 'Готово').trigger('click')
+    await item(w, 'Изменить: Глава 3').trigger('click')
+    await item(w, 'Удалить главу «Глава 3»').trigger('click')
+    const added = new File(['x'], '4.mp3')
+    const input = w.get('input[name="chapters"]')
+    Object.defineProperty(input.element, 'files', { value: [added] })
+    await input.trigger('change')
+    await w.get('input[name="reader"]').setValue(' Инший ')
+    await pickCover(w)
+    const now = [{ path: 'new' }]
+    api.editUserBook.mockResolvedValueOnce({ tracks: now })
+    await save(w)
+    vi.unstubAllGlobals()
+
+    expect(api.editUserBook.mock.calls[0]![0]).toBe(ID)
+    expect(sent()).toMatchObject({ title: 'Кобзар', author: '', reader: 'Инший', files: [added] })
+    expect(sent().changes).toEqual({
+      chapters: [
+        { path: '03. 02.mp3', filename: 'Пролог.mp3' },
+        { path: '02. 01.mp3', filename: '01.mp3' },
+        { upload: 0, filename: '4.mp3' },
+      ],
+      removed: ['01. 03.mp3'],
+    })
+    expect(player.followChapters).toHaveBeenCalledWith(ID, now)
+    expect(w.find('form').exists()).toBe(false)
+    expect(w.text()).toContain('Читает Инший')
+    expect(w.get('img').attributes('src')).toMatch(/^\/cover\/slug\?changed=\d+$/)
+  })
+
+  it('a book of the server: the cover is taken away, the chapters are not touched', async () => {
+    const w = await openUploaded()
+    expect(w.get('form img').attributes('src')).toMatch(/^\/cover\/slug/)
+    await item(w, 'Убрать обложку').trigger('click')
+    api.editUserBook.mockResolvedValueOnce({ tracks: ofServer })
+    await save(w)
+    expect(sent()).toMatchObject({ no_cover: 'true', changes: undefined, files: [] })
+    expect(w.find('img').exists()).toBe(false)
+  })
+
+  it('a book of the server: what was changed meanwhile on another device is said, and nothing is lost', async () => {
+    const w = await openUploaded()
+    await item(w, 'Опустить «Глава 1»').trigger('click')
+    api.editUserBook.mockRejectedValueOnce(new ApiError(409, 'changed'))
+    await save(w)
+    expect(toast.error).toHaveBeenCalledWith('Главы уже изменены. Откройте «Изменить» ещё раз')
+    expect(chapterNames(w)).toEqual(['1Глава 3', '2Глава 2', '3Глава 1'])
+    expect(player.followChapters).not.toHaveBeenCalled()
+  })
+
+  it('a book of the server: without its chapters the rest can still be changed', async () => {
+    api.getBook.mockResolvedValueOnce(uploaded)
+    const w = await openPage(ID)
+    await edit(w)
+    await flushPromises()
     expect(w.find('[data-testid="chapter"]').exists()).toBe(false)
+    await w.get('input[name="reader"]').setValue('')
+    await save(w)
+    expect(api.updateUserBook).toHaveBeenCalledWith(ID, { title: 'Кобзар', author: '', reader: '' })
   })
 })

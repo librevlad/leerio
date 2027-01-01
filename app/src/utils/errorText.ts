@@ -26,6 +26,7 @@ const ACTIONS = {
   email: { 400: 'errors.wrongPassword', 409: 'login.emailExists', 422: 'errors.email', 503: 'errors.mail' },
   emailCode: { 400: 'errors.wrongCode', 409: 'login.emailExists' },
   code: { ...SIGN_IN, 400: 'errors.wrongCode', 403: 'login.registrationClosed', 503: 'errors.mail' },
+  editBook: { 409: 'book.changedMeanwhile' },
   youtube: { 400: 'errors.video', 404: 'errors.video', 413: 'errors.videoTooLong' },
 } satisfies Record<string, Causes>
 

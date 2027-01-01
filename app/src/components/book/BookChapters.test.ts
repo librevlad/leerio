@@ -38,7 +38,6 @@ vi.mock('../../composables/usePlayer', () => ({
     openFullscreen: vi.fn(),
   }),
 }))
-vi.mock('../../api', () => ({ apiUrl: (path: string) => path, api: { getBookTracks: vi.fn() } }))
 
 const book = (id: string, title: string): Book =>
   ({
