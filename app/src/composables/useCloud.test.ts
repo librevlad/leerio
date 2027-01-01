@@ -1,11 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { CloudFile } from './useCloud'
+import type { CloudBook, CloudFile } from './useCloud'
 
 const { fs, http, device, transfer } = vi.hoisted(() => ({
-  fs: { readFile: vi.fn(), stat: vi.fn(), mkdir: vi.fn(), downloadFile: vi.fn(), rename: vi.fn(), deleteFile: vi.fn() },
+  fs: {
+    readFile: vi.fn(),
+    stat: vi.fn(),
+    mkdir: vi.fn(),
+    downloadFile: vi.fn(),
+    rename: vi.fn(),
+    deleteFile: vi.fn(),
+    rmdir: vi.fn(),
+  },
   http: { get: vi.fn() },
   device: { native: true, transfer: false },
-  transfer: { download: vi.fn(), verify: vi.fn() },
+  transfer: { download: vi.fn(), verify: vi.fn(), cancel: vi.fn() },
 }))
 
 vi.mock('@capacitor/core', () => ({
@@ -77,6 +85,10 @@ beforeEach(() => {
     disk.set(path, (remote.get(final) ?? 0) - (cut.has(final) ? 1 : 0))
     return Promise.resolve({ path })
   })
+  fs.deleteFile.mockImplementation(async ({ path }: { path: string }) => {
+    if (!disk.delete(path)) throw new Error('missing')
+  })
+  fs.rmdir.mockResolvedValue(undefined)
   fs.rename.mockImplementation(async ({ from, to }: { from: string; to: string }) => {
     disk.set(to, disk.get(from)!)
     disk.delete(from)
@@ -182,7 +194,6 @@ describe('useCloud — downloading', () => {
     device.transfer = true
     disk.set(`Audiobooks/${FOLDER}/01.mp3`, 10)
     transfer.verify.mockResolvedValue({ valid: true })
-    fs.deleteFile.mockResolvedValue(undefined)
     transfer.download.mockImplementation(async ({ path, size }: { path: string; size: number }) => {
       disk.set(path + '.leerio-part', size)
     })
@@ -325,5 +336,118 @@ describe('useCloud — downloading', () => {
     await vi.waitFor(() => expect(cloud.fsBooks.value[`fs:${other.folder}`]).toBeDefined())
     expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeDefined()
     expect(fs.downloadFile).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('useCloud — cancelling', () => {
+  const path = (name: string, folder = FOLDER) => `Audiobooks/${folder}/${name}`
+  const other = { folder: 'Інша', files: [file('01.mp3', 7, 'Інша')], bytes: 7 }
+  const queue = () => JSON.parse(localStorage.getItem('leerio_cloud_pending') || '[]').map((b: CloudBook) => b.folder)
+
+  /** The native transfer as it is: writes its two files, then hangs until it is cancelled or let go */
+  let finish: () => void
+  function hangOn(name: string) {
+    device.transfer = true
+    transfer.download.mockImplementation(({ path, size }: { path: string; size: number }) => {
+      disk.set(`${path}.leerio-part`, path.endsWith(name) ? 1 : size)
+      disk.set(`${path}.leerio-etag`, 1)
+      if (!path.endsWith(name)) return Promise.resolve()
+      return new Promise<void>((resolve, reject) => {
+        finish = () => {
+          disk.set(`${path}.leerio-part`, size)
+          resolve()
+        }
+        transfer.cancel.mockImplementation(async () => reject(new Error('Cloud transfer failed')))
+      })
+    })
+  }
+
+  beforeEach(() => serve([charisma, other]))
+
+  it('the book on its way stops, its files go, and the next one is downloaded', async () => {
+    disk.set(path('01.mp3'), 10) // the listener's own
+    hangOn('02.mp3')
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    cloud.download(other)
+    await vi.waitFor(() => expect(disk.has(path('02.mp3.leerio-part'))).toBe(true))
+    expect(disk.has(path('10.mp3'))).toBe(true)
+
+    expect(await cloud.cancel(FOLDER)).toBe(true)
+    expect(transfer.cancel).toHaveBeenCalledTimes(1)
+    expect(cloud.jobs.value[FOLDER]).toBeUndefined()
+    await vi.waitFor(() => expect(cloud.fsBooks.value['fs:Інша']).toBeDefined())
+    expect([...disk.keys()].sort()).toEqual([path('01.mp3'), path('01.mp3', 'Інша')].sort())
+    expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeUndefined()
+    expect(queue()).toEqual([])
+  })
+
+  it('a transfer that ended at the same moment does not finish the book', async () => {
+    hangOn('01.mp3')
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(disk.has(path('01.mp3.leerio-part'))).toBe(true))
+    transfer.cancel.mockImplementation(async () => finish())
+    await cloud.cancel(FOLDER)
+    expect(disk.size).toBe(0)
+    expect(cloud.fsBooks.value).toEqual({})
+  })
+
+  it('a queued book leaves the queue, the one on its way goes on', async () => {
+    hangOn('02.mp3')
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    cloud.download(other)
+    await vi.waitFor(() => expect(disk.has(path('02.mp3.leerio-part'))).toBe(true))
+    await cloud.cancel(other.folder)
+    expect(transfer.cancel).not.toHaveBeenCalled()
+    expect(queue()).toEqual([FOLDER])
+    finish()
+    await vi.waitFor(() => expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeDefined())
+    expect(cloud.fsBooks.value['fs:Інша']).toBeUndefined()
+  })
+
+  it('a failed book is cancelled after a restart too, with what it had brought', async () => {
+    offline.add(path('02.mp3'))
+    let cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+    expect([...disk.keys()]).toEqual([path('10.mp3')])
+    cloud = await load()
+    await cloud.init()
+    await cloud.cancel(FOLDER)
+    expect(disk.size).toBe(0)
+    expect(queue()).toEqual([])
+    expect((await load()).jobs.value).toEqual({})
+  })
+
+  it('files Android keeps: the book stays in the list', async () => {
+    offline.add(path('02.mp3'))
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    await vi.waitFor(() => expect(cloud.jobs.value[FOLDER]?.state).toBe('failed'))
+    fs.deleteFile.mockRejectedValue(new Error('Delete failed'))
+    expect(await cloud.cancel(FOLDER)).toBe(false)
+    expect(cloud.jobs.value[FOLDER]?.state).toBe('failed')
+    expect(queue()).toEqual([FOLDER])
+  })
+
+  it('a book that is ready keeps its files', async () => {
+    const cloud = await load()
+    await cloud.init()
+    cloud.download(charisma)
+    const waiting = localStorage.getItem('leerio_cloud_pending')!
+    await vi.waitFor(() => expect(cloud.fsBooks.value[`fs:${FOLDER}`]).toBeDefined())
+    // Killed before the queue knew that the book was ready
+    localStorage.setItem('leerio_cloud_pending', waiting)
+    const again = await load()
+    await again.cancel(FOLDER)
+    expect(disk.size).toBe(3)
+    expect(queue()).toEqual([])
   })
 })

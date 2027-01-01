@@ -1,10 +1,13 @@
 import { Filesystem, Directory } from '@capacitor/filesystem'
-import type { FileMark, FsBookMeta } from '../types'
+import type { FileMark, FsTrack } from '../types'
 
 /** A book folder Leerio makes is right inside Audiobooks/ */
 const BOOK_FOLDER = /^Audiobooks\/(?!\.{1,2}$)[^/\\\0]+$/
 
-type Files = Pick<FsBookMeta, 'folderPath' | 'tracks'>
+interface Files {
+  folderPath: string
+  tracks: Pick<FsTrack, 'path' | 'written'>[]
+}
 
 const at = (path: string) => ({ path, directory: Directory.ExternalStorage })
 const parent = (path: string) => path.slice(0, path.lastIndexOf('/'))

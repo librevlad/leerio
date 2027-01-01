@@ -15,7 +15,7 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem'
 import { presignGet, type S3Config } from '../utils/s3'
 import { useFileScanner, cleanTitle, extractAuthor } from './useFileScanner'
 import { STORAGE } from '../constants/storage'
-import { fileMark } from '../utils/writtenFiles'
+import { deleteWritten, fileMark, removeEmptyFolders } from '../utils/writtenFiles'
 import type { FileMark, FsBookMeta } from '../types'
 
 export interface CloudFile {
@@ -40,9 +40,11 @@ interface PendingBook extends CloudBook {
 }
 
 export interface CloudJob {
-  state: 'queued' | 'downloading' | 'failed'
+  state: 'queued' | 'downloading' | 'failed' | 'cancelling'
   /** Bytes of this book already on the device */
   done: number
+  /** The bucket may not have it any more */
+  book: CloudBook
 }
 
 const CONFIG_FILE = 'cloud.json'
@@ -50,6 +52,7 @@ const LIBRARY_KEY = 'library.json'
 const BOOKS_DIR = 'Audiobooks'
 const transfer = registerPlugin<{
   download(options: { url: string; path: string; size: number; sha256?: string }): Promise<void>
+  cancel(): Promise<void>
   verify(options: { path: string; size: number; sha256: string }): Promise<{ valid: boolean }>
 }>('CloudTransfer')
 const supportsTransfer = () => Capacitor.isPluginAvailable?.('CloudTransfer') === true
@@ -63,10 +66,12 @@ const loading = ref(false)
 const listError = ref(false)
 const durable = new Map(readPending().map((book) => [book.folder, book]))
 const jobs = ref<Record<string, CloudJob>>(
-  Object.fromEntries([...durable.keys()].map((folder) => [folder, { state: 'failed', done: 0 }])),
+  Object.fromEntries([...durable].map(([folder, book]) => [folder, { state: 'failed', done: 0, book }])),
 )
 const pending = new Map<string, PendingBook>()
 let running = false
+/** The book on its way right now: settled once nothing writes its files any more */
+let transferring: Promise<void> = Promise.resolve()
 
 function readCache(): unknown {
   try {
@@ -211,6 +216,12 @@ async function sizeOf(path: string): Promise<number> {
   }
 }
 
+const isCancelled = (job: CloudJob) => job.state === 'cancelling'
+
+function unlessCancelled(job: CloudJob) {
+  if (isCancelled(job)) throw new Error('Cancelled')
+}
+
 async function fetchBook(cfg: S3Config, book: PendingBook, job: CloudJob): Promise<void> {
   const dir = `${BOOKS_DIR}/${book.folder}`
   const dirs = new Set(book.files.map((f) => `${dir}/${f.name}`.replace(/\/[^/]+$/, '')))
@@ -220,6 +231,7 @@ async function fetchBook(cfg: S3Config, book: PendingBook, job: CloudJob): Promi
   }
   job.done = 0
   for (const f of book.files) {
+    unlessCancelled(job)
     const path = `${dir}/${f.name}`
     const existingSize = await sizeOf(path)
     if (f.sha256 && !supportsTransfer()) throw new Error('Content verification unavailable')
@@ -232,6 +244,7 @@ async function fetchBook(cfg: S3Config, book: PendingBook, job: CloudJob): Promi
       if (existingSize >= 0) throw new Error(`conflicting local file: ${f.name}`)
       const temporary = path + '.leerio-part'
       const url = await presignGet(cfg, f.key)
+      unlessCancelled(job)
       if (supportsTransfer()) {
         // Native streaming uses a strong ETag for If-Match and verifies optional SHA-256.
         await transfer.download({ url, path, size: f.size, sha256: f.sha256 })
@@ -240,6 +253,7 @@ async function fetchBook(cfg: S3Config, book: PendingBook, job: CloudJob): Promi
       }
       if ((await sizeOf(temporary)) !== f.size) throw new Error(`incomplete: ${f.name}`)
       if ((await sizeOf(path)) >= 0) throw new Error(`conflicting local file: ${f.name}`)
+      unlessCancelled(job)
       await Filesystem.rename({ from: temporary, to: path, directory: Directory.ExternalStorage })
       const mark = await fileMark(path)
       if (mark) book.written[f.name] = mark
@@ -252,6 +266,7 @@ async function fetchBook(cfg: S3Config, book: PendingBook, job: CloudJob): Promi
     }
     job.done += f.size
   }
+  unlessCancelled(job)
   useFileScanner().addFsBooks([toFsBook(book, book.written)])
 }
 
@@ -266,12 +281,13 @@ async function runQueue(): Promise<void> {
       if (!job || !cfg) continue
       job.state = 'downloading'
       try {
-        await fetchBook(cfg, book, job)
+        transferring = fetchBook(cfg, book, job)
+        await transferring
         durable.delete(folder)
         persistPending()
         delete jobs.value[folder]
       } catch {
-        job.state = 'failed'
+        if (!isCancelled(job)) job.state = 'failed'
       }
     }
   } finally {
@@ -288,16 +304,53 @@ function download(book: CloudBook): void {
   try {
     persistPending()
   } catch {
-    jobs.value[book.folder] = { state: 'failed', done: 0 }
+    jobs.value[book.folder] = { state: 'failed', done: 0, book }
     return
   }
-  jobs.value[book.folder] = { state: 'queued', done: job?.done ?? 0 }
+  jobs.value[book.folder] = { state: 'queued', done: job?.done ?? 0, book }
   pending.set(book.folder, waiting)
   void runQueue()
+}
+
+/** What the download left on the device; files that were there before it stay, and so does a book that is ready */
+async function removeLeftovers(book: PendingBook): Promise<void> {
+  const folderPath = `${BOOKS_DIR}/${book.folder}`
+  if (Object.values(useFileScanner().fsBooks.value).some((ready) => ready.folderPath === folderPath)) return
+  const paths = book.files.map((f) => `${folderPath}/${f.name}`)
+  for (const path of paths.flatMap((path) => [`${path}.leerio-part`, `${path}.leerio-etag`])) {
+    await Filesystem.deleteFile({ path, directory: Directory.ExternalStorage }).catch(() => {})
+  }
+  const tracks = Object.entries(book.written).map(([name, written]) => ({ path: `${folderPath}/${name}`, written }))
+  await deleteWritten({ folderPath, tracks })
+  await removeEmptyFolders(folderPath, paths)
+}
+
+/** Takes a book out of the queue, stopping it on its way. False: its files would not go, and it stays in the list */
+async function cancel(folder: string): Promise<boolean> {
+  const job = jobs.value[folder]
+  const book = durable.get(folder)
+  if (!job || !book || isCancelled(job)) return true
+  const onItsWay = job.state === 'downloading'
+  job.state = 'cancelling'
+  pending.delete(folder)
+  if (onItsWay) {
+    if (supportsTransfer()) await transfer.cancel().catch(() => {})
+    await transferring.catch(() => {})
+  }
+  try {
+    await removeLeftovers(book)
+  } catch {
+    job.state = 'failed'
+    return false
+  }
+  durable.delete(folder)
+  persistPending()
+  delete jobs.value[folder]
+  return true
 }
 
 const available = computed(() => config.value !== null)
 
 export function useCloud() {
-  return { available, books, loading, listError, jobs, init, refresh, download }
+  return { available, books, loading, listError, jobs, init, refresh, download, cancel }
 }

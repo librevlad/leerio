@@ -569,6 +569,8 @@ export default {
     download: 'Download',
     listen: 'Listen',
     queued: 'Queued',
+    cancel: 'Cancel download',
+    cancelConfirm: 'Cancel the download of "{title}"?',
     failed: 'Did not download — check the internet',
     offline: 'No connection to the cloud',
     listFailed: 'Could not get the book list',
