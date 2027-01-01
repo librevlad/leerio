@@ -1625,6 +1625,20 @@ describe('position across switches', () => {
       expect(saved(FOLDER)).toMatchObject({ track_index, position, filename, seen: updated })
     })
 
+    it('the screen is locked while a book opens whose chapter is not here: the place waits', async () => {
+      const p = usePlayer()
+      const far = { track_index: 7, position: 900, filename: '08.mp3', updated: there.updated, by: 'another' }
+      localStorage.setItem(`leerio_pos_${FOLDER}`, JSON.stringify(far))
+      p.currentTime.value = 55
+      const opening = p.loadBook(book(FOLDER, 'Кобзар'))
+      appCloses()
+      expect(saved(FOLDER)).toMatchObject(far)
+      await vi.advanceTimersByTimeAsync(2000)
+      await opening
+      p.closePlayer()
+      expect(saved(FOLDER)).toMatchObject(far)
+    })
+
     it('the chapter is not here: what the listener chooses plays, and the place of the account stays beside', async () => {
       const p = usePlayer()
       await missing(7)

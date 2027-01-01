@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { ownNames } from '../utils/places'
 import { useFileScanner, type FolderChange } from './useFileScanner'
 import { useLocalData } from './useLocalData'
-import { usePlayer } from './usePlayer'
+import { settleNativePlace, usePlayer } from './usePlayer'
 import { recordsChanged } from './useRecords'
 import type { FsBookMeta } from '../types'
 
@@ -21,7 +21,9 @@ export function useFolderChanges() {
     const isPlaying = player.currentBook.value?.id === id
     const isOpen = isPlaying && !player.chapterMissing.value
     if (isOpen && !order.includes(player.currentTrackIndex.value)) player.closePlayer()
-    const undo = await local.moveChapters(id, order, ownNames(tracks), ownNames(getFsBook(id)?.tracks ?? []))
+    const before = getFsBook(id)?.tracks ?? []
+    await settleNativePlace(id, before).catch(() => {})
+    const undo = await local.moveChapters(id, order, ownNames(tracks), ownNames(before))
     try {
       saveFsBook(book)
     } catch (error) {

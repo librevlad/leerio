@@ -283,6 +283,9 @@ test.describe('fs: Book Detail', () => {
     // Inject a synced book
     const syncedBook = makeFsBook('Synced Book', 5)
     syncedBook.synced = true
+    const { title, author } = syncedBook
+    const copy = { id: 'ub:1:synced-book', slug: 'synced-book', title, author, source: 'cloud-sync', mp3_count: 5 }
+    await page.route('**/api/user/books', (route) => route.fulfill({ json: [copy] }))
     await page.goto('/library')
     await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
       FS_BOOKS_KEY,

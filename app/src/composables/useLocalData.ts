@@ -814,6 +814,7 @@ export function useLocalData() {
       const moved = {
         ...place,
         track_index,
+        ...(before && { filename: files[track_index] }),
         ...(now === undefined && { position: 0, filename: files[track_index] }),
         ...(former && { former: { ...former, ...movedPlace(former) } }),
       }
@@ -832,13 +833,22 @@ export function useLocalData() {
     }
     try {
       if (bookmarks.length) {
+        const newest = Math.max(Date.now(), ...bookmarks.map(({ id }) => id))
         await set(
           bookId,
-          bookmarks.flatMap((b) => {
+          bookmarks.flatMap((b, i) => {
             const track = placeOf.get(b.track)
-            if (track !== undefined) return { ...b, track }
+            const isKnown = b.seen || b.sent
+            if (track === b.track) return b
             // The server is still to hear that it is gone
-            return b.seen || b.sent ? { ...b, deleted: true } : []
+            if (track === undefined || b.deleted) return isKnown ? { ...b, deleted: true } : []
+            // The chapters of a folder have their numbers here alone: for the server it is another bookmark
+            if (!before || !isKnown) return { ...b, track }
+            const { time, note, ts } = b
+            return [
+              { ...b, deleted: true },
+              { id: newest + i + 1, track, time, note, ts },
+            ]
           }),
           bookmarkStore,
         )

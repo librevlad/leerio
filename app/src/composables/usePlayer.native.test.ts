@@ -43,7 +43,8 @@ localStorage.setItem(
   }),
 )
 
-const { forgetPlaceElsewhere, savedPosition, takeNativePlaces, usePlayer } = await import('./usePlayer')
+const { forgetPlaceElsewhere, savedPosition, settleNativePlace, takeNativePlaces, usePlayer } =
+  await import('./usePlayer')
 const { useLocalData } = await import('./useLocalData')
 const { useToast } = await import('./useToast')
 await import('../i18n')
@@ -224,6 +225,48 @@ describe('the phone engine', () => {
       p.endSeek(1)
       expect(toasts.value.map((toast) => toast.message)).toEqual(['Chapter 2 · 1:20'])
     })
+  })
+
+  it('the chapters got other numbers: the engine is given the new list, at the same place', async () => {
+    const { useFileScanner } = await import('./useFileScanner')
+    const scanner = useFileScanner()
+    const before = scanner.getFsBook(id)!
+    await p.loadBook(book, 1)
+    engine.tell(state({ trackIndex: 1, seconds: 40 }))
+    p.closeFullscreen()
+    const first = { index: 0, filename: '00.mp3', path: path(0), duration: 90 }
+    const tracks = [first, ...before.tracks.map((track, i) => ({ ...track, index: i + 1 }))]
+    scanner.saveFsBook({ ...before, tracks })
+    p.reorderTracks(id, [-1, 0, 1], tracks)
+    // Of the former list, on its way while the new one is set
+    engine.tell(state({ trackIndex: 1, seconds: 41 }))
+    engine.state.mockResolvedValue(state({ trackIndex: 2, trackCount: 3, seconds: 40 }))
+    await flushPromises()
+    expect(engine.loadBook).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trackIndex: 2, seconds: 40, play: true }),
+    )
+    expect([p.currentTrackIndex.value, savedPosition(id)?.trackIndex, p.isFullscreen.value]).toEqual([2, 2, false])
+    p.closePlayer()
+    scanner.saveFsBook(before)
+  })
+
+  it('what the engine kept is taken by the former numbers, and only once', async () => {
+    const { useFileScanner } = await import('./useFileScanner')
+    engine.saved.mockResolvedValue({ track: 1, ms: 30_000, updated: Date.now() })
+    await settleNativePlace(id, useFileScanner().getFsBook(id)!.tracks)
+    expect(savedPosition(id)).toMatchObject({ trackIndex: 1, seekPos: 30 })
+    expect(engine.forget).toHaveBeenCalledWith({ bookId: id })
+  })
+
+  it('the chapter is not here, and the car starts the book: the player follows the car', async () => {
+    const missing = { track_index: 7, position: 40, filename: '08.mp3', updated: new Date().toISOString() }
+    localStorage.setItem(`leerio_pos_${id}`, JSON.stringify(missing))
+    await p.loadBook(book)
+    expect(p.chapterMissing.value).toBe('Chapter 8')
+    engine.tell(state({ playing: false, requestedPlay: false }))
+    expect(p.chapterMissing.value).toBe('Chapter 8')
+    engine.tell(state({ trackIndex: 1, seconds: 5 }))
+    expect([p.chapterMissing.value, p.currentTrack.value?.filename]).toEqual(['', '02.mp3'])
   })
 
   it('gets the chapter names the player shows', async () => {

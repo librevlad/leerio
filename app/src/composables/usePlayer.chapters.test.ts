@@ -170,6 +170,33 @@ describe('chapters of a book of the server', () => {
     expect(sound.currentTime).toBe(700)
   })
 
+  it('the screen is locked while a book with chapters moved elsewhere opens: the place stays with its file', async () => {
+    let app = await openApp()
+    await app.readChapters(ID)
+    await listen(app, 1, 700)
+    app.player.closePlayer()
+    place = undefined
+    change('03. c.mp3', '01. a.mp3', '02. b.mp3')
+    app = await openApp()
+    const ask = fetchMock.getMockImplementation()!
+    let goOn = () => {}
+    fetchMock.mockImplementation(async (url, options) => {
+      if (url.endsWith('/playback') && !options?.method) await new Promise<void>((resolve) => (goOn = resolve))
+      return ask(url, options)
+    })
+    void app.player.loadBook(book)
+    await flushPromises()
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    const kept = JSON.parse(localStorage.getItem(`leerio_pos_${ID}`)!)
+    fetchMock.mockImplementation(ask)
+    goOn()
+    await flushPromises()
+    expect(kept).toMatchObject({ track_index: 2, position: 700, filename: '02. b.mp3' })
+    expect(playing(app)).toEqual([2, '02. b.mp3'])
+  })
+
   it('moved while one plays: it plays on under its new number', async () => {
     const app = await openApp()
     await listen(app, 1, 700)

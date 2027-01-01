@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chapterHere } from './places'
+import { chapterHere, folderOrder } from './places'
 
 const files = (...names: string[]) => names.map((name) => ({ filename: name, path: `Audiobooks/Кобзар/${name}` }))
 
@@ -32,6 +32,15 @@ describe('the chapter of a place among the files here', () => {
     ['a number in the title', '03.mp3', 2, files('Ведьмак 3 - 01.mp3', 'Ведьмак 3 - 02.mp3', 'Ведьмак 3 - 03.mp3'), 2],
     ['numbered without the prologue', '03 - Глава.mp3', 2, files('Вступ.mp3', 'Глава 1.mp3', 'Глава 2.mp3'), 2],
     ['the discs were put together', 'CD 2 - 02.mp3', 4, files('01.mp3', '02.mp3', '03.mp3', '04.mp3', '05.mp3'), 4],
+    [
+      'a prologue was added, and the files renamed',
+      'Chapter 1.mp3',
+      0,
+      files('00 - Prologue.mp3', '01 - Chapter.mp3', '02 - Chapter.mp3'),
+      1,
+    ],
+    ['the first ones are missing, and the files renamed', '01.mp3', 0, files('Глава 2.mp3', 'Глава 3.mp3'), undefined],
+    ['the number is past the files here', '08.mp3', 7, files('Глава 1.mp3', 'Глава 2.mp3'), undefined],
     ['the place has no name', undefined, 1, files('Вступ.mp3', 'Дім.mp3'), 1],
     ['fewer files', undefined, 2, files('01.mp3', '02.mp3'), undefined],
   ])('%s', (_, filename, track_index, tracks, chapter) => {
@@ -45,5 +54,18 @@ describe('the chapter of a place among the files here', () => {
     ]
     expect(chapterHere({ track_index: 5, position: 33, filename: '02.mp3' }, tracks)).toBe(1)
     expect(chapterHere({ track_index: 5, position: 33, filename: 'Дім.mp3' }, tracks)).toBe(1)
+  })
+})
+
+describe('a folder whose files have other names now', () => {
+  it.each([
+    ['a prologue is added', ['Chapter 1', 'Chapter 2'], ['00 - Prologue', '01 - Chapter', '02 - Chapter'], [-1, 0, 1]],
+    ['the first one is gone', ['01', '02', '03'], ['Глава 2', 'Глава 3'], [1, 2]],
+    ['the same words, the first one is gone', ['1 Глава', '2 Глава', '3 Глава'], ['Глава 2', 'Глава 3'], [1, 2]],
+    ['numbers before the names', ['Вступ', 'Дорога'], ['01 Вступ', '02 Дорога'], [0, 1]],
+    ['one file renamed', ['1', '2', '3'], ['1', '3', 'Глава 2'], [0, 2, 1]],
+  ])('%s', (_, before, now, order) => {
+    const named = (names: string[]) => files(...names.map((name) => `${name}.mp3`))
+    expect(folderOrder(named(before), named(now))).toEqual(order)
   })
 })

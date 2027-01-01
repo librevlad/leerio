@@ -177,6 +177,9 @@ function adoptNativeState(state: NativePlaybackState) {
   if (nativeExpected && nativeExpected !== state.bookId) return
   const book = useFileScanner().getFsBook(state.bookId)
   if (!book || !validNativeState(state, book)) return
+  // The car or the headset chose what to play
+  if (chapterMissing.value && !state.requestedPlay) return
+  chapterMissing.value = ''
   const changedBook = currentBook.value?.id !== book.id
   const changedTrack = currentTrackIndex.value !== state.trackIndex
   const changedPlay = isPlaying.value !== state.playing
@@ -688,6 +691,13 @@ export async function takeNativePlaces(): Promise<void> {
   for (const { id, tracks } of Object.values(useFileScanner().fsBooks.value)) {
     if (currentBook.value?.id !== id) await takeNativePlace(id, tracks)
   }
+}
+
+/** Before the chapters of a book get other numbers: what the phone engine kept is by the former ones */
+export async function settleNativePlace(bookId: string, tracks: Track[]): Promise<void> {
+  if (!nativeEnabled()) return
+  if (currentBook.value?.id !== bookId) await takeNativePlace(bookId, tracks)
+  await forgetNativePlaces(bookId)
 }
 
 async function takeNativePlace(bookId: string, tracks: Track[]) {
@@ -1226,7 +1236,7 @@ function settleChapter(bookId: string, isChosen: boolean): boolean {
   return true
 }
 
-async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, startSeconds = 0) {
+async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, startSeconds = 0, isShown = true) {
   if (startTrackIndex !== undefined && (!Number.isInteger(startTrackIndex) || startTrackIndex < 0)) return
   trackEvent('player_load_book', { bookId: book.id })
   const opId = ++loadOpId
@@ -1282,9 +1292,15 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   // Until the audio gets there, a save writes where this book resumes — never the previous book's time
   const resume = restorePosition(book.id, startTrackIndex, startSeconds)
   pendingPosition = { bookId: book.id, trackIndex: resume.trackIndex, position: resume.seekPos }
+  const kept = storedPosition(book.id)
+  // The kept place is not among the chapters here: until that is settled there is nothing to save over it
+  if (kept && !here(book.id, kept)) {
+    pendingPosition = null
+    currentTime.value = 0
+  }
   isPlayerVisible.value = true
   rememberLastPlayed(book)
-  isFullscreen.value = true
+  if (isShown) isFullscreen.value = true
 
   try {
     const isFsBook = book.id.startsWith('fs:')
@@ -1417,6 +1433,10 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         if (isUserBook) {
           const order = await followChapters(book.id, res.tracks, true)
           if (loadOpId !== opId) return
+          if (pendingPosition) {
+            const now = order.indexOf(pendingPosition.trackIndex)
+            pendingPosition = now < 0 ? null : { ...pendingPosition, trackIndex: now }
+          }
           const chosen = startTrackIndex ?? 0
           if (startTrackIndex !== undefined) startTrackIndex = order.indexOf(chosen)
           tracks.value = res.tracks
@@ -1969,6 +1989,10 @@ function reorderTracks(id: string, order: number[], next = order.map((from) => t
   nextTrackUrl = null
   nextTrackIndex = null
   savePosition()
+  // The phone engine knows the chapters by their numbers in the list it was given
+  if (nativeActive.value && id.startsWith('fs:')) {
+    return void loadBook(currentBook.value, currentTrackIndex.value, nativeRequested, currentTime.value, false)
+  }
   updateMediaSession()
   void preloadNextTrack()
 }
@@ -2061,6 +2085,9 @@ async function preloadNextTrack() {
 }
 
 function retryAudio() {
+  if (nativeSwitching && currentBook.value && !chapterMissing.value) {
+    return void loadBook(currentBook.value, currentTrackIndex.value, true, currentTime.value)
+  }
   if (nativeActive.value) {
     nativeRequested = true
     issueNative('retry')

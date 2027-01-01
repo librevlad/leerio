@@ -130,6 +130,10 @@ async def remove_job(job_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(404, "Job not found")
     was_running = await stop_tts_job(job_id)
     job = ud.tts_job_get(job_id)
+    # Started once more under the same name: the book is that job's now
+    if any(other["slug"] == job["slug"] and is_running(other["id"]) for other in ud.tts_jobs_load()):
+        ud.tts_job_delete(job_id)
+        return {"ok": True}
     if was_running and job["status"] == "processing":
         ud.user_book_delete(job["slug"])
         places.forget(user["user_id"], f"ub:{user['user_id']}:{job['slug']}")

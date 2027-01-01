@@ -23,7 +23,8 @@ const player = vi.hoisted(() => ({
   closePlayer: vi.fn(),
   reorderTracks: vi.fn(),
 }))
-vi.mock('./usePlayer', () => ({ usePlayer: () => player }))
+const settleNativePlace = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('./usePlayer', () => ({ usePlayer: () => player, settleNativePlace }))
 vi.mock('./useRecords', () => ({ recordsChanged: vi.fn(), useRecords: () => ({ version: ref(0) }) }))
 
 const ID = 'fs:Кобзар'
@@ -136,6 +137,24 @@ describe('the folder of a book has changed', () => {
     player.currentTrackIndex.value = 0
     await rescan(['2.mp3', '3.mp3'])
     expect(player.closePlayer).toHaveBeenCalled()
+  })
+
+  it('a bookmark of the account goes to the new number there too', async () => {
+    await local.saveMark({ id: 1, bookId: ID, track: 1, time: 5, note: 'n', ts: '', uid: 'u', seen: 'rev' } as never)
+    await rescan(['0.mp3', '1.mp3', '2.mp3', '3.mp3'])
+    const stored = (await local.storedMarks()).filter(({ note }) => note === 'n')
+    expect(stored.find(({ uid }) => uid === 'u')).toMatchObject({ track: 1, deleted: true })
+    expect(stored.filter(({ deleted }) => !deleted)).toEqual([expect.objectContaining({ track: 2, time: 5 })])
+    expect(stored.find(({ deleted }) => !deleted)).not.toHaveProperty('uid')
+  })
+
+  it('a second part with the same names: the place stays in its file', async () => {
+    scanner.editFsBook(ID, 'Кобзар', '')
+    await rescan(['Вступ.mp3', 'Дорога.mp3'])
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ track_index: 1, position: 9, filename: 'Дорога.mp3' }))
+    await rescan(['01 Дорога.mp3', '02 Вступ.mp3'])
+    expect(place()).toMatchObject({ track_index: 0, position: 9, filename: '01 Дорога.mp3' })
+    expect(settleNativePlace).toHaveBeenCalledWith(ID, expect.any(Array))
   })
 
   it('a folder that could not be read whole or is empty changes nothing', async () => {

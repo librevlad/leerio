@@ -30,7 +30,7 @@ test.describe('Login page', () => {
 
     await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click()
     const fields = page.locator('form input')
-    const names = ['Как вас зовут?', 'Email', 'Пароль', 'Подтвердите пароль']
+    const names = ['Имя', 'Email', 'Пароль', 'Подтвердите пароль']
     await expect(fields).toHaveCount(names.length)
     for (const [i, name] of names.entries()) {
       await expect(fields.nth(i)).toHaveAttribute('aria-label', name)

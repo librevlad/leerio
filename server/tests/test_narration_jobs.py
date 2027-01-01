@@ -117,6 +117,21 @@ def test_a_failed_one_stays_in_the_list_with_what_was_finished(run):
     run(scenario, fail=(3,), hang=(4, 5))
 
 
+def test_a_failed_one_is_removed_while_the_same_book_is_narrated_again(run):
+    async def scenario(client, _):
+        failed = await until(client, await narrate(client, "  "), lambda j: j["status"] == "error")
+        again = await until(client, await narrate(client), lambda j: j["total_chapters"] == 5)
+        assert failed["slug"] == again["slug"]
+        before = left()
+        assert (await client.delete(f"/api/tts/jobs/{failed['id']}")).status_code == 200
+        assert left() == before and "books/kobzar/meta.json" in before
+        assert [j["status"] for j in (await client.get("/api/tts/jobs")).json()] == ["processing"]
+        await client.delete(f"/api/tts/jobs/{again['id']}")
+        assert left() == []
+
+    run(scenario, hang=range(1, 6))
+
+
 def test_a_document_without_text_makes_no_book(run):
     async def scenario(client, _):
         job = await until(client, await narrate(client, "  "), lambda j: j["status"] == "error")
