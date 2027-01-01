@@ -201,7 +201,10 @@ describe('fullscreen player', () => {
     await settled()
     expect(await useLocalData().getBookmarks(book.id)).toEqual([])
     player.currentBook.value = { ...book, id: 'lb:another' }
-    toasts.value.filter(({ action }) => action).pop()!.action!.run()
+    toasts.value
+      .filter(({ action }) => action)
+      .pop()!
+      .action!.run()
     await settled()
     expect((await useLocalData().getBookmarks(book.id)).map((b) => [b.track, b.time])).toEqual([[1, 30]])
     expect(await useLocalData().getBookmarks('lb:another')).toEqual([])
