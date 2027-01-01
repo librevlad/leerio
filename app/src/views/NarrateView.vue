@@ -16,7 +16,7 @@ const router = useRouter()
 const { t, locale } = useI18n()
 const toast = useToast()
 const narration = useNarration()
-const { status, voices, pickedFile, lastBookId } = narration
+const { status, resumable, voices, pickedFile, lastBookId } = narration
 const showPaywall = ref(false)
 const { getFsBook } = useFileScanner()
 const player = usePlayer()
@@ -104,6 +104,7 @@ watch(pickedFile, (file) => file && parse(file), { immediate: true })
 
 async function parse(file: File) {
   pickedFile.value = null
+  if (resumable.value && !(await discard())) return
   narration.reset()
   pdfEmptyPages.value = 0
   const op = ++parseOp
@@ -244,6 +245,19 @@ async function resume() {
   } finally {
     starting.value = false
   }
+}
+
+/** False: the stopped narration stays */
+async function discard(): Promise<boolean> {
+  if (!confirm(t('narrate.discardConfirm'))) return false
+  try {
+    await narration.discard()
+  } catch {
+    toast.error(t('narrate.err.failed'))
+    return false
+  }
+  book.value = null
+  return true
 }
 
 async function cancel() {
@@ -442,34 +456,44 @@ function another() {
         </div>
       </template>
       <template v-else>
-        <div class="text-[18px] font-bold text-(--t1)">{{ t('narrate.failed') }}</div>
+        <div>
+          <div class="text-[18px] font-bold text-(--t1)">{{ t('narrate.failed') }}</div>
+          <div v-if="status.title" class="mt-1 text-[13px] text-(--t2)">{{ status.title }}</div>
+        </div>
         <p class="text-[13px] text-(--t2)">{{ errorText }}</p>
         <p v-if="savedCount" class="text-[12px] text-(--t3)">{{ t('narrate.savedChapters', { n: savedCount }) }}</p>
       </template>
       <button
-        v-if="resultBook"
+        v-if="resumable"
         v-ripple
         class="btn btn-primary w-full justify-center py-3.5 text-[15px]"
-        @click="listen"
-      >
-        <IconPlay :size="16" /> {{ t('narrate.play') }}
-      </button>
-      <button
-        v-if="status.state === 'error' && status.resumeAvailable"
-        class="btn btn-ghost w-full justify-center"
         :disabled="starting"
         @click="resume"
       >
         {{ t('narrate.resume') }}
       </button>
       <button
-        v-else-if="status.state === 'error' && book"
-        class="btn btn-ghost w-full justify-center"
-        @click="narration.reset()"
+        v-if="resultBook"
+        v-ripple
+        class="btn w-full justify-center py-3.5 text-[15px]"
+        :class="resumable ? 'btn-ghost' : 'btn-primary'"
+        @click="listen"
       >
-        {{ t('narrate.retry') }}
+        <IconPlay :size="16" /> {{ t('narrate.play') }}
       </button>
-      <button class="btn btn-ghost w-full justify-center" @click="another">{{ t('narrate.another') }}</button>
+      <button v-if="resumable" class="btn btn-ghost w-full justify-center" @click="discard">
+        {{ t('narrate.discard') }}
+      </button>
+      <template v-else>
+        <button
+          v-if="status.state === 'error' && book"
+          class="btn btn-ghost w-full justify-center"
+          @click="narration.reset()"
+        >
+          {{ t('narrate.retry') }}
+        </button>
+        <button class="btn btn-ghost w-full justify-center" @click="another">{{ t('narrate.another') }}</button>
+      </template>
     </div>
 
     <PaywallModal :open="showPaywall" reason="narration" @close="showPaywall = false" />

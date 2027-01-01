@@ -6,13 +6,18 @@ import AddBookFab from './AddBookFab.vue'
 
 const env = vi.hoisted(() => ({ native: true, server: false, youtube: false }))
 const push = vi.hoisted(() => vi.fn())
+const job = vi.hoisted(() => ({ state: 'idle', resumable: false }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => env.native } }))
 vi.mock('../../composables/usePlayer', () => ({ usePlayer: () => ({ isPlayerVisible: ref(false) }) }))
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ serverReachable: ref(env.server) }) }))
 vi.mock('../../composables/useServerFeatures', () => ({ useServerFeatures: () => ({ youtube: ref(env.youtube) }) }))
 vi.mock('../../composables/useNarration', () => ({
-  useNarration: () => ({ status: ref({ state: 'idle' }), pickedFile: ref(null) }),
+  useNarration: () => ({
+    status: ref({ state: job.state }),
+    resumable: ref(job.resumable),
+    pickedFile: ref(null),
+  }),
 }))
 vi.mock('../../composables/useCloud', () => ({ useCloud: () => ({ available: ref(false), init: vi.fn() }) }))
 
@@ -53,6 +58,21 @@ it('the web: names only, and the server entry leads to its own tab', async () =>
 it('a server that can import from YouTube offers it', async () => {
   Object.assign(env, { native: false, server: true, youtube: true })
   expect((await menu()).texts).toContain('YouTube')
+})
+
+it.each([
+  ['running', false, true],
+  ['error', true, true],
+  ['error', false, false],
+  ['idle', false, false],
+])('"Narrate a book" with a job %s (can go on: %s) opens it: %s', async (state, resumable, opens) => {
+  Object.assign(job, { state, resumable })
+  const pick = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+  await (await menu()).choose('Озвучить книгу')
+  expect(push.mock.calls).toEqual(opens ? [['/narrate']] : [])
+  expect(pick).toHaveBeenCalledTimes(opens ? 0 : 1)
+  pick.mockRestore()
+  Object.assign(job, { state: 'idle', resumable: false })
 })
 
 it('Back closes the menu, not the page', async () => {

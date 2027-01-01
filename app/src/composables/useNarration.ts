@@ -5,7 +5,7 @@
  * NarrationService.java (foreground synthesis → AAC .m4a). Chapters land in
  * Audiobooks/<Author - Title>/ and the book joins My Library as an `fs:` book when the job ends.
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { useFileScanner } from './useFileScanner'
 import { usePro, FREE_NARRATION_CHAPTERS } from './usePro'
@@ -92,6 +92,8 @@ const Narration = registerPlugin<NarrationPlugin>('Narration')
 
 const status = ref<NarrationStatus>({ state: 'idle' })
 const voices = ref<TtsVoice[] | null>(null)
+/** Stopped before the end: the phone keeps the text and the chapters done so far */
+const resumable = computed(() => status.value.state === 'error' && !!status.value.resumeAvailable)
 /** File picked in the "+" menu; the narration screen parses it */
 const pickedFile = ref<File | null>(null)
 /** Library id of the book the last job made */
@@ -246,13 +248,20 @@ export function useNarration() {
     if (status.value.state === 'error') status.value = { ...status.value, state: 'running', error: undefined }
   }
 
-  /** Back to the form after a finished job (not while one is running) */
+  /** The stopped job goes for good; its finished chapters are a book of the library already */
+  async function discard(): Promise<void> {
+    await Narration.clearStatus()
+    status.value = { state: 'idle' }
+  }
+
+  /** Back to the form after a finished job (not while one is running or can go on) */
   function reset() {
-    if (status.value.state !== 'running') status.value = { state: 'idle' }
+    if (status.value.state !== 'running' && !resumable.value) status.value = { state: 'idle' }
   }
 
   return {
     status,
+    resumable,
     voices,
     pickedFile,
     lastBookId,
@@ -261,6 +270,7 @@ export function useNarration() {
     start,
     resume,
     sync,
+    discard,
     reset,
     cancel: () => Narration.cancel(),
     preview: (voice: TtsVoice, text: string) =>

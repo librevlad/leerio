@@ -381,10 +381,14 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
         }
     }
 
-    /** JS took the finished book into the library. */
+    /** JS took the finished book into the library, or the listener gave up a stopped one. */
     @PluginMethod
     public void clearStatus(PluginCall call) {
-        if (!NarrationService.isActive()) NarrationService.clearStatus(getContext());
+        if (NarrationService.isActive()) {
+            call.reject("busy", "busy");
+            return;
+        }
+        NarrationService.clearJob(getContext());
         call.resolve();
     }
 }

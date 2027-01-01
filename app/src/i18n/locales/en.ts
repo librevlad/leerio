@@ -601,6 +601,8 @@ export default {
     cancelConfirm: 'Pause narration? Finished chapters will be kept.',
     playReady: 'Listen to ready chapters',
     resume: 'Resume narration',
+    discard: 'Discard narration',
+    discardConfirm: 'Discard the narration? Finished chapters will be kept.',
     cancelled: 'Narration cancelled',
     done: 'The book is ready',
     play: 'Listen',
