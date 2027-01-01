@@ -2,6 +2,7 @@
 # Puts the landing page of the installed version on leerio.app. Run as root after install.sh.
 #   landing.sh             the landing of /opt/leerio/current
 #   landing.sh rollback    the one before it
+# What is too big for git, such as the video for Google Play, stays in $WWW/leerio-files and is linked into every version.
 set -euo pipefail
 CADDY=${CADDY:-/etc/caddy/Caddyfile}
 WWW=${WWW:-/var/www}
@@ -16,6 +17,7 @@ else
   [ -f "$CURRENT/landing/index.html" ] || { say "no landing in $CURRENT"; exit 1; }
   rm -rf -- "$new.new"
   cp -r "$CURRENT/landing" "$new.new"
+  [ ! -d "$WWW/leerio-files" ] || cp -l "$WWW/leerio-files/." "$new.new/" -r
   chmod -R a+rX "$new.new"
   rm -rf -- "$new"
   mv "$new.new" "$new"
