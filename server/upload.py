@@ -27,6 +27,7 @@ from .constants import (
     VALID_IMAGE_HEADERS,
 )
 from .core import UserData, estimate_personal_duration_hours, folder_size_mb, make_slug, personal_audio_files
+from .tts import stop_tts_job
 
 logger = logging.getLogger("leerio.upload")
 
@@ -322,8 +323,11 @@ async def _read_cover(cover: UploadFile) -> bytes:
 
 
 @router.delete("/{slug}")
-def delete_user_book(slug: str, user: dict = Depends(get_current_user)):
+async def delete_user_book(slug: str, user: dict = Depends(get_current_user)):
     ud = _user_data(user)
+    for job in ud.tts_jobs_load():
+        if job["slug"] == slug and await stop_tts_job(job["id"]):
+            ud.tts_job_delete(job["id"])
     if not ud.user_book_delete(slug):
         raise HTTPException(404, "Book not found")
     # Another book may get the same name

@@ -4,16 +4,16 @@ server/tts_api.py — TTS API endpoints.
 Handles document upload, TTS job creation, and progress polling.
 """
 
-import asyncio
 import logging
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
+from . import places
 from .auth import get_current_user
 from .core import UserData, make_slug
-from .tts import get_voices, openai_available, run_tts_job
+from .tts import drop_empty_book, get_voices, is_running, openai_available, start_tts_job, stop_tts_job
 
 logger = logging.getLogger("leerio.tts")
 
@@ -94,16 +94,23 @@ async def start_conversion(
     job = ud.tts_job_create(job_id, title, author, voice, slug)
 
     # Start background task
-    asyncio.create_task(run_tts_job(ud, job_id, source_path, voice, slug, title, author, rate, engine))
+    start_tts_job(ud, job_id, source_path, voice, slug, title, author, rate, engine)
 
     logger.info("TTS conversion started: job=%s, slug=%s, voice=%s", job_id, slug, voice)
     return job
 
 
+def _shown(job: dict) -> dict:
+    """A server that was stopped has not said that the job ended with it"""
+    if job["status"] != "processing" or is_running(job["id"]):
+        return job
+    return {**job, "status": "error", "error": "Interrupted"}
+
+
 @router.get("/jobs")
 def list_jobs(user: dict = Depends(get_current_user)):
     ud = _user_data(user)
-    return ud.tts_jobs_load()
+    return [_shown(job) for job in ud.tts_jobs_load()]
 
 
 @router.get("/jobs/{job_id}")
@@ -112,4 +119,24 @@ def get_job(job_id: str, user: dict = Depends(get_current_user)):
     job = ud.tts_job_get(job_id)
     if not job:
         raise HTTPException(404, "Job not found")
-    return job
+    return _shown(job)
+
+
+@router.delete("/jobs/{job_id}")
+async def remove_job(job_id: str, user: dict = Depends(get_current_user)):
+    """A running job stops and takes its unfinished book along. Of one that has ended only the record goes."""
+    ud = _user_data(user)
+    if not ud.tts_job_get(job_id):
+        raise HTTPException(404, "Job not found")
+    was_running = await stop_tts_job(job_id)
+    job = ud.tts_job_get(job_id)
+    if was_running and job["status"] == "processing":
+        ud.user_book_delete(job["slug"])
+        places.forget(user["user_id"], f"ub:{user['user_id']}:{job['slug']}")
+    else:
+        drop_empty_book(ud, job["slug"])
+    # A server that was stopped has not cleaned up after itself
+    for left in [*(ud.dir / "tmp").glob(f"{job['slug']}.*"), *(ud.books_dir / job["slug"]).glob("*.mp3.part")]:
+        left.unlink(missing_ok=True)
+    ud.tts_job_delete(job_id)
+    return {"ok": True}

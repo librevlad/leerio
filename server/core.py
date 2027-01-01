@@ -924,6 +924,9 @@ class UserData:
                 return j
         return None
 
+    def tts_job_delete(self, job_id: str):
+        self.tts_jobs_save([job for job in self.tts_jobs_load() if job["id"] != job_id])
+
     def tts_job_update(self, job_id: str, **kwargs):
         jobs = self.tts_jobs_load()
         for j in jobs:

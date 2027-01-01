@@ -25,7 +25,15 @@ import { coverFile } from '@/utils/cover'
 import { errorText } from '@/utils/errorText'
 import { titleInitial } from '@/utils/format'
 import { compareNames, matchesQuery } from '@/utils/search'
-import { IconTrash, IconMicrophone, IconFolder, IconPlus, IconUpload, IconWifiOff } from '@/components/shared/icons'
+import {
+  IconTrash,
+  IconMicrophone,
+  IconFolder,
+  IconPlus,
+  IconUpload,
+  IconWifiOff,
+  IconX,
+} from '@/components/shared/icons'
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import FilterChips from '@/components/shared/FilterChips.vue'
 import SearchInput from '@/components/shared/SearchInput.vue'
@@ -50,7 +58,7 @@ const { books: catalog, loading: catalogLoading, error: catalogError } = useBook
 const { books: knownBooks, loadSeen, loadCatalog } = useKnownBooks()
 const local = useLocalData()
 const { onReconnect, saidByBar } = useNetwork()
-const { deleteBook, takeOutOfLibrary } = useDeleteBook()
+const { deleteBook, takeOutOfLibrary, removeNarration } = useDeleteBook()
 const { localBooks, linkToCloud, getLocalBook, getLocalAudio } = useLocalBooks()
 const downloads = useDownloads()
 const { fsBooks, fetchMissingCovers } = useFileScanner()
@@ -63,7 +71,8 @@ const cloud = useCloud()
 
 const activeFilter = ref<'all' | Source>('all')
 const coverErrors = ref(new Set<string>())
-const activeJobs = computed(() => ttsJobs.value.filter((j: TTSJob) => j.status === 'processing'))
+/** Running ones, and failed ones until the listener takes them away */
+const jobs = computed(() => ttsJobs.value.filter((job) => job.status !== 'done'))
 
 type Source = 'downloaded' | 'local' | 'uploaded'
 interface UnifiedItem {
@@ -253,14 +262,12 @@ onMounted(async () => {
   // Fetch covers in background for scanned books without covers
   fetchMissingCovers()
 
-  for (const job of activeJobs.value) {
+  for (const job of jobs.value.filter(({ status }) => status === 'processing')) {
     pollJob(job.id, (j: TTSJob) => {
       const idx = ttsJobs.value.findIndex((x: TTSJob) => x.id === j.id)
       if (idx >= 0) ttsJobs.value[idx] = j
-      if (j.status === 'done') {
-        toast.success(t('myLibrary.ttsComplete', { title: j.title }))
-        loadUserBooks()
-      }
+      if (j.status === 'done') toast.success(t('myLibrary.ttsComplete', { title: j.title }))
+      if (j.status !== 'processing') loadUserBooks()
     })
   }
 })
@@ -367,18 +374,30 @@ async function uploadToCloud(item: UnifiedItem) {
       </router-link>
     </div>
 
-    <!-- Active TTS Jobs -->
-    <div v-if="activeJobs.length" class="card mb-6 space-y-3 px-4 py-3">
+    <!-- Narration on the server: running and failed -->
+    <div v-if="jobs.length" class="card mb-6 space-y-1 py-3 pr-1 pl-4">
       <h2 class="section-label">{{ t('myLibrary.conversion') }}</h2>
-      <div v-for="job in activeJobs" :key="job.id">
-        <div class="mb-1.5 flex items-center justify-between">
+      <div v-for="job in jobs" :key="job.id" class="flex items-center gap-2" data-testid="narration">
+        <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
-            <IconMicrophone :size="14" class="text-violet-400" />
-            <span class="text-[13px] font-medium text-(--t1)">{{ job.title }}</span>
+            <IconMicrophone :size="14" class="shrink-0 text-violet-400" />
+            <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-(--t1)">{{ job.title }}</span>
+            <span class="text-[12px] text-(--t3)">{{ job.done_chapters }}/{{ job.total_chapters }}</span>
           </div>
-          <span class="text-[12px] text-(--t3)">{{ job.done_chapters }}/{{ job.total_chapters }}</span>
+          <p v-if="job.status === 'error'" class="mt-1 text-[12px] text-red-400">
+            {{ t(job.no_text ? 'narrate.errEmpty' : 'errors.narration') }}
+          </p>
+          <ProgressBar v-else class="mt-1.5" :percent="job.progress" height="h-1.5" />
         </div>
-        <ProgressBar :percent="job.progress" height="h-1.5" />
+        <button
+          class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--t3) transition-colors hover:bg-red-500/15 hover:text-red-400"
+          :aria-label="
+            t(job.status === 'error' ? 'myLibrary.removeNarration' : 'myLibrary.cancelNarration', { title: job.title })
+          "
+          @click="removeNarration(job)"
+        >
+          <IconX :size="16" />
+        </button>
       </div>
     </div>
 

@@ -6,6 +6,7 @@ import { useBooks } from '@/composables/useBooks'
 import { useLocalData } from '@/composables/useLocalData'
 import { syncRecords, useRecords } from '@/composables/useRecords'
 import { clearAll } from '@/test/idbMemory'
+import type { TTSJob } from '@/types'
 import { ApiError } from '@/utils/apiError'
 import MyLibraryView from './MyLibraryView.vue'
 
@@ -21,21 +22,23 @@ vi.mock('@/composables/useAuth', () => ({
 }))
 const { records, api } = await vi.hoisted(async () => {
   const records = (await import('../test/server')).fakeServer()
-  return { records, api: { ...records.api, getBooks: vi.fn(), uploadBook: vi.fn() } }
+  return { records, api: { ...records.api, getBooks: vi.fn(), uploadBook: vi.fn(), removeTTSJob: vi.fn() } }
 })
 vi.mock('@/api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => '', userBookCoverUrl: () => '' }))
 vi.mock('@/composables/useCloud', () => ({ useCloud: () => ({ available: ref(env.cloud) }) }))
 const server = vi.hoisted(() => ({ error: { value: null as unknown }, load: vi.fn(async () => {}) }))
+const ttsJobs = ref<TTSJob[]>([])
+const pollJob = vi.fn()
 vi.mock('@/composables/useUserBooks', () => ({
   useUserBooks: () => ({
     userBooks: ref([]),
-    ttsJobs: ref([]),
+    ttsJobs,
     loading: ref(false),
     error: server.error,
     loadUserBooks: server.load,
     loadTTSJobs: vi.fn(() => Promise.resolve()),
     deleteBook: vi.fn(),
-    pollJob: vi.fn(),
+    pollJob,
   }),
 }))
 const device = vi.hoisted(() => ({ books: [] as ({ id: string } & Record<string, unknown>)[], linkToCloud: vi.fn() }))
@@ -50,7 +53,7 @@ vi.mock('@/composables/useLocalBooks', () => ({
   }),
 }))
 vi.mock('@/composables/useDownloads', () => ({
-  useDownloads: () => ({ downloadedBooks: ref([]), books: ref([]), isDownloaded: () => false, load: vi.fn() }),
+  useDownloads: () => ({ downloadedBooks: ref([]), books: ref([]), downloadedPart: () => null }),
 }))
 const scanner = vi.hoisted(() => ({ books: {} as Record<string, unknown>, removed: [] as string[], fail: false }))
 vi.mock('@/composables/useFileScanner', () => {
@@ -426,5 +429,81 @@ describe('My Library: a book of the device is sent to the server', () => {
     const w = await press()
     expect(w.findComponent({ name: 'PaywallModal' }).props('open')).toBe(true)
     expect(toast.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('My Library: narration on the server', () => {
+  const job = { id: 'j', slug: 'kobzar', title: 'Кобзар', total_chapters: 5, done_chapters: 2, progress: 40 } as TTSJob
+  const open = async (...jobs: Partial<TTSJob>[]) => {
+    ttsJobs.value = jobs.map((more) => ({ ...job, ...more }))
+    const w = mount(MyLibraryView, {
+      global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true, PaywallModal: true } },
+    })
+    await flushPromises()
+    return {
+      rows: () => w.findAll('[data-testid="narration"]'),
+      at: (label: string) => w.get(`[aria-label="${label}"]`),
+    }
+  }
+
+  beforeEach(() => {
+    i18n.global.locale.value = 'ru'
+    api.removeTTSJob.mockReset().mockResolvedValue({ ok: true })
+    closePlayer.mockClear()
+    toast.error.mockClear()
+    pollJob.mockClear()
+    localStorage.setItem('leerio_data_owner', 'me')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    ttsJobs.value = []
+    current.value = null
+  })
+
+  it('a failed one stays with its reason until it is taken away', async () => {
+    const { rows, at } = await open({ status: 'error' }, { id: 'k', title: 'Скан', status: 'error', no_text: true })
+    expect(rows().map((row) => row.get('p').text())).toEqual(['Не удалось озвучить документ', 'В файле нет текста.'])
+    expect(pollJob).not.toHaveBeenCalled()
+    await at('Убрать «Скан» из списка').trigger('click')
+    await flushPromises()
+    expect(api.removeTTSJob).toHaveBeenCalledWith('k')
+    expect(rows()).toHaveLength(1)
+  })
+
+  it('one that fails while it is watched turns into a failed row', async () => {
+    const { rows } = await open({ status: 'processing' }, { id: 'd', status: 'done' })
+    expect(rows()).toHaveLength(1)
+    pollJob.mock.calls[0]![1]({ ...job, status: 'error' })
+    await flushPromises()
+    expect(rows()[0]!.text()).toContain('Не удалось озвучить документ')
+  })
+
+  it('a running one is cancelled after a question, and its book is no longer played', async () => {
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    const { sessionAccount } = await import('@/utils/sessionAccount')
+    const id = `ub:${sessionAccount()}:kobzar`
+    await useLocalData().setProgress(id, 20)
+    current.value = { id }
+    const { rows, at } = await open({ status: 'processing' })
+    await at('Отменить озвучку «Кобзар»').trigger('click')
+    expect(ask).toHaveBeenCalledWith('Отменить озвучку «Кобзар»? Готовые главы удалятся')
+    expect(api.removeTTSJob).not.toHaveBeenCalled()
+    ask.mockReturnValue(true)
+    await at('Отменить озвучку «Кобзар»').trigger('click')
+    await flushPromises()
+    expect(rows()).toHaveLength(0)
+    expect(closePlayer).toHaveBeenCalled()
+    expect(await useLocalData().getAllProgress()).not.toHaveProperty([id])
+  })
+
+  it('without a connection it goes on, and the row stays', async () => {
+    vi.stubGlobal('confirm', () => true)
+    api.removeTTSJob.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const { rows, at } = await open({ status: 'processing' })
+    await at('Отменить озвучку «Кобзар»').trigger('click')
+    await flushPromises()
+    expect(rows()).toHaveLength(1)
+    expect(toast.error).toHaveBeenCalledWith('Нет связи с сервером Leerio. Проверьте интернет')
   })
 })

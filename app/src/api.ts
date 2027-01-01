@@ -307,6 +307,8 @@ export const api = {
   startTTSConversion: (formData: FormData) => requestFormData<TTSJob>('/tts/convert', formData),
   getTTSJobs: () => get<TTSJob[]>('/tts/jobs'),
   getTTSJob: (jobId: string) => get<TTSJob>(`/tts/jobs/${jobId}`),
+  /** Past the offline queue: by the time a connection is back the narration may have ended */
+  removeTTSJob: (jobId: string) => request<{ ok: boolean }>(`/tts/jobs/${jobId}`, { method: 'DELETE' }),
 
   // YouTube
   youtubeResolve: (url: string) => post<YouTubeResolveResult>('/youtube/resolve', { url }),

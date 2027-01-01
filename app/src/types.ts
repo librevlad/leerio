@@ -437,6 +437,8 @@ export interface TTSJob {
   total_chapters: number
   done_chapters: number
   error: string | null
+  /** There was nothing to say in the document */
+  no_text?: boolean
   created_at: string
 }
 
