@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { usePlayer } from '../../composables/usePlayer'
 
 const { t } = useI18n()
-const { audioError, playbackErrorKey, tracks, retryAudio, skipErrorTrack } = usePlayer()
+const { audioError, playbackErrorKey, chapterMissing, tracks, retryAudio, skipErrorTrack } = usePlayer()
 </script>
 
 <template>
@@ -16,11 +16,11 @@ const { audioError, playbackErrorKey, tracks, retryAudio, skipErrorTrack } = use
       {{ t('player.retry') }}
     </button>
     <button
-      v-if="tracks.length > 1"
+      v-if="tracks.length > 1 || chapterMissing"
       class="min-h-11 rounded-lg border-0 bg-white/10 px-3 text-[12px] font-semibold text-(--t1) transition-colors hover:bg-white/15"
       @click="skipErrorTrack"
     >
-      {{ t('player.skipChapter') }}
+      {{ t(chapterMissing ? 'player.startOver' : 'player.skipChapter') }}
     </button>
   </div>
 </template>

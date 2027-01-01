@@ -86,6 +86,8 @@ const playbackRate = ref(isNaN(_storedRate) || _storedRate <= 0 ? 1 : _storedRat
 const sleepTimer = ref<number | null>(null)
 const isFullscreen = ref(false)
 const audioError = ref(false)
+/** The file of the chapter the book stopped in is not here: the listener chooses what to play, the place waits */
+const chapterMissing = ref(false)
 /** The last chapter has been played to its end */
 const bookFinished = ref(false)
 
@@ -550,7 +552,7 @@ const fileName = (bookId: string, tracks: Track[], index: number) =>
 
 /** `unwatched`: it went on without this window */
 function savePosition(unwatched = false) {
-  if (!currentBook.value || !currentTrack.value || !ownDataInPlace()) return
+  if (!currentBook.value || !currentTrack.value || chapterMissing.value || !ownDataInPlace()) return
   const pending = pendingPosition?.bookId === currentBook.value.id ? pendingPosition : null
   // Don't save position 0 during loading — seek hasn't happened yet
   if (!pending && isLoading.value && currentTime.value === 0) return
@@ -670,7 +672,8 @@ async function takeNativePlace(bookId: string, tracks: Track[]) {
   const { duration } = tracks[track]
   const filename = fileName(bookId, tracks, track)
   const spot = { track_index: track, position, filename, updated: new Date(updated).toISOString() }
-  const place = goOn(previous, spot, heardBetween(previous, spot))
+  const isMissing = previous && !here(bookId, previous)
+  const place = goOn(isMissing ? apartFrom(previous) : previous, spot, heardBetween(previous, spot))
   if (track === tracks.length - 1 && position >= (duration || Infinity) - CHAPTER_END) place.finished = true
   keepPlace(bookId, place)
   placesTaken.value++
@@ -853,9 +856,10 @@ function openSource(a: HTMLAudioElement, src: string): boolean {
   return false
 }
 
-const playbackErrorKey = computed(() =>
-  useNetwork().isOnline.value ? 'player.loadError' : 'player.unavailableOffline',
-)
+const playbackErrorKey = computed(() => {
+  if (chapterMissing.value) return 'player.chapterMissing'
+  return useNetwork().isOnline.value ? 'player.loadError' : 'player.unavailableOffline'
+})
 
 /** The open player names the error next to Retry; elsewhere a message does */
 function failAudio() {
@@ -971,7 +975,7 @@ export async function meetPlace(bookId: string, options: MeetOptions = {}): Prom
   const place = adopted(answer, mine)
   if (opening) {
     const spot = here(bookId, place)
-    keepPlace(bookId, spot ? place : apartFrom(place))
+    keepPlace(bookId, place)
     if (pendingPosition?.bookId === bookId) {
       pendingPosition = { bookId, trackIndex: spot?.track_index ?? 0, position: spot?.position ?? 0 }
     }
@@ -994,6 +998,11 @@ function goThere(bookId: string, place: PlaybackPosition) {
     return
   }
   const spot = here(bookId, place)
+  if (chapterMissing.value) {
+    keepPlace(bookId, place)
+    if (spot) void loadBook(currentBook.value!, undefined, false)
+    return
+  }
   // Until it is sent as the place that stays, the one of the server is known as not seen
   if (!spot) return
   if (isPlaying.value || nativeRequested) {
@@ -1022,7 +1031,9 @@ async function meetEdition(edition: string, bookId: string, signal: AbortSignal)
   const mine = await keptPlace(bookId)
   if (!answer.updated || (mine && (answer.updated === mine.editionSeen || answer.by === mine.by))) return
   const place = adopted(answer, mine)
-  if (mine && timeOf(mine.updated) >= timeOf(place.updated)) return
+  // By their edition the files are the same, whatever they are called here
+  const isSame = mine && !here(bookId, mine) && isNear(place, { ...mine, filename: '' })
+  if (mine && !isSame && timeOf(mine.updated) >= timeOf(place.updated)) return
   // For the folder it is a place of this device
   const { seen, sent } = mine ?? {}
   keepPlace(bookId, { ...place, seen, sent, editionSeen: answer.updated, former: mine && spotOf(mine) })
@@ -1061,7 +1072,7 @@ async function returnToFormer(book: Book) {
  * newer place has come from the server.
  */
 export function resumePosition(bookId: string): ResumePlace | null {
-  if (currentBook.value?.id === bookId) {
+  if (currentBook.value?.id === bookId && !chapterMissing.value) {
     return { trackIndex: currentTrackIndex.value, seekPos: currentTime.value, finished: bookFinished.value }
   }
   void placesTaken.value // localStorage does not say when it changes
@@ -1181,6 +1192,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   activeEdition = null
   isLoading.value = true
   audioError.value = false
+  chapterMissing.value = false
   currentBook.value = book
   if (startTrackIndex !== undefined) chosenIn = book.id
   bookFinished.value = false
@@ -1234,10 +1246,19 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         if (kept) keepPlace(book.id, kept)
         place = restorePosition(book.id)
       }
-      // Fewer chapters here than where it was listened to, or by its number only: the place itself is kept beside
+      // Its chapter is not here, or is known by its number only: the place itself is kept beside
       const elsewhere = storedPosition(book.id)
-      if (elsewhere && !here(book.id, elsewhere)) keepPlace(book.id, apartFrom(elsewhere))
-      else if (elsewhere && !isFileHere(elsewhere, tracks.value))
+      if (elsewhere && !here(book.id, elsewhere)) {
+        if (startTrackIndex === undefined) {
+          chapterMissing.value = true
+          pendingPosition = null
+          currentTime.value = 0
+          duration.value = 0
+          failAudio()
+          return updateMediaSession()
+        }
+        keepPlace(book.id, apartFrom(elsewhere))
+      } else if (elsewhere && !isFileHere(elsewhere, tracks.value))
         keepPlace(book.id, {
           ...elsewhere,
           filename: fileName(book.id, tracks.value, elsewhere.track_index),
@@ -1397,6 +1418,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
 async function playTrack(index: number, seekTo?: number) {
   manualPause = null
   if (!currentBook.value || index < 0 || index >= tracks.value.length) return
+  if (chapterMissing.value) return loadBook(currentBook.value, index, true, seekTo ?? 0)
   chosenIn = currentBook.value.id
   if (nativeActive.value) {
     if (index >= nativePlaylistCount) {
@@ -1860,6 +1882,7 @@ function closePlayer() {
   nextTrackIndex = null
   isSeeking = false
   audioError.value = false
+  chapterMissing.value = false
   if (audio) {
     audio.pause()
     audio.src = ''
@@ -1912,7 +1935,7 @@ function retryAudio() {
   }
   if (!currentBook.value) return
   // The list of chapters never came
-  if (!tracks.value.length) return void loadBook(currentBook.value)
+  if (!tracks.value.length || chapterMissing.value) return void loadBook(currentBook.value)
   // The address is asked again: the first one may have been taken without a connection
   const place = pendingPosition?.position ?? currentTime.value
   void openTrack(currentTrackIndex.value, Number.isFinite(place) ? place : -CHAPTER_END, true)
@@ -1920,6 +1943,7 @@ function retryAudio() {
 
 function skipErrorTrack() {
   audioError.value = false
+  if (chapterMissing.value) return void playTrack(0)
   nextTrack()
 }
 
@@ -1946,6 +1970,7 @@ export function usePlayer() {
 
     // Computed
     playbackErrorKey,
+    chapterMissing,
     currentTrack,
     totalDuration,
     totalElapsed,

@@ -362,6 +362,7 @@ export default {
     tracksLoadError: 'Failed to load tracks',
     playbackError: 'Playback error',
     unavailableOffline: 'Not available offline',
+    chapterMissing: 'This chapter is not here',
     retry: 'Retry',
     skipChapter: 'Skip',
     listened: 'listened',

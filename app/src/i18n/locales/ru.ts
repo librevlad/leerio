@@ -362,6 +362,7 @@ export default {
     tracksLoadError: 'Не удалось загрузить треки',
     playbackError: 'Ошибка воспроизведения',
     unavailableOffline: 'Недоступно офлайн',
+    chapterMissing: 'Этой главы здесь нет',
     retry: 'Повторить',
     skipChapter: 'Пропустить',
     listened: 'прослушано',
