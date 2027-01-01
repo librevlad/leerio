@@ -192,6 +192,7 @@ vi.stubGlobal('Audio', function () {
 import { computed } from 'vue'
 import { bookRate, saveBookRate } from '../utils/listeningPreferences'
 import { useFileScanner } from './useFileScanner'
+import i18n from '../i18n'
 import { api } from '../api'
 import {
   forgetPlaceElsewhere,
@@ -1591,6 +1592,7 @@ describe('position across switches', () => {
       const far = { track_index: index, position: 900, filename: '08.mp3', updated: there.updated, by: 'another' }
       vi.mocked(api.getPlaybackPosition).mockResolvedValue(far)
       answers(far)
+      outside.offer.mockClear()
       mockAudio.play.mockClear()
       await usePlayer().loadBook(book(FOLDER, 'Кобзар'))
       return far
@@ -1599,8 +1601,19 @@ describe('position across switches', () => {
     it.each([1, 7])('the chapter %i is not here: no other one plays by itself, and the place waits', async (index) => {
       const p = usePlayer()
       const { updated, track_index, position, filename } = await missing(index)
-      expect([p.audioError.value, p.playbackErrorKey.value]).toEqual([true, 'player.chapterMissing'])
-      expect(p.chapterMissing.value).toBe(index + 1)
+      expect(p.audioError.value).toBe(true)
+      expect(p.chapterMissing.value).toBeTruthy()
+      expect(p.currentTrack.value).toBeNull()
+      // Nothing of the chapter before is left to sound from the lock screen or the headset
+      expect(mockAudio.src).toBe('')
+      p.seek(20)
+      p.skipForward()
+      p.skipBackward()
+      p.nextTrack()
+      p.prevTrack()
+      p.endSeek(300)
+      expect([p.currentTime.value, p.chapterMissing.value !== '']).toEqual([0, true])
+      expect(outside.offer).not.toHaveBeenCalled()
       expect(resumePosition(FOLDER)).toBeNull()
       p.togglePlay()
       await vi.advanceTimersByTimeAsync(6000)
@@ -1619,7 +1632,7 @@ describe('position across switches', () => {
       await vi.advanceTimersByTimeAsync(0)
       mockAudio._emit('loadedmetadata')
       p.isLoading.value = false
-      expect([p.chapterMissing.value, p.currentTrackIndex.value]).toEqual([0, 0])
+      expect([p.chapterMissing.value, p.currentTrackIndex.value]).toEqual(['', 0])
       await listen(6)
       expect(sentLast()).toMatchObject({ track_index: 0, former: { track_index: 7, position: 900 } })
       expect(sentLast().seen).toBeUndefined()
@@ -2290,7 +2303,7 @@ describe('the end of a chapter and of the book', () => {
       outside.isOnline.value = false
       p.nextTrack()
       await vi.waitFor(() => expect(p.audioError.value).toBe(true))
-      expect(p.playbackErrorKey.value).toBe('player.unavailableOffline')
+      expect(p.playbackErrorText.value).toBe(i18n.global.t('player.unavailableOffline'))
     })
   })
 

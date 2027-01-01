@@ -108,9 +108,7 @@ async function saveBookmarkChange(change: () => Promise<void>, done?: string, un
 
 function deleteBookmark(bm: Bookmark) {
   const bookId = currentBook.value?.id
-  const undo = () => {
-    if (currentBook.value?.id === bookId) void saveBookmarkChange(() => add(bm.track, bm.time, bm.note))
-  }
+  const undo = () => void saveBookmarkChange(() => add(bm.track, bm.time, bm.note, bookId))
   return saveBookmarkChange(() => remove(bm), t('player.bookmarkDeleted'), undo)
 }
 

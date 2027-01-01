@@ -23,7 +23,7 @@ import {
   serverHere,
 } from '../utils/serverNumbers'
 import { mergeList, mergeText } from '../utils/merge'
-import { portablePlace } from '../utils/places'
+import { chapterHere, portablePlace } from '../utils/places'
 import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
 import { useOfflineCache } from './useOfflineCache'
@@ -791,12 +791,25 @@ export function useLocalData() {
    * the chapter that followed. `files`, in the new order, where places have their names: a place that came from
    * the server may already be by that order. Returns the way back.
    */
-  async function moveChapters(bookId: string, order: number[], files: string[] = []): Promise<() => Promise<void>> {
+  async function moveChapters(
+    bookId: string,
+    order: number[],
+    files: string[] = [],
+    before?: string[],
+  ): Promise<() => Promise<void>> {
     const placeOf = new Map(order.map((from, to) => [from, to]))
     function movedPlace(place: PlaybackPosition): PlaybackPosition {
-      const { track_index: was, filename, finished, former } = place
-      const next = [...placeOf.keys()].filter((index) => index > was).sort((a, b) => a - b)[0]
-      const now = filename && files.includes(filename) ? files.indexOf(filename) : placeOf.get(was)
+      const { filename, finished, former } = place
+      const was = before
+        ? chapterHere(
+            place,
+            before.map((name) => ({ filename: name })),
+          )
+        : place.track_index
+      // In a chapter this device never had: it still waits for its file
+      if (was === undefined && !files.includes(filename!)) return place
+      const next = [...placeOf.keys()].filter((index) => index > was!).sort((a, b) => a - b)[0]
+      const now = filename && files.includes(filename) ? files.indexOf(filename) : placeOf.get(was!)
       const track_index = now ?? placeOf.get(next ?? -1) ?? 0
       const moved = {
         ...place,

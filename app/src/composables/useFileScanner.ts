@@ -141,7 +141,8 @@ export function useFileScanner() {
 
             if (existing) {
               // A folder that could not be read whole says nothing about the files that are gone
-              if (isWhole && tracks.length) await noteChange(existing, tracks, sizeBytes)
+              const change = isWhole && tracks.length ? await changeOf(existing, tracks, sizeBytes) : undefined
+              if (change) folderChanges.value.push(change)
               continue
             }
 
@@ -180,12 +181,20 @@ export function useFileScanner() {
     }
   }
 
-  async function noteChange(book: FsBookMeta, files: FsTrack[], sizeBytes: number) {
+  /** What is in the folder of a book now, when that is not what the book has */
+  async function folderChange(id: string): Promise<FolderChange | undefined> {
+    const book = fsBooks.value[id]
+    if (!isNative || !book || AUDIO_EXT.test(book.folderPath)) return undefined
+    const { tracks, sizeBytes, isWhole } = await scanFolder(book.folderPath)
+    return isWhole && tracks.length ? changeOf(book, tracks, sizeBytes) : undefined
+  }
+
+  async function changeOf(book: FsBookMeta, files: FsTrack[], sizeBytes: number): Promise<FolderChange | undefined> {
     const order = folderOrder(book.tracks, files)
     const isSame = files.length === book.tracks.length && files.every((f, i) => f.path === book.tracks[i]!.path)
-    if (isSame) return
+    if (isSame) return undefined
     const gone = book.tracks.filter(({ path }) => !files.some((file) => file.path === path))
-    for (const { path } of gone) if ((await folderState(path)) !== 'missing') return
+    for (const { path } of gone) if ((await folderState(path)) !== 'missing') return undefined
     const names = chapterFileNames(book.tracks.map(({ path }) => path))
     const tracks = files.map((file, index) => {
       const known = book.tracks[order[index]!]
@@ -194,7 +203,7 @@ export function useFileScanner() {
       if (known.path === file.path) return { ...known, index, filename: isNamed ? known.filename : file.filename }
       return { ...file, duration: known.duration, ...(isNamed && { filename: known.filename }) }
     })
-    folderChanges.value.push({ book: { ...book, tracks, sizeBytes, edition: undefined }, order })
+    return { book: { ...book, tracks, sizeBytes, edition: undefined }, order }
   }
 
   function abortScan() {
@@ -370,6 +379,8 @@ export function useFileScanner() {
     addFsBooks,
     saveFsBook,
     folderChanges,
+    folderChange,
+    isFileGone: async (path: string) => isNative && (await folderState(path)) === 'missing',
     editFsBook,
     removeFsBook,
     linkToCloud,

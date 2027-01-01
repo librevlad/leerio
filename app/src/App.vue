@@ -24,7 +24,7 @@ import { IconX } from './components/shared/icons'
 import { STORAGE } from './constants/storage'
 import { ApiError } from './utils/apiError'
 import { deviceBook } from './utils/deviceBook'
-import { errorText, protocolTransitionText } from './utils/errorText'
+import { errorText } from './utils/errorText'
 import { pageEntered } from './utils/pageScroll'
 import { breaksScreen, isActionError } from './utils/screenError'
 import { nativeEnabled } from './utils/nativePlayback'
@@ -43,6 +43,14 @@ const { load: loadCategories } = useCategories()
 useSync()
 const route = useRoute()
 const router = useRouter()
+
+const STORE_PAGE = 'https://play.google.com/apps/testing/com.leerio.app'
+
+/** The app gets its new version from the store, the site with the page */
+function update() {
+  if (downloads.isNative.value) window.open(STORE_PAGE, '_system')
+  else window.location.reload()
+}
 
 const isMobileWeb = computed(() => !downloads.isNative.value && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent))
 const showApkBanner = computed(() => isMobileWeb.value && !apkBannerDismissed.value)
@@ -303,15 +311,21 @@ onUnmounted(() => {
       <!-- The page starts below the offline bar -->
       <div v-if="!isOnline && !downloads.isNative.value" class="h-7" />
 
-      <p
+      <div
         v-if="protocolMismatch"
         role="status"
-        class="mx-4 my-2 rounded-lg px-3 py-2 text-sm text-(--t1)"
+        class="mx-4 my-2 flex items-center gap-3 rounded-lg py-1 pr-1 pl-3 text-sm text-(--t1)"
         style="background: var(--accent-bg)"
         data-testid="protocol-transition"
       >
-        {{ protocolTransitionText() }}
-      </p>
+        <span class="min-w-0 flex-1">{{ t('errors.tooOld') }}</span>
+        <button
+          class="min-h-11 shrink-0 rounded-lg border-0 bg-transparent px-3 text-[12px] font-bold text-(--accent)"
+          @click="update"
+        >
+          {{ t('errors.update') }}
+        </button>
+      </div>
 
       <!-- APK install banner (mobile web only) -->
       <div
@@ -324,7 +338,7 @@ onUnmounted(() => {
           <p class="text-[12px] font-semibold text-(--t1)">{{ t('book.installApp') }}</p>
         </div>
         <a
-          href="https://play.google.com/apps/testing/com.leerio.app"
+          :href="STORE_PAGE"
           class="shrink-0 rounded-lg border-0 px-3 py-1.5 text-[12px] font-bold text-white no-underline"
           style="background: var(--gradient-accent)"
         >

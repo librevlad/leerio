@@ -66,6 +66,16 @@ async function mountChapters(b: Book) {
 }
 
 describe('BookChapters', () => {
+  it('the length of the book is said once all its chapters are known', async () => {
+    const w = await mountChapters(book('lb:b', 'Две части'))
+    await flushPromises()
+    expect(w.text()).toContain('book.totalDuration 2 common.unitMin')
+    local['lb:c'] = { tracks: [...local['lb:b']!.tracks, { filename: '03.mp3', duration: 0 }] }
+    await w.setProps({ book: book('lb:c', 'Три части') })
+    await flushPromises()
+    expect(w.text()).not.toContain('book.totalDuration')
+  })
+
   it("shows the book's own chapters", async () => {
     const w = await mountChapters(book('lb:a', 'Три главы'))
     await flushPromises()

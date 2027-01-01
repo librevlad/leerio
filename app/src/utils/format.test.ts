@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatSize, formatSizeMB, formatRemaining, trackDisplayName, titleInitial } from './format'
+import { formatLength, formatSize, formatSizeMB, formatRemaining, trackDisplayName, titleInitial } from './format'
 
 const t = (key: string) => {
   const map: Record<string, string> = {
@@ -62,6 +62,15 @@ describe('formatSizeMB', () => {
   it('treats NaN as 0', () => {
     expect(formatSizeMB(NaN, t)).toBe('0.0 МБ')
   })
+})
+
+describe('formatLength', () => {
+  it.each([
+    [45 * 60, '45 мин'],
+    [3599, '1ч'],
+    [2 * 3600 - 20, '2ч'],
+    [3900, '1ч 5м'],
+  ])('%i seconds', (seconds, text) => expect(formatLength(seconds, t)).toBe(text))
 })
 
 describe('formatRemaining', () => {

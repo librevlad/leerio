@@ -19,6 +19,7 @@ vi.mock('@capacitor/filesystem', () => ({
 const player = vi.hoisted(() => ({
   currentBook: { value: null as unknown },
   currentTrackIndex: { value: 0 },
+  chapterMissing: { value: '' },
   closePlayer: vi.fn(),
   reorderTracks: vi.fn(),
 }))
@@ -30,6 +31,7 @@ const FOLDER = 'Audiobooks/Кобзар'
 const local = useLocalData()
 const scanner = useFileScanner()
 let apply: () => ReturnType<ReturnType<typeof useFolderChanges>['applyFolderChanges']>
+let follow: (id: string) => Promise<void>
 
 /** `unreadable`: a folder inside that gives no answer */
 function folder(files: string[], unreadable = false) {
@@ -62,6 +64,8 @@ beforeEach(async () => {
   localStorage.clear()
   delete scanner.fsBooks.value[ID]
   player.currentBook.value = null
+  player.currentTrackIndex.value = 0
+  player.chapterMissing.value = ''
   folder(['1.mp3', '2.mp3', '3.mp3'])
   scanner.addFsBooks(await scanner.scan())
   for (const mark of await local.storedMarks()) await local.dropMark(mark)
@@ -69,7 +73,10 @@ beforeEach(async () => {
     await local.saveMark({ id: track, bookId: ID, track, time: 5, note: `в ${track + 1}.mp3`, ts: '' })
   }
   localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ track_index: 2, position: 40, filename: '3.mp3' }))
-  mount({ setup: () => ((apply = useFolderChanges().applyFolderChanges), () => null) }, { global: { plugins: [i18n] } })
+  mount(
+    { setup: () => (({ applyFolderChanges: apply, followFolder: follow } = useFolderChanges()), () => null) },
+    { global: { plugins: [i18n] } },
+  )
 })
 
 describe('the folder of a book has changed', () => {
@@ -135,6 +142,33 @@ describe('the folder of a book has changed', () => {
     expect(await rescan(['1.mp3'], true)).toEqual([])
     expect(await rescan([])).toEqual([])
     expect(names()).toHaveLength(3)
+  })
+
+  it('the place in a chapter this phone never had waits for it, and the file that came is found', async () => {
+    const far = { track_index: 7, position: 40, filename: '8.mp3' }
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify(far))
+    await rescan(['1.mp3', '2.mp3', '3.mp3', '4.mp3'])
+    expect(place()).toEqual(far)
+
+    player.currentBook.value = { id: ID }
+    player.chapterMissing.value = '8'
+    folder(['1.mp3', '2.mp3', '3.mp3', '4.mp3', '8.mp3'])
+    await follow(ID)
+    expect(names()).toHaveLength(5)
+    expect(place()).toMatchObject({ track_index: 4, position: 40 })
+    expect(player.closePlayer).not.toHaveBeenCalled()
+  })
+
+  it('the chapter in the player is renamed: the player gets its new file; gone: nothing is taken away', async () => {
+    player.currentBook.value = { id: ID }
+    player.currentTrackIndex.value = 1
+    folder(['1.mp3', '3.mp3'])
+    await follow(ID)
+    expect(names()).toHaveLength(3)
+    folder(['1.mp3', 'Глава 2.mp3', '3.mp3'])
+    await follow(ID)
+    expect(names()).toEqual(['1.mp3', '3.mp3', 'Глава 2.mp3'])
+    expect(player.reorderTracks).toHaveBeenCalledWith(ID, [0, 2, 1], expect.any(Array))
   })
 
   it('full storage: everything stays as it was', async () => {

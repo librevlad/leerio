@@ -321,9 +321,9 @@ function another() {
     <input ref="fileInput" type="file" class="hidden" @change="onFile" />
 
     <!-- Header -->
-    <div class="mb-6 flex items-center gap-3">
+    <div class="mb-6 flex items-center gap-1">
       <button
-        class="flex items-center text-(--t3) hover:text-(--t1)"
+        class="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center text-(--t3) hover:text-(--t1)"
         :aria-label="t('common.back')"
         @click="router.back()"
       >

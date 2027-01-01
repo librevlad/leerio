@@ -270,28 +270,13 @@ test.describe('fs: Book Detail', () => {
     await expect(page.locator('button:has-text("Слушать")')).toBeVisible()
   })
 
-  test('shows cloud upload button for fs: books', async ({ page }) => {
+  test('cloud upload is not offered on the free plan', async ({ page }) => {
     await page.goto('/library')
     await injectFsBooks(page)
 
     await page.goto('/book/fs:Толстой - Война и мир')
-    await expect(page.locator('h1:has-text("Война и мир")')).toBeVisible({ timeout: 10_000 })
-
-    // Cloud upload button visible
-    await expect(page.locator('button:has-text("Загрузить в облако")')).toBeVisible()
-  })
-
-  test('cloud upload triggers paywall for free user', async ({ page }) => {
-    await page.goto('/library')
-    await injectFsBooks(page)
-
-    await page.goto('/book/fs:Толстой - Война и мир')
-    await expect(page.locator('h1:has-text("Война и мир")')).toBeVisible({ timeout: 10_000 })
-
-    await page.locator('button:has-text("Загрузить в облако")').click()
-
-    // Paywall modal should appear
-    await expect(page.getByRole('heading', { name: 'Оплата сейчас недоступна' })).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('button:has-text("Слушать")')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('button:has-text("Загрузить в облако")')).not.toBeVisible()
   })
 
   test('synced fs: book shows "In cloud" badge', async ({ page }) => {

@@ -188,6 +188,25 @@ describe('fullscreen player', () => {
     expect(await marks()).toEqual([[1, 30]])
   })
 
+  it('a deleted bookmark comes back to its book when another one is open by then', async () => {
+    const { toasts } = useToast()
+    await phone('add-bookmark').trigger('click')
+    await settled()
+    await w.get('[data-testid="open-bookmarks"]').trigger('click')
+    await w.get('button[aria-label="Изменить закладку"]').trigger('click')
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Удалить')!
+      .trigger('click')
+    await settled()
+    expect(await useLocalData().getBookmarks(book.id)).toEqual([])
+    player.currentBook.value = { ...book, id: 'lb:another' }
+    toasts.value.filter(({ action }) => action).pop()!.action!.run()
+    await settled()
+    expect((await useLocalData().getBookmarks(book.id)).map((b) => [b.track, b.time])).toEqual([[1, 30]])
+    expect(await useLocalData().getBookmarks('lb:another')).toEqual([])
+  })
+
   it('the button for sharing is labelled with one word', () => {
     expect(w.get('button[title]').attributes()).toMatchObject({ title: 'Поделиться', 'aria-label': 'Поделиться' })
   })

@@ -12,7 +12,7 @@ const SHOWN_MS = 2000
 export function useBookmarkHere() {
   const { t } = useI18n()
   const toast = useToast()
-  const { currentBook, currentTrackIndex, currentTime, playbackRate, isLoading } = usePlayer()
+  const { currentBook, chapterMissing, currentTrackIndex, currentTime, playbackRate, isLoading } = usePlayer()
   const list = useBookmarks(computed(() => currentBook.value?.id))
 
   /** The place is marked: shown for a moment after a press */
@@ -38,21 +38,19 @@ export function useBookmarkHere() {
   const saving = new Set<{ book: string; track: number; time: number }>()
 
   async function addHere() {
-    if (!currentBook.value || isLoading.value) return
+    if (!currentBook.value || isLoading.value || chapterMissing.value) return
     const here = { book: currentBook.value.id, track: currentTrackIndex.value, time: currentTime.value }
-    if (!list.loaded.value) await list.ensureLoaded()
-    if (currentBook.value?.id !== here.book) return
+    const marks = await list.marksOf(here.book).catch(() => [])
+    const isHere = () => currentBook.value?.id === here.book
     const near = (b: { track: number; time: number }) =>
       b.track === here.track && Math.abs(b.time - here.time) < SAME_SPOT * playbackRate.value
-    if (list.bookmarks.value.some(near) || [...saving].some((mark) => mark.book === here.book && near(mark)))
-      return showMarked()
+    if (marks.some(near) || [...saving].some((mark) => mark.book === here.book && near(mark)))
+      return isHere() && showMarked()
     saving.add(here)
     try {
-      await list.add(here.track, here.time)
-      if (currentBook.value?.id === here.book) {
-        showMarked()
-        toast.success(t('player.bookmarkAdded'))
-      }
+      await list.add(here.track, here.time, '', here.book)
+      if (isHere()) showMarked()
+      toast.success(t('player.bookmarkAdded'))
     } catch {
       toast.error(t('player.bookmarkError'))
     } finally {

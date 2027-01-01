@@ -91,31 +91,21 @@ beforeEach(() => {
 })
 
 describe('App', () => {
-  it('protocol transition is localized, non-modal, and leaves the library usable', async () => {
+  it('a server that needs a newer app: the bar says so with a button, and the library stays', async () => {
     const w = await openApp('/my-library')
     expect(w.find('[data-testid="protocol-transition"]').exists()).toBe(false)
     protocolMismatch.value = true
     await flushPromises()
-    for (const locale of ['ru', 'uk', 'en'] as const) {
-      i18n.global.locale.value = locale
-      await flushPromises()
-      const banner = w.get('[data-testid="protocol-transition"]')
-      expect(banner.attributes('role')).toBe('status')
-      expect(banner.text()).toBe(
-        [
-          i18n.global.t('errors.protocolTransition'),
-          i18n.global.t('errors.protocolLocal'),
-          i18n.global.t('errors.protocolUpdate'),
-        ].join(' '),
-      )
-      expect(banner.text()).not.toContain('errors.protocolTransition')
-      expect(w.find('#page').exists()).toBe(true)
-    }
+    const bar = w.get('[data-testid="protocol-transition"]')
+    expect(bar.attributes('role')).toBe('status')
+    expect(bar.text()).toBe('Обновите Leerio: сервер работает только с новой версиейОбновить')
+    expect(w.find('#page').exists()).toBe(true)
     protocolMismatch.value = false
     await flushPromises()
     expect(w.find('[data-testid="protocol-transition"]').exists()).toBe(false)
     w.unmount()
   })
+
   it('the mini player starts where the side menu ends', async () => {
     isPlayerVisible.value = true
     currentBook.value = { id: 'lb:1', title: 'Своя' } as Book

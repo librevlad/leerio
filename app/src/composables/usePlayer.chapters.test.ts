@@ -251,7 +251,7 @@ describe('chapters of a book of the server', () => {
     app = await openApp()
     await app.player.loadBook(book)
     await flushPromises()
-    expect(app.player.chapterMissing.value).toBe(1)
+    expect(app.player.chapterMissing.value).toBe('04. d')
     await app.player.playTrack(1)
     await flushPromises()
     expect(playing(app)).toEqual([1, '02. b.mp3'])

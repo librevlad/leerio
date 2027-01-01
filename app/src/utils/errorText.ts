@@ -40,17 +40,11 @@ function causeOf(e: unknown): number | 'noServer' | undefined {
   return undefined
 }
 
-/** Three short messages, always kept together during the client/server transition. */
-export function protocolTransitionText(): string {
-  const { t } = i18n.global
-  return [t('errors.protocolTransition'), t('errors.protocolLocal'), t('errors.protocolUpdate')].join(' ')
-}
-
 /** What the person reads when something failed: never the words of the server or of the browser */
 export function errorText(e: unknown, action?: keyof typeof ACTIONS): string {
   const { t } = i18n.global
   if (e instanceof DOMException && e.name === 'QuotaExceededError') return t('errors.noSpace')
-  if (isProtocolMismatch(e)) return protocolTransitionText()
+  if (isProtocolMismatch(e)) return t('errors.tooOld')
   const cause = causeOf(e)
   if (cause === undefined) return t('errors.unknown')
   const causes: Causes = action ? ACTIONS[action] : {}

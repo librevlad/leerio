@@ -13,6 +13,7 @@ import {
   IconSkipBack,
   IconSkipForward,
 } from '../components/shared/icons'
+import PlaybackError from '../components/player/PlaybackError.vue'
 import AppToast from '../components/layout/AppToast.vue'
 import { useBookmarkHere } from '../composables/useBookmarkHere'
 
@@ -81,6 +82,8 @@ function exit() {
         <IconX :size="20" style="color: rgba(255, 255, 255, 0.6)" />
       </button>
     </div>
+
+    <PlaybackError class="mx-auto px-6" />
 
     <!-- Center: Huge playback controls -->
     <div

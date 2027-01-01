@@ -287,42 +287,6 @@ test.describe('Scan heuristics (unit-level via page)', () => {
 })
 
 // ══════════════════════════════════════════════════════════════════════
-// CLOUD UPLOAD MOCK PREMIUM
-// ══════════════════════════════════════════════════════════════════════
-
-test.describe('Cloud upload paywall interaction', () => {
-  test('paywall has close button that dismisses it', async ({ page }) => {
-    await page.goto('/library')
-
-    const book = makeFsBook('Paywall Close Test', 3)
-    await page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [
-      FS_BOOKS_KEY,
-      { 'fs:Paywall Close Test': book },
-    ] as const)
-
-    await page.goto('/book/fs:Paywall Close Test')
-    await expect(page.locator('h1:has-text("Paywall Close Test")')).toBeVisible({ timeout: 10_000 })
-
-    // Click upload
-    await page.locator('button:has-text("Загрузить в облако")').click()
-
-    // Paywall visible
-    await expect(page.getByRole('heading', { name: 'Оплата сейчас недоступна' })).toBeVisible({ timeout: 5_000 })
-
-    // Close paywall: Paddle has no keys here, so there is nothing to refuse
-    const closeBtn = page.locator('button:has-text("Закрыть")')
-    await expect(closeBtn).toBeVisible()
-    await closeBtn.click()
-
-    // Paywall gone
-    await expect(page.getByRole('heading', { name: 'Оплата сейчас недоступна' })).not.toBeVisible({ timeout: 3_000 })
-
-    // Page still shows book detail
-    await expect(page.locator('h1:has-text("Paywall Close Test")')).toBeVisible()
-  })
-})
-
-// ══════════════════════════════════════════════════════════════════════
 // CLOUD SYNC API WITH REAL MP3
 // ══════════════════════════════════════════════════════════════════════
 

@@ -122,7 +122,7 @@ async function openCheckout() {
       <div v-if="open" class="fixed inset-0 z-[200] flex items-center justify-center p-4">
         <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="emit('close')" />
         <div
-          class="relative w-full max-w-sm rounded-2xl p-6 text-center"
+          class="relative max-h-full w-full max-w-sm overflow-y-auto overscroll-contain rounded-2xl p-6 text-center"
           style="background: var(--card); border: 1px solid var(--border)"
         >
           <div

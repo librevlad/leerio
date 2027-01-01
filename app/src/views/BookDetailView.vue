@@ -3,7 +3,13 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
-import { formatSizeMB, formatTime, formatRemaining as _formatRemaining, titleInitial } from '../utils/format'
+import {
+  formatLength,
+  formatSizeMB,
+  formatTime,
+  formatRemaining as _formatRemaining,
+  titleInitial,
+} from '../utils/format'
 import type { Book, BookDetails, BookStatusValue } from '../types'
 import BookActions from '../components/book/BookActions.vue'
 import BookChapters from '../components/book/BookChapters.vue'
@@ -21,7 +27,6 @@ import {
 } from '../components/shared/icons'
 import ProgressBar from '../components/shared/ProgressBar.vue'
 import EditBookDialog from '../components/book/EditBookDialog.vue'
-import PaywallModal from '../components/shared/PaywallModal.vue'
 import { usePlayer, formerPosition, resumePosition, takeRemotePosition } from '../composables/usePlayer'
 import { useDownloads } from '../composables/useDownloads'
 import { useNetwork } from '../composables/useNetwork'
@@ -85,7 +90,6 @@ watch(
 
 const isPremium = computed(() => user.value?.plan === 'premium')
 
-const showPaywall = ref(false)
 const cloudUploading = ref(false)
 const cloudProgress = ref(0)
 const identifying = ref(false)
@@ -295,13 +299,6 @@ async function markListening() {
   }
 }
 
-function formatDuration(hours: number | undefined): string {
-  if (!hours) return ''
-  const h = Math.floor(hours)
-  const m = Math.round((hours - h) * 60)
-  return h > 0 ? `${h}${t('common.unitH')} ${m}${t('common.unitM')}` : `${m} ${t('common.unitMin')}`
-}
-
 function formatRemaining(totalHours: number, progress: number): string {
   return _formatRemaining(totalHours, progress, t)
 }
@@ -328,10 +325,6 @@ async function enableEditionSync() {
 }
 
 async function cloudUpload() {
-  if (!isPremium.value) {
-    showPaywall.value = true
-    return
-  }
   if (!book.value || cloudUploading.value) return
 
   const fsBook = getFsBook(book.value.id)
@@ -541,7 +534,7 @@ watch(() => route.params.id, loadBook)
             </div>
 
             <button
-              v-else-if="copiesKnown || !wasSent"
+              v-else-if="isPremium && (copiesKnown || !wasSent)"
               v-ripple
               class="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.05] px-4 py-3 text-[13px] font-semibold text-(--t1)"
               :disabled="cloudUploading"
@@ -558,11 +551,9 @@ watch(() => route.params.id, loadBook)
             </button>
           </div>
 
-          <PaywallModal :open="showPaywall" @close="showPaywall = false" />
-
           <!-- Meta (desktop) -->
           <div class="mt-4 hidden space-y-2 border-t border-white/[0.04] pt-4 text-[12px] text-(--t3) lg:block">
-            <p v-if="book.duration_hours">{{ formatDuration(book.duration_hours) }}</p>
+            <p v-if="book.duration_hours">{{ formatLength(book.duration_hours * 3600, t) }}</p>
             <p v-if="book.mp3_count">{{ t('book.tracks', book.mp3_count) }}</p>
             <p v-if="book.size_mb">{{ formatSizeMB(book.size_mb, t) }}</p>
           </div>
@@ -595,7 +586,7 @@ watch(() => route.params.id, loadBook)
 
             <!-- Meta (mobile only) -->
             <div class="mt-4 flex gap-3 text-[12px] text-(--t3) lg:hidden">
-              <span v-if="book.duration_hours">{{ formatDuration(book.duration_hours) }}</span>
+              <span v-if="book.duration_hours">{{ formatLength(book.duration_hours * 3600, t) }}</span>
               <span v-if="book.mp3_count">{{ t('book.tracks', book.mp3_count) }}</span>
               <span v-if="book.size_mb">{{ formatSizeMB(book.size_mb, t) }}</span>
             </div>

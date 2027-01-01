@@ -41,14 +41,38 @@ export function isFileHere({ filename }: Spot, tracks: File[]): boolean {
 
 const numbersIn = (name: string) => (stripAudioExtension(name).match(/\d+/g) ?? []).map(Number)
 
-/** Whether the file of that number is the one of the place under another name: "05.mp3" and "Chapter 5.mp3" */
-function isRenamed(filename: string, names: string[], index: number): boolean {
-  const was = numbersIn(filename)
-  const all = names.map(numbersIn)
-  const now = all[index]!
-  if (names.length === 1) return !was.length || !now.length || now.some((n) => was.includes(n))
+/** A name without what copying and converting change in it: "Дорога (1).MP3" and "дорога.m4a" */
+const plainName = (name: string) =>
+  stripAudioExtension(name)
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/\s*\(\d+\)$/, '')
+    .trim()
+
+/** How the files are named: "05", "Chapter 5", "05 - Road" */
+const styleOf = (name: string) =>
+  [/^\d/, /\d/, /\p{L}/u].map((part) => part.test(stripAudioExtension(name).trim())).join()
+
+/**
+ * Whether the file of that number is the one of the place under another name: "05.mp3" and "Chapter 5.mp3".
+ * `isMoved`: the number says nothing, only the names do
+ */
+function isRenamed(filename: string, names: string[], index: number, isMoved = false): boolean {
+  const was = plainName(filename)
+  const now = plainName(names[index]!)
+  if (was === now) return true
+  const [before, after] = [numbersIn(was), numbersIn(now)]
+  const pattern = (name: string) => name.replace(/\d+/g, '#')
+  // "03 - Chapter 3" in place of "02 - Chapter 2": the same names, another chapter
+  if (pattern(was) === pattern(now)) return before.join() === after.join()
+  const words = (name: string) => name.match(/\p{L}+/gu)?.join(' ')
+  if (names.length === 1 || (words(was) && words(was) === words(now))) return true
+  if (!before.length) return false
+  // All the files were given names of another kind: their order is what is left
+  if (!isMoved && !names.some((name) => styleOf(name) === styleOf(filename))) return true
   // A number in every name is the one of the book or the year
-  return now.some((n) => was.includes(n) && !all.every((numbers) => numbers.includes(n)))
+  const all = names.map(numbersIn)
+  return after.some((n) => before.includes(n) && !all.every((numbers) => numbers.includes(n)))
 }
 
 /** Its chapter among the files here, in whatever order. undefined: its file is not here, and no other stands for it */
@@ -60,6 +84,9 @@ export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
       const found = names.indexOf(filename)
       if (found >= 0) return found
     }
+    const plain = ownNames(tracks).map(plainName)
+    const same = plain.indexOf(plainName(filename))
+    if (same >= 0 && plain.indexOf(plain[same]!, same + 1) < 0) return same
   }
   if (track_index >= tracks.length) return undefined
   return !filename || isRenamed(filename, ownNames(tracks), track_index) ? track_index : undefined
@@ -76,6 +103,14 @@ export function folderOrder(before: File[], now: File[]): number[] {
     if (order.includes(index)) return
     const to = chapterHere({ track_index: index, position: 0, filename: names[index] }, now)
     if (to !== undefined && order[to] === -1) order[to] = index
+  })
+  // A new name may have another place in the order
+  const namesNow = ownNames(now)
+  const free = order.flatMap((from, to) => (from === -1 ? [to] : []))
+  before.forEach((_, index) => {
+    if (order.includes(index)) return
+    const same = free.filter((to) => order[to] === -1 && isRenamed(names[index]!, namesNow, to, true))
+    if (same.length === 1) order[same[0]!] = index
   })
   return order
 }

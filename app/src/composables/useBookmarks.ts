@@ -36,19 +36,24 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
   }
 
   /** `change` of the book that is open now, on the screen by the time it is done */
-  async function change(action: (id: string) => Promise<unknown>) {
-    if (!bookId.value) return
-    await action(bookId.value)
+  async function change(action: (id: string) => Promise<unknown>, id = bookId.value) {
+    if (!id) return
+    await action(id)
     await load()
   }
 
-  const add = (track: number, time: number, note = '') =>
-    change((id) => addBookmark({ bookId: id, track, time, note, ts: new Date().toISOString() }))
+  /** `to`: the book the mark belongs to, when another one may be open by now */
+  const add = (track: number, time: number, note = '', to?: string) =>
+    change((id) => addBookmark({ bookId: id, track, time, note, ts: new Date().toISOString() }), to)
+  const marksOf = async (id: string) => {
+    if (id === bookId.value) await ensureLoaded()
+    return id === bookId.value ? bookmarks.value : local.getBookmarks(id)
+  }
   /** `mark` as it was when the listener began to change it */
   const setNote = (mark: Bookmark, note: string) => change((id) => editBookmark({ ...mark, bookId: id }, note))
   const remove = (mark: Bookmark) => change((id) => removeBookmark({ ...mark, bookId: id }))
 
   watch([bookId, version], load, { immediate: true })
 
-  return { bookmarks, loaded, ensureLoaded, load, add, setNote, remove }
+  return { bookmarks, loaded, marksOf, load, add, setNote, remove }
 }

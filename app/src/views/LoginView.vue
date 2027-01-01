@@ -6,7 +6,7 @@ import { api } from '../api'
 import { useAuth } from '../composables/useAuth'
 import { ApiError } from '../utils/apiError'
 import { errorText } from '../utils/errorText'
-import { version } from '../../package.json'
+import { APP_VERSION } from '../constants/version'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -576,7 +576,7 @@ onMounted(() => {
       </div>
 
       <!-- Version -->
-      <p class="mt-6 text-center text-[11px] text-(--t3)">Leerio v{{ version }}</p>
+      <p class="mt-6 text-center text-[11px] text-(--t3)">Leerio v{{ APP_VERSION }}</p>
     </div>
   </div>
 </template>

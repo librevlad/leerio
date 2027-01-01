@@ -27,7 +27,7 @@ import { bookRate, saveBookRate } from '../utils/listeningPreferences'
 import { usePro } from '../composables/usePro'
 import { useWebPro } from '../composables/useWebPro'
 import { saveBackup, restoreBackup } from '../utils/backup'
-import { version } from '../../package.json'
+import { APP_VERSION } from '../constants/version'
 
 const { t } = useI18n()
 const { currentLocale, setLocale, LOCALES } = useLocale()
@@ -714,7 +714,7 @@ async function handleLogout() {
           <div class="settings-group">
             <div class="settings-row">
               <span class="settings-row-label">{{ t('settings.aboutVersion') }}</span>
-              <span class="text-[12px] text-(--t3)">{{ version }}</span>
+              <span class="text-[12px] text-(--t3)">{{ APP_VERSION }}</span>
             </div>
             <div v-if="totalBooks" class="settings-row">
               <span class="settings-row-label">{{ t('settings.aboutBooks') }}</span>

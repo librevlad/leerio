@@ -26,7 +26,12 @@ export function formatRemaining(totalHours: number, progress: number, t: (key: s
   if (!isFinite(progress)) progress = 0
   const remaining = totalHours * (1 - Math.min(100, Math.max(0, progress)) / 100)
   if (remaining < 1 / 60) return `< 1 ${t('common.unitMin')}`
-  const totalMinutes = Math.round(remaining * 60)
+  return formatLength(remaining * 3600, t)
+}
+
+/** How long it sounds: 45 min, 2h, 1h 5m */
+export function formatLength(seconds: number, t: (key: string) => string): string {
+  const totalMinutes = Math.round(seconds / 60)
   if (totalMinutes < 60) return `${totalMinutes} ${t('common.unitMin')}`
   const h = Math.floor(totalMinutes / 60)
   const m = totalMinutes % 60

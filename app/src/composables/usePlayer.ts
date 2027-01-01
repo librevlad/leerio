@@ -92,8 +92,12 @@ const hasOwnRate = ref(false)
 const sleepTimer = ref<number | null>(null)
 const isFullscreen = ref(false)
 const audioError = ref(false)
-/** The number of the chapter the book stopped in when its file is not here: the listener chooses, the place waits */
-const chapterMissing = ref(0)
+/** The name of the chapter the book stopped in when it is not here: the listener chooses, the place waits */
+const chapterMissing = ref('')
+/** The name of the chapter whose file is gone from its folder */
+const chapterGone = ref('')
+/** Screens that say what went wrong beside the buttons: no message is needed over them */
+const errorPlaces = ref(0)
 /** The last chapter has been played to its end */
 const bookFinished = ref(false)
 
@@ -213,6 +217,7 @@ function adoptNativeState(state: NativePlaybackState) {
   duration.value = state.duration
   isPlaying.value = state.playing
   isLoading.value = state.loading
+  if (state.error && !audioError.value) void findGone()
   audioError.value = state.error
   sleepTimer.value = state.sleep
   if (Number.isFinite(state.speed) && state.speed >= 0.25 && state.speed <= 4) {
@@ -338,7 +343,7 @@ function playWithFocus(a: HTMLAudioElement, token: number): Promise<void> {
 
 // ── Computed ────────────────────────────────────────────────────────────────
 
-const currentTrack = computed(() => tracks.value[currentTrackIndex.value] ?? null)
+const currentTrack = computed(() => (chapterMissing.value ? null : (tracks.value[currentTrackIndex.value] ?? null)))
 
 const totalDuration = computed(() => tracks.value.reduce((sum, t) => sum + t.duration, 0))
 
@@ -477,7 +482,7 @@ function ensureAudio(): HTMLAudioElement {
     audio.addEventListener('error', () => {
       if (nativeActive.value) return
       // Ignore errors from stale/empty sources (e.g. after closePlayer or rapid track switch)
-      if (!audio?.src || !currentBook.value) return
+      if (!audio?.src || !currentBook.value || chapterMissing.value) return
       trackEvent('player_error')
       failAudio()
     })
@@ -563,7 +568,7 @@ const fileName = (bookId: string, tracks: Track[], index: number) =>
 
 /** `unwatched`: it went on without this window */
 function savePosition(unwatched = false) {
-  if (!currentBook.value || !currentTrack.value || chapterMissing.value || !ownDataInPlace()) return
+  if (!currentBook.value || !currentTrack.value || !ownDataInPlace()) return
   const pending = pendingPosition?.bookId === currentBook.value.id ? pendingPosition : null
   // Don't save position 0 during loading — seek hasn't happened yet
   if (!pending && isLoading.value && currentTime.value === 0) return
@@ -878,10 +883,22 @@ function openSource(a: HTMLAudioElement, src: string): boolean {
   return false
 }
 
-const playbackErrorKey = computed(() => {
-  if (chapterMissing.value) return 'player.chapterMissing'
-  return useNetwork().isOnline.value ? 'player.loadError' : 'player.unavailableOffline'
+const playbackErrorText = computed(() => {
+  const name = chapterMissing.value || chapterGone.value
+  if (name) return t('player.chapterMissing', { name })
+  return t(useNetwork().isOnline.value ? 'player.loadError' : 'player.unavailableOffline')
 })
+
+/** The file may have been deleted or renamed in its folder */
+async function findGone() {
+  chapterGone.value = ''
+  const index = currentTrackIndex.value
+  const track = currentTrack.value
+  if (!currentBook.value?.id.startsWith('fs:') || !track?.path) return
+  if ((await useFileScanner().isFileGone(track.path)) && currentTrack.value === track) {
+    chapterGone.value = chapterTitle(track.filename, index)
+  }
+}
 
 /** The open player names the error next to Retry; elsewhere a message does */
 function failAudio() {
@@ -890,7 +907,9 @@ function failAudio() {
   isPlaying.value = false
   stopSaveTimer()
   stopPlaybackIntent()
-  if (!isFullscreen.value) toast.error(t(playbackErrorKey.value, { n: chapterMissing.value }))
+  void findGone().then(() => {
+    if (audioError.value && !isFullscreen.value && !errorPlaces.value) toast.error(playbackErrorText.value)
+  })
 }
 
 /** A source that failed to load is reported by the audio itself */
@@ -1172,10 +1191,16 @@ function startAt(a: HTMLAudioElement, seekPos: number, autoplay: boolean, opId: 
   }
 }
 
-/** The chapter of that number is not here: the player says so and waits for another one to be chosen */
-function sayMissing(number: number) {
-  chapterMissing.value = number
+/** The chapter is not here: the player says so, and nothing sounds until another one is chosen */
+function sayMissing({ filename = '', track_index }: Pick<Spot, 'filename' | 'track_index'>) {
+  chapterMissing.value = chapterTitle(filename, track_index)
   pendingPosition = null
+  nextTrackUrl = null
+  nextTrackIndex = null
+  if (audio) {
+    audio.pause()
+    audio.src = ''
+  }
   currentTime.value = 0
   duration.value = 0
   failAudio()
@@ -1191,7 +1216,7 @@ function settleChapter(bookId: string, isChosen: boolean): boolean {
   if (!place) return true
   const files = tracks.value
   if (!here(bookId, place)) {
-    if (!isChosen) sayMissing(place.track_index + 1)
+    if (!isChosen) sayMissing(place)
     else keepPlace(bookId, apartFrom(place))
     return isChosen
   }
@@ -1246,7 +1271,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   chaptersOf = ''
   isLoading.value = true
   audioError.value = false
-  chapterMissing.value = 0
+  chapterMissing.value = ''
   currentBook.value = book
   if (startTrackIndex !== undefined) chosenIn = book.id
   bookFinished.value = false
@@ -1395,7 +1420,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
           const chosen = startTrackIndex ?? 0
           if (startTrackIndex !== undefined) startTrackIndex = order.indexOf(chosen)
           tracks.value = res.tracks
-          if (startTrackIndex === -1) return sayMissing(chosen + 1)
+          if (startTrackIndex === -1) return sayMissing({ track_index: chosen })
         } else {
           tracks.value = res.tracks
           // Cache for offline
@@ -1644,7 +1669,7 @@ function seekNative(time: number, index?: number) {
 }
 
 function seek(sec: number) {
-  if (!isFinite(sec)) return
+  if (!isFinite(sec) || chapterMissing.value) return
   manualPause = null
   if (nativeActive.value) {
     const target = Math.max(0, Math.min(sec, duration.value || Infinity))
@@ -1685,6 +1710,7 @@ function hasNextTrack(): boolean {
 }
 
 function nextTrack() {
+  if (chapterMissing.value) return
   if (hasNextTrack()) {
     playTrack(currentTrackIndex.value + 1)
   } else {
@@ -1701,6 +1727,7 @@ function nextTrack() {
 }
 
 function prevTrack() {
+  if (chapterMissing.value) return
   // If more than 3 sec into track, restart it; otherwise go to previous
   if (currentTime.value > 3) {
     seek(0)
@@ -1755,6 +1782,7 @@ let returnToast: number | undefined
 
 /** Before a jump the listener may not have meant: a toast names the place being left and leads back to it */
 function offerReturn() {
+  if (chapterMissing.value) return
   const { trackIndex, position } = pendingPosition ?? {
     trackIndex: currentTrackIndex.value,
     position: currentTime.value,
@@ -1777,6 +1805,7 @@ function offerPlace(trackIndex: number, position: number, goBack = () => moveTo(
 
 /** The listener chose a chapter, which plays from its start, or a bookmark at `time` */
 function jumpTo(index: number, time?: number) {
+  if (chapterMissing.value) return void playTrack(index, time)
   const sameChapter = index === currentTrackIndex.value
   if (!sameChapter || Math.abs((time ?? 0) - currentTime.value) > FAR_JUMP) offerReturn()
   if (!sameChapter || time === undefined) return void playTrack(index, time)
@@ -1789,6 +1818,7 @@ const lengthOf = (index: number) =>
   (index === currentTrackIndex.value && duration.value) || tracks.value[index]?.duration || 0
 
 function skipForward(seconds = 15) {
+  if (chapterMissing.value) return
   if (!nativeActive.value && (!audio || isLoading.value)) return
   let index = currentTrackIndex.value
   let time = currentTime.value + seconds
@@ -1810,6 +1840,7 @@ function skipForward(seconds = 15) {
 }
 
 function skipBackward(seconds = 15) {
+  if (chapterMissing.value) return
   if (!nativeActive.value && (!audio || isLoading.value)) return
   let index = currentTrackIndex.value
   let time = currentTime.value - seconds
@@ -1984,7 +2015,7 @@ function closePlayer() {
   nextTrackIndex = null
   isSeeking = false
   audioError.value = false
-  chapterMissing.value = 0
+  chapterMissing.value = ''
   if (audio) {
     audio.pause()
     audio.src = ''
@@ -2044,8 +2075,8 @@ function retryAudio() {
 }
 
 function skipErrorTrack() {
-  audioError.value = false
   if (chapterMissing.value) return void playTrack(0)
+  audioError.value = false
   nextTrack()
 }
 
@@ -2074,7 +2105,8 @@ export function usePlayer() {
     bookFinished,
 
     // Computed
-    playbackErrorKey,
+    playbackErrorText,
+    errorPlaces,
     chapterMissing,
     currentTrack,
     totalDuration,

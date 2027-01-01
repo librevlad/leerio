@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { formatTime, trackDisplayName as _trackDisplayName } from '../../utils/format'
+import { formatLength, formatTime, trackDisplayName as _trackDisplayName } from '../../utils/format'
 import { readChapters, usePlayer } from '../../composables/usePlayer'
 import { useLocalBooks } from '../../composables/useLocalBooks'
 import { useFileScanner } from '../../composables/useFileScanner'
@@ -30,12 +30,12 @@ const visibleTracks = computed(() => {
 })
 
 const totalDuration = computed(() => {
-  const total = tracks.value.reduce((sum, t) => sum + t.duration, 0)
-  if (!total) return null
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.round((total % 3600) / 60)
-  if (hours > 0) return `${hours} ${t('common.unitH')} ${minutes} ${t('common.unitMin')}`
-  return `${minutes} ${t('common.unitMin')}`
+  // A file tells its length when it is first opened: until then the sum is of a part of the book
+  if (!tracks.value.length || tracks.value.some(({ duration }) => !duration)) return null
+  return formatLength(
+    tracks.value.reduce((sum, { duration }) => sum + duration, 0),
+    t,
+  )
 })
 
 function trackName(track: Track, index: number): string {

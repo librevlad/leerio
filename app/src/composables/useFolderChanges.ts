@@ -9,7 +9,7 @@ import type { FsBookMeta } from '../types'
 
 export function useFolderChanges() {
   const { t } = useI18n()
-  const { folderChanges, saveFsBook } = useFileScanner()
+  const { folderChanges, folderChange, getFsBook, saveFsBook } = useFileScanner()
   const local = useLocalData()
   const player = usePlayer()
 
@@ -19,8 +19,9 @@ export function useFolderChanges() {
     const lost = (await local.getBookmarks(id)).filter((mark) => !order.includes(mark.track)).length
     if (lost && !confirm(t('scan.lostBookmarks', { title, n: lost }))) return false
     const isPlaying = player.currentBook.value?.id === id
-    if (isPlaying && !order.includes(player.currentTrackIndex.value)) player.closePlayer()
-    const undo = await local.moveChapters(id, order, ownNames(tracks))
+    const isOpen = isPlaying && !player.chapterMissing.value
+    if (isOpen && !order.includes(player.currentTrackIndex.value)) player.closePlayer()
+    const undo = await local.moveChapters(id, order, ownNames(tracks), ownNames(getFsBook(id)?.tracks ?? []))
     try {
       saveFsBook(book)
     } catch (error) {
@@ -42,5 +43,13 @@ export function useFolderChanges() {
     return updated
   }
 
-  return { applyFolderChanges }
+  /** The chapter in the player did not open: its file may have come back or have another name now */
+  async function followFolder(id: string): Promise<void> {
+    const change = await folderChange(id).catch(() => undefined)
+    if (!change || player.currentBook.value?.id !== id) return
+    if (!player.chapterMissing.value && !change.order.includes(player.currentTrackIndex.value)) return
+    await apply(change).catch(() => false)
+  }
+
+  return { applyFolderChanges, followFolder }
 }

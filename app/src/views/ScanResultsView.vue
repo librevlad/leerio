@@ -187,7 +187,9 @@ function fmtSize(bytes: number): string {
       class="flex flex-col items-center gap-4 py-12"
     >
       <IconFolder :size="48" class="text-(--t3)" />
-      <p v-if="!denied" class="text-[14px] text-(--t2)">{{ t('scan.nothingFound') }}</p>
+      <p v-if="!denied" class="text-[14px] text-(--t2)">
+        {{ t(Object.keys(scanner.fsBooks.value).length ? 'scan.nothingNew' : 'scan.nothingFound') }}
+      </p>
       <button v-if="denied" class="btn btn-primary min-h-11" @click="giveAccess">
         {{ t(denied === 'ask' ? 'scan.allow' : 'scan.openSettings') }}
       </button>

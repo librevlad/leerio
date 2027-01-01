@@ -7,6 +7,7 @@ const currentTrackIndex = ref(0)
 const currentTime = ref(10)
 const playbackRate = ref(1)
 const isLoading = ref(false)
+const chapterMissing = ref('')
 const version = ref(0)
 const rows = new Map<string, Bookmark[]>()
 const mark = (id: number, note: string): Bookmark => ({ id, track: 0, time: 10, note, ts: '' })
@@ -21,7 +22,7 @@ const success = vi.fn()
 vi.mock('./useLocalData', () => ({ useLocalData: () => ({ getBookmarks: read }) }))
 vi.mock('./useRecords', () => ({ useRecords: () => ({ version, addBookmark: add }) }))
 vi.mock('./usePlayer', () => ({
-  usePlayer: () => ({ currentBook, currentTrackIndex, currentTime, playbackRate, isLoading }),
+  usePlayer: () => ({ currentBook, chapterMissing, currentTrackIndex, currentTime, playbackRate, isLoading }),
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('./useToast', () => ({ useToast: () => ({ success, error: vi.fn() }) }))
@@ -71,7 +72,7 @@ describe('bookmark scope when the player changes books', () => {
     expect(rows.get('fs:synthetic-b')).toEqual([mark(3, 'B')])
   })
 
-  it('does not save into a different book when the listener switched during the read', async () => {
+  it('saves into the book that was open at the press when the listener switched during the read', async () => {
     const player = scope.run(useBookmarkHere)!
     await player.load()
     let finish!: (rows: Bookmark[]) => void
@@ -86,6 +87,18 @@ describe('bookmark scope when the player changes books', () => {
     currentBook.value = { id: 'fs:synthetic-c' }
     finish([])
     await marking
+    expect(add).toHaveBeenCalledOnce()
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ bookId: 'fs:synthetic-b' }))
+    expect(player.justMarked.value).toBe(false)
+  })
+
+  it('no mark while the chapter is not here', async () => {
+    const player = scope.run(useBookmarkHere)!
+    rows.set('fs:synthetic-a', [])
+    await player.load()
+    chapterMissing.value = 'Дорога'
+    await player.addHere()
+    chapterMissing.value = ''
     expect(add).not.toHaveBeenCalled()
   })
   it('keeps another book mark in flight when the earlier write completes', async () => {
