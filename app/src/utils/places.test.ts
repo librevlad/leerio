@@ -73,6 +73,7 @@ describe('the chapter of a place among the files here', () => {
     ['zeros before the number', '003.mp3', 2, files('1.mp3', '2.mp3', '3.mp3'), 2],
     ['a number in the title of another', '12.mp3', 11, files('Глава 3. 12 стульев.mp3', 'Глава 4. Дом.mp3'), undefined],
     ['the place has no name', undefined, 1, files('Вступ.mp3', 'Дім.mp3'), 1],
+    ['no files at all', '01.mp3', 0, files(), undefined],
     ['fewer files', undefined, 2, files('01.mp3', '02.mp3'), undefined],
   ])('%s', (_, filename, track_index, tracks, chapter) => {
     expect(chapterHere({ track_index, position: 33, filename }, tracks)).toBe(chapter)

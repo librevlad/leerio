@@ -182,6 +182,7 @@ function isMovedName(filename: string, names: string[], to: number): boolean {
 /** Its chapter among the files here, in whatever order. undefined: its file is not here, and no other stands for it */
 export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
   const { filename, track_index } = spot
+  if (!tracks.length) return undefined
   if (filename) {
     for (const names of [ownNames(tracks), tracks.map((track) => track.filename)]) {
       if (names[track_index] === filename) return track_index
