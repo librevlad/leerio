@@ -19,7 +19,7 @@ export function useFolderChanges() {
     const lost = (await local.getBookmarks(id)).filter((mark) => !order.includes(mark.track)).length
     if (lost && !confirm(t('scan.lostBookmarks', { title, n: lost }))) return false
     const isPlaying = player.currentBook.value?.id === id
-    const isOpen = isPlaying && !player.chapterMissing.value
+    const isOpen = isPlaying && player.currentTrackIndex.value >= 0
     if (isOpen && !order.includes(player.currentTrackIndex.value)) player.closePlayer()
     const before = getFsBook(id)?.tracks ?? []
     await settleNativePlace(id, before).catch(() => {})
@@ -53,5 +53,12 @@ export function useFolderChanges() {
     await apply(change).catch(() => false)
   }
 
-  return { applyFolderChanges, followFolder }
+  /** The chapter a book opens at is not known here: its file may have come since. Nothing is asked at that moment */
+  async function takeNewFiles(id: string): Promise<void> {
+    const change = await folderChange(id)
+    const marks = change ? await local.getBookmarks(id) : []
+    if (change && marks.every((mark) => change.order.includes(mark.track))) await apply(change)
+  }
+
+  return { applyFolderChanges, followFolder, takeNewFiles }
 }

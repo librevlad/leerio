@@ -33,7 +33,7 @@ import { useNetwork } from './useNetwork'
 import { useToast } from './useToast'
 import { useFileScanner } from './useFileScanner'
 import { useTracking } from './useTelemetry'
-import type { Book, Track, PlaybackPosition, Spot } from '../types'
+import type { Book, FsBookMeta, Track, PlaybackPosition, Spot } from '../types'
 import { STORAGE } from '../constants/storage'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
@@ -1254,6 +1254,13 @@ function settleChapter(bookId: string, isChosen: boolean): boolean {
   return true
 }
 
+/** Takes what was put into the folder of a book since the last scan */
+let readFolder: (bookId: string) => Promise<unknown> = async () => {}
+export const onChapterMissing = (read: typeof readFolder) => void (readFolder = read)
+
+const fsTracks = (book: FsBookMeta): Track[] =>
+  book.tracks.map(({ index, filename, path, duration }) => ({ index, filename, path, duration }))
+
 async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, startSeconds = 0, isShown = true) {
   if (startTrackIndex !== undefined && (!Number.isInteger(startTrackIndex) || startTrackIndex < 0)) return
   trackEvent('player_load_book', { bookId: book.id })
@@ -1337,12 +1344,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       const { getFsBook } = useFileScanner()
       const fsMeta = getFsBook(book.id)
       if (!fsMeta) throw new Error('Filesystem book not found')
-      tracks.value = fsMeta.tracks.map((t) => ({
-        index: t.index,
-        filename: t.filename,
-        path: t.path,
-        duration: t.duration,
-      }))
+      tracks.value = fsTracks(fsMeta)
       playingOffline.value = true
 
       let place = restorePosition(book.id, startTrackIndex, startSeconds)
@@ -1363,6 +1365,15 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         const kept = await keptPlace(book.id)
         if (loadOpId !== opId) return
         if (kept) keepPlace(book.id, kept)
+        if (kept && !here(book.id, kept)) {
+          await readFolder(book.id).catch(() => {})
+          if (loadOpId !== opId) return
+          const now = getFsBook(book.id)
+          if (now && now !== fsMeta) {
+            tracks.value = fsTracks(now)
+            activeEdition = null
+          }
+        }
         place = restorePosition(book.id)
       }
       if (!settleChapter(book.id, startTrackIndex !== undefined)) return
@@ -2023,7 +2034,7 @@ export async function readChapters(bookId: string): Promise<Track[]> {
  */
 function reorderTracks(id: string, order: number[], next = order.map((from) => tracks.value[from]!)) {
   if (currentBook.value?.id !== id || !tracks.value.length) return
-  if (chapterMissing.value || !order.includes(currentTrackIndex.value)) return
+  if (!currentTrack.value || !order.includes(currentTrackIndex.value)) return
   tracks.value = next.map((track, index) => ({ ...track, index }))
   currentTrackIndex.value = order.indexOf(currentTrackIndex.value)
   if (pendingPosition) pendingPosition.trackIndex = order.indexOf(pendingPosition.trackIndex)
