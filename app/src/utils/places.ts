@@ -66,11 +66,11 @@ const styleOf = (name: string) =>
 function ownNumbers(names: string[]): number[][] {
   const all = names.map(numbersIn)
   const shortest = Math.min(...all.map((numbers) => numbers.length))
-  const isShared = (slot: number) => all.every((numbers) => numbers.at(slot) === all[0]!.at(slot))
   let start = 0
-  while (start < shortest && isShared(start)) start++
+  while (start < shortest && all.every((numbers) => numbers[start] === all[0]![start])) start++
+  const fromEnd = (numbers: number[], slot: number) => numbers[numbers.length - 1 - slot]
   let end = 0
-  while (end < shortest - start && isShared(-end - 1)) end++
+  while (end < shortest - start && all.every((numbers) => fromEnd(numbers, end) === fromEnd(all[0]!, end))) end++
   return all.map((numbers) => numbers.slice(start, numbers.length - end))
 }
 

@@ -277,7 +277,7 @@ Tailwind v4: переменные — только `text-(--t3)`, `bg-(--card)`,
 3. Position: сохраняется и восстанавливается
 4. Race conditions: быстрые клики, смена треков
 5. Unit tests: `vitest run`
-6. Type check: `vue-tsc --noEmit`
+6. Type check: `vue-tsc -b` (`--noEmit` без `-b` здесь не проверяет ничего)
 7. Lint: `eslint`
 
 E2E стресс-тесты (`player-stress.spec.ts`):

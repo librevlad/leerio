@@ -4,7 +4,7 @@ import { MediaElementFake } from '../test/mediaElement'
 import type { Book, PlaybackPosition } from '../types'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
-const wait = vi.hoisted(() => ({ ms: () => 0 }))
+const wait = vi.hoisted(() => ({ ms: (): number => 0 }))
 const late = <T>(value: T) => new Promise<T>((done) => setTimeout(() => done(value), wait.ms()))
 const server = vi.hoisted(() => ({ places: new Map<string, unknown>() }))
 const gone = vi.hoisted(() => new Set<string>())
