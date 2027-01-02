@@ -124,6 +124,18 @@ watch(
   },
 )
 
+// The catalog knows how far the book was when the page was opened: in the player it goes on, or starts over
+watch(
+  () => {
+    const { id, book_status } = book.value ?? {}
+    const isHeard = isCurrentBook.value && !player.isLoading.value && player.lengthKnown.value && book_status !== 'done'
+    return id && isHeard && isLoggedIn.value && isCatalogBook(id) ? Math.round(player.overallProgress.value) : undefined
+  },
+  (progress) => {
+    if (book.value && progress !== undefined) book.value = { ...book.value, progress }
+  },
+)
+
 // The player takes "finished" off a book that is started over
 watch(useRecords().version, async () => {
   if (!book.value) return
