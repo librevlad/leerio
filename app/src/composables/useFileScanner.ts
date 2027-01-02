@@ -342,6 +342,12 @@ export function useFileScanner() {
     if (book) commit({ ...fsBooks.value, [id]: { ...book, cloudId } })
   }
 
+  /** Before the answer with the id of the new copy, which may never come */
+  function markSent(id: string) {
+    const book = fsBooks.value[id]
+    if (book) commit({ ...fsBooks.value, [id]: { ...book, cloudId: undefined, synced: true } })
+  }
+
   function getFsBook(id: string): FsBookMeta | undefined {
     return fsBooks.value[id]
   }
@@ -384,6 +390,7 @@ export function useFileScanner() {
     editFsBook,
     removeFsBook,
     linkToCloud,
+    markSent,
     setEdition,
     recordDuration,
     getFsBook,

@@ -66,7 +66,7 @@ const local = useLocalData()
 const { withStatus, saveStatus } = useBookStatus()
 const toast = useToast()
 const { deleteBook: deleteOwnBook } = useDeleteBook()
-const { getFsBook, linkToCloud, setEdition, editFsBook } = useFileScanner()
+const { getFsBook, linkToCloud, markSent, setEdition, editFsBook } = useFileScanner()
 const { getLocalBook, editLocalBook } = useLocalBooks()
 const { editBook: editUploaded } = useUserBooks()
 
@@ -84,7 +84,7 @@ const wasSent = computed(() => {
 watch(
   () => isLoggedIn.value && wasSent.value && book.value!.id,
   (id) => {
-    if (id) void loadCopies()
+    if (id && !cloudUploading.value) void loadCopies()
   },
 )
 
@@ -357,13 +357,16 @@ async function cloudUpload() {
       cloudProgress.value = Math.round(((i + 1) / fsBook.tracks.length) * 50)
     }
 
+    markSent(fsBook.id)
     const copy = await api.cloudSyncBook(formData)
     userBooks.value = [...userBooks.value, copy]
     linkToCloud(fsBook.id, copy.id)
     cloudProgress.value = 100
     toast.success(t('book.cloudUploadDone'))
-  } catch {
-    toast.error(t('book.cloudUploadFailed'))
+  } catch (e) {
+    // The server may have the book all the same
+    if (!(e instanceof ApiError)) await loadCopies()
+    if (!copies.value.has(fsBook.id)) toast.error(t('book.cloudUploadFailed'))
   } finally {
     cloudUploading.value = false
   }
