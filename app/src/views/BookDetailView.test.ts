@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { useBookmarks } from '../composables/useBookmarks'
 import { useFileScanner } from '../composables/useFileScanner'
 import { useUserBooks } from '../composables/useUserBooks'
@@ -19,7 +19,9 @@ vi.mock('../utils/cover', async (actual) => ({
 }))
 const route = vi.hoisted(() => ({ params: { id: '' } }))
 const router = { push: vi.fn(), replace: vi.fn(), back: vi.fn() }
-vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => router }))
+/** Of a page that is open while the address changes */
+let openRoute: typeof route | undefined
+vi.mock('vue-router', () => ({ useRoute: () => openRoute ?? route, useRouter: () => router }))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => false },
   registerPlugin: () => ({ addListener: vi.fn(async () => ({ remove: vi.fn() })) }),
@@ -621,6 +623,50 @@ describe('correcting a device book: cover and chapters', () => {
     expect(toast.error).toHaveBeenCalledWith('Главы уже изменены. Откройте «Изменить» ещё раз')
     expect(chapterNames(w)).toEqual(['1Глава 3', '2Глава 2', '3Глава 1'])
     expect(player.followChapters).not.toHaveBeenCalled()
+  })
+
+  it('a book of the server: what plays goes on when its chapter was not deleted after all', async () => {
+    vi.stubGlobal('confirm', () => true)
+    current.value = { id: ID }
+    const w = await openUploaded()
+    await item(w, 'Изменить: Глава 3').trigger('click')
+    await item(w, 'Удалить главу «Глава 3»').trigger('click')
+    api.editUserBook.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await save(w)
+    vi.unstubAllGlobals()
+    expect(toast.error).toHaveBeenCalled()
+    expect(player.closePlayer).not.toHaveBeenCalled()
+  })
+
+  it('a book of the server: a file the server does not take is not added', async () => {
+    const w = await openUploaded()
+    const input = w.get('input[name="chapters"]')
+    const files = ['4.aac', '5.mp3'].map((name) => new File(['x'], name, { type: 'audio/aac' }))
+    Object.defineProperty(input.element, 'files', { value: files })
+    await input.trigger('change')
+    expect(chapterNames(w)).toEqual(['1Глава 3', '2Глава 1', '3Глава 2', '4Глава 5'])
+  })
+
+  it('a book of the server: another one is open by the time it is saved', async () => {
+    openRoute = reactive({ params: { id: ID } })
+    try {
+      const w = await openUploaded()
+      await item(w, 'Убрать обложку').trigger('click')
+      let saved = (_: unknown) => {}
+      api.editUserBook.mockReturnValueOnce(new Promise((resolve) => (saved = resolve)))
+      await save(w)
+      await phoneButton(w, 'Отмена')!.trigger('click')
+      openRoute.params.id = 'lb:c'
+      await flushPromises()
+      await edit(w)
+      saved({ tracks: ofServer })
+      await flushPromises()
+      expect(w.get('h1').text()).toBe('track 01')
+      expect(document.title).toBe('track 01 — Leerio')
+      expect(w.find('form').exists()).toBe(true)
+    } finally {
+      openRoute = undefined
+    }
   })
 
   it('a book of the server: without its chapters the rest can still be changed', async () => {

@@ -5,7 +5,14 @@ import { useBackLayer } from '../../composables/useBackLayers'
 import { useFileScanner } from '../../composables/useFileScanner'
 import { useLocalBooks, type ChapterDraft, type LocalBookChanges } from '../../composables/useLocalBooks'
 import { readChapters } from '../../composables/usePlayer'
-import { AUDIO_ACCEPT, compareFileNames, isAudioFile, moveItem, renamedChapter } from '../../utils/audioFiles'
+import {
+  AUDIO_ACCEPT,
+  compareFileNames,
+  isAudioFile,
+  isUploadable,
+  moveItem,
+  renamedChapter,
+} from '../../utils/audioFiles'
 import { isUploadedBook } from '../../utils/bookNumbers'
 import { trackDisplayName } from '../../utils/format'
 import { useOpenSheet } from '../../utils/floating'
@@ -125,7 +132,8 @@ function removeChapter(i: number) {
 
 function addChapters(e: Event) {
   const input = e.target as HTMLInputElement
-  const files = [...(input.files ?? [])].filter(isAudioFile).sort((a, b) => compareFileNames(a.name, b.name))
+  const isTaken = (file: File) => isAudioFile(file) && (!isUploaded.value || isUploadable(file))
+  const files = [...(input.files ?? [])].filter(isTaken).sort((a, b) => compareFileNames(a.name, b.name))
   input.value = ''
   const added = files.map((file) => ({ key: crypto.randomUUID(), file, filename: file.name }))
   draftChapters.value = [...draftChapters.value, ...added]
