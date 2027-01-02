@@ -12,7 +12,7 @@ const server = await vi.hoisted(async () => (await import('../test/server')).fak
 const { api } = server
 vi.mock('../api', () => ({ api: server.api }))
 
-const { exportLocalData, importLocalData, useLocalData } = await import('./useLocalData')
+const { exportLocalData, importLocalData, readMemoryData, useLocalData } = await import('./useLocalData')
 const { syncRecords, useRecords } = await import('./useRecords')
 const { useFileScanner } = await import('./useFileScanner')
 const local = useLocalData()
@@ -190,5 +190,13 @@ it('a copy of an earlier version has only numbers: they are not taken for those 
     // Deleted here and brought back, it is still known by its number only
     await records.addBookmark({ ...SPOT, track: 1, filename: null, ts: now() })
     expect((await marks()).map(({ filename }) => filename)).toEqual([null, null])
+  })
+})
+
+it('the memory of books knows the chapter of a bookmark of an earlier version: brought back, it is the same one', async () => {
+  await on('phone', FULL, async () => {
+    await markEarlier(2)
+    const { bookmarks } = await readMemoryData()
+    expect(bookmarks).toMatchObject([[ID, [{ track: 2, filename: '02 Річка.mp3' }]]])
   })
 })

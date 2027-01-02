@@ -104,10 +104,12 @@ export type BackupData = Record<string, [string, unknown][]>
 export async function readMemoryData() {
   const [notes, bookmarks, saved] = await Promise.all([entries(noteStore), entries(bookmarkStore), entries(quoteStore)])
   const quotes = (saved as [IDBValidKey, Quote][]).filter(([, quote]) => !quote?.deleted)
-  const kept = (bookmarks as [IDBValidKey, StoredBookmark[]][]).map(([id, list]): [IDBValidKey, unknown] => [
-    id,
-    list.map(readBookmark).filter((b) => !b.deleted),
-  ])
+  const kept = await Promise.all(
+    (bookmarks as [IDBValidKey, StoredBookmark[]][]).map(async ([id, list]): Promise<[IDBValidKey, unknown]> => {
+      const marks = list.map(readBookmark).filter((b) => !b.deleted)
+      return [id, await named(String(id), marks)]
+    }),
+  )
   return { notes, bookmarks: kept, quotes }
 }
 
