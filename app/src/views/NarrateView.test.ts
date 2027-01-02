@@ -104,6 +104,24 @@ describe('a narration that stopped', () => {
     expect(useFileScanner().fsBooks.value[bookId]?.tracks).toHaveLength(1)
   })
 
+  it('leaves the book as the listener has corrected it, and adds the chapters that are new', async () => {
+    const { narration } = await openAgain()
+    const { fsBooks, editFsBook, recordDuration } = useFileScanner()
+    const { addedAt } = fsBooks.value[bookId]!
+    editFsBook(bookId, 'Кобзар. Вибране', 'Т. Шевченко', { chapters: [{ filename: 'Дума', from: 0 }] })
+    recordDuration(bookId, 0, stopped.files![0]!.path, 61.5)
+    vi.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] })
+    await narration.sync()
+    const second = { index: 1, title: 'Сон', path: `${dir}/02 Сон.m4a`, durationMs: 30_000, size: 10 }
+    native.listeners.chapterDone!({ ...stopped, state: 'running', files: [...stopped.files!, second] })
+    vi.useRealTimers()
+    expect(fsBooks.value[bookId]).toMatchObject({ title: 'Кобзар. Вибране', author: 'Т. Шевченко', addedAt })
+    expect(fsBooks.value[bookId]!.tracks).toMatchObject([
+      { index: 0, filename: 'Дума', duration: 61.5 },
+      { index: 1, filename: '02 Сон.m4a', duration: 30 },
+    ])
+  })
+
   it('stays when the phone could not let it go', async () => {
     native.clearStatus.mockRejectedValueOnce(new Error('busy'))
     const { button } = await openAgain()

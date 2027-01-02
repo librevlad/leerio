@@ -124,11 +124,23 @@ function attach() {
 function claim(s: NarrationStatus) {
   const book = narrationToFsBook(s)
   if (book) {
-    const scanner = useFileScanner()
-    scanner.addFsBooks([book])
-    lastBookId.value = Object.values(scanner.fsBooks.value).find((b) => b.folderPath === book.folderPath)?.id ?? book.id
+    const { fsBooks, addFsBooks } = useFileScanner()
+    const inLibrary = () => Object.values(fsBooks.value).find((b) => b.folderPath === book.folderPath)
+    addFsBooks([asCorrected(book, inLibrary())])
+    lastBookId.value = inLibrary()?.id ?? book.id
   }
   if (!s.resumeAvailable && s.state !== 'running') void Narration.clearStatus().catch(() => {})
+}
+
+/** A stopped job tells of its book at every start of the app: names the listener has given since stay */
+function asCorrected(book: FsBookMeta, known: FsBookMeta | undefined): FsBookMeta {
+  if (!known) return book
+  const { title, author, addedAt } = known
+  const tracks = book.tracks.map((track) => {
+    const same = known.tracks.find(({ path }) => path === track.path)
+    return same ? { ...track, filename: same.filename, duration: same.duration || track.duration } : track
+  })
+  return { ...book, title, author, addedAt, tracks }
 }
 
 export function narrationToFsBook(s: NarrationStatus, now = new Date()): FsBookMeta | null {
