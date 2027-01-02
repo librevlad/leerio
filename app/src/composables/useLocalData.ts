@@ -810,13 +810,16 @@ export function useLocalData() {
       if (was === undefined && !files.includes(filename!)) return place
       const next = [...placeOf.keys()].filter((index) => index > was!).sort((a, b) => a - b)[0]
       const now = filename && files.includes(filename) ? files.indexOf(filename) : placeOf.get(was!)
+      const left = former && { former: { ...former, ...movedPlace(former) } }
+      // The file may come back to the folder: the place waits for it
+      if (before && now === undefined) return { ...place, filename: filename || before[was!], ...left }
       const track_index = now ?? placeOf.get(next ?? -1) ?? 0
       const moved = {
         ...place,
         track_index,
         ...(before && { filename: files[track_index] }),
         ...(now === undefined && { position: 0, filename: files[track_index] }),
-        ...(former && { former: { ...former, ...movedPlace(former) } }),
+        ...left,
       }
       // Chapters added after the end: the book goes on
       return finished && moved.track_index !== order.length - 1 ? { ...moved, finished: false } : moved

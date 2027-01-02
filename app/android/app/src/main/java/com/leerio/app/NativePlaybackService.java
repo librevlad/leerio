@@ -224,6 +224,8 @@ public final class NativePlaybackService extends MediaLibraryService {
                 long position = startPositionMs;
                 if (index < 0) {
                     JSONObject saved = catalog.position(id);
+                    // The chapter to go on from is not on this phone: another one plays only when it is chosen
+                    if (book.optLong("missing") > saved.optLong("updated")) throw new IllegalArgumentException();
                     index = saved.optInt("track", 0);
                     position = saved.optLong("ms", 0);
                 }

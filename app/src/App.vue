@@ -7,7 +7,8 @@ import BottomNav from './components/layout/BottomNav.vue'
 import AppToast from './components/layout/AppToast.vue'
 import MiniPlayer from './components/player/MiniPlayer.vue'
 import FullscreenPlayer from './components/player/FullscreenPlayer.vue'
-import { usePlayer } from './composables/usePlayer'
+import { onChapterMissing, usePlayer } from './composables/usePlayer'
+import { useFolderChanges } from './composables/useFolderChanges'
 import { useDownloads } from './composables/useDownloads'
 import { useAuth } from './composables/useAuth'
 import { useNetwork } from './composables/useNetwork'
@@ -118,6 +119,7 @@ watch(
   { deep: true },
 )
 const { getLocalBook } = useLocalBooks()
+onChapterMissing(useFolderChanges().takeNewFiles)
 
 function resumeBook(book: Book) {
   if (player.currentBook.value) return // user already started something

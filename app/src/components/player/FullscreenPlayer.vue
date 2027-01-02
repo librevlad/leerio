@@ -62,6 +62,7 @@ const {
   lengthKnown,
   bookFinished,
   isLoading,
+  chapterMissing,
   togglePlay,
   startSeek,
   endSeek,
@@ -379,16 +380,18 @@ function onSwipeEnd(e: TouchEvent) {
           <!-- Main controls -->
           <div class="z-[1] mt-5 flex items-center gap-5">
             <button
-              class="flex h-11 w-11 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1)"
+              class="flex h-11 w-11 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
               :aria-label="t('player.prevTrack')"
+              :disabled="!!chapterMissing"
               @click="prevTrack"
             >
               <IconSkipBack :size="20" />
             </button>
             <button
-              class="flex h-11 w-11 items-center justify-center rounded-full border-0 text-(--t2) transition-colors hover:text-(--t1)"
+              class="flex h-11 w-11 items-center justify-center rounded-full border-0 text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
               style="background: rgba(255, 255, 255, 0.06)"
               :aria-label="t('player.back15')"
+              :disabled="!!chapterMissing"
               @click="skipBackward()"
             >
               <IconRewind15 :size="22" />
@@ -404,16 +407,18 @@ function onSwipeEnd(e: TouchEvent) {
               <component :is="isPlaying ? IconPause : IconPlay" v-else :size="22" style="color: #fff" />
             </button>
             <button
-              class="flex h-11 w-11 items-center justify-center rounded-full border-0 text-(--t2) transition-colors hover:text-(--t1)"
+              class="flex h-11 w-11 items-center justify-center rounded-full border-0 text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
               style="background: rgba(255, 255, 255, 0.06)"
               :aria-label="t('player.forward30')"
+              :disabled="!!chapterMissing"
               @click="skipForward(30)"
             >
               <IconForward30 :size="22" />
             </button>
             <button
-              class="flex h-11 w-11 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1)"
+              class="flex h-11 w-11 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
               :aria-label="t('player.nextTrack')"
+              :disabled="!!chapterMissing"
               @click="nextTrack"
             >
               <IconSkipForward :size="20" />
@@ -445,7 +450,7 @@ function onSwipeEnd(e: TouchEvent) {
               class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border-0 text-(--t3) transition-colors hover:text-(--t2)"
               style="background: rgba(255, 255, 255, 0.04)"
               :aria-label="t('player.addBookmark')"
-              :disabled="isLoading"
+              :disabled="isLoading || !!chapterMissing"
               @click="addHere"
             >
               <component
@@ -704,16 +709,18 @@ function onSwipeEnd(e: TouchEvent) {
           <!-- Main controls -->
           <div class="short:gap-2 short:py-2 flex items-center justify-center gap-4 px-4 py-4">
             <button
-              class="flex h-11 w-11 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1)"
+              class="flex h-11 w-11 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
               :aria-label="t('player.prevTrack')"
+              :disabled="!!chapterMissing"
               @click="prevTrack"
             >
               <IconSkipBack :size="22" />
             </button>
             <button
-              class="flex h-11 w-11 items-center justify-center rounded-full border-0 text-(--t2) transition-colors hover:text-(--t1)"
+              class="flex h-11 w-11 items-center justify-center rounded-full border-0 text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
               style="background: rgba(255, 255, 255, 0.06)"
               :aria-label="t('player.back15')"
+              :disabled="!!chapterMissing"
               @click="skipBackward()"
             >
               <IconRewind15 :size="22" />
@@ -729,16 +736,18 @@ function onSwipeEnd(e: TouchEvent) {
               <component :is="isPlaying ? IconPause : IconPlay" v-else :size="24" style="color: #fff" />
             </button>
             <button
-              class="flex h-11 w-11 items-center justify-center rounded-full border-0 text-(--t2) transition-colors hover:text-(--t1)"
+              class="flex h-11 w-11 items-center justify-center rounded-full border-0 text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
               style="background: rgba(255, 255, 255, 0.06)"
               :aria-label="t('player.forward30')"
+              :disabled="!!chapterMissing"
               @click="skipForward(30)"
             >
               <IconForward30 :size="22" />
             </button>
             <button
-              class="flex h-11 w-11 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1)"
+              class="flex h-11 w-11 items-center justify-center rounded-full border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
               :aria-label="t('player.nextTrack')"
+              :disabled="!!chapterMissing"
               @click="nextTrack"
             >
               <IconSkipForward :size="22" />
@@ -772,7 +781,7 @@ function onSwipeEnd(e: TouchEvent) {
               class="flex min-h-11 min-w-16 cursor-pointer flex-col items-center justify-center gap-0.5 border-0 bg-transparent px-2 text-(--t2) transition-colors hover:text-(--t1)"
               :aria-label="t('player.addBookmark')"
               data-testid="add-bookmark"
-              :disabled="isLoading"
+              :disabled="isLoading || !!chapterMissing"
               @click="addHere"
             >
               <component
@@ -814,7 +823,7 @@ function onSwipeEnd(e: TouchEvent) {
           <button
             class="btn btn-ghost min-h-11 tabular-nums"
             :aria-label="t('player.addBookmark')"
-            :disabled="isLoading"
+            :disabled="isLoading || !!chapterMissing"
             @click="addHere"
           >
             <IconPlus :size="16" />
