@@ -64,11 +64,12 @@ export function useFolderChanges() {
   }
 
   /** The chapter a book opens at is not known here: its file may have come since. Nothing is asked at that moment */
-  async function takeNewFiles(id: string): Promise<void> {
-    const change = await folderChange(id)
-    const marks = change ? await local.getBookmarks(id) : []
-    if (change && marks.every((mark) => change.order.includes(mark.track))) await apply(change)
-  }
+  const takeNewFiles = (id: string): Promise<void> =>
+    exclusive('leerio-folders', async () => {
+      const change = await folderChange(id)
+      const marks = change ? await local.getBookmarks(id) : []
+      if (change && marks.every((mark) => change.order.includes(mark.track))) await apply(change)
+    })
 
   return { applyFolderChanges, followFolder, takeNewFiles }
 }

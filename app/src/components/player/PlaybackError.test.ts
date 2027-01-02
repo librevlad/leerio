@@ -43,6 +43,7 @@ const FOLDER = 'Audiobooks/Кобзар'
 const player = usePlayer()
 const scanner = useFileScanner()
 const book = { id: ID, title: 'Кобзар', author: '', tags: [] } as unknown as Book
+let changes: ReturnType<typeof useFolderChanges>
 
 function folder(files: string[]) {
   vi.mocked(Filesystem.getUri).mockImplementation(async ({ path }) => {
@@ -58,17 +59,20 @@ function folder(files: string[]) {
   }) as never)
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   i18n.global.locale.value = 'ru'
-  localStorage.clear()
   player.closePlayer()
+  await flushPromises()
+  localStorage.clear()
+  const disk = (globalThis as { __idbMemory?: Map<string, Map<unknown, unknown>> }).__idbMemory
+  disk?.forEach((store) => store.clear())
   const names = ['01.mp3', '02.mp3']
   const tracks = names.map((filename, index) => ({ index, filename, path: `${FOLDER}/${filename}`, duration: 60 }))
   scanner.saveFsBook({ id: ID, title: 'Кобзар', author: '', folderPath: FOLDER, tracks, sizeBytes: 2, addedAt: '' })
   folder(names)
   // As the app does
   mount(
-    { setup: () => (onChapterMissing(useFolderChanges().takeNewFiles), () => null) },
+    { setup: () => (onChapterMissing((changes = useFolderChanges()).takeNewFiles), () => null) },
     { global: { plugins: [i18n] } },
   )
 })
@@ -133,6 +137,26 @@ describe('the chapter is not here, in the car', () => {
     expect([player.chapterMissing.value, ask.mock.calls.length]).toEqual(['03 Дорога', 0])
     expect(await useLocalData().getBookmarks(ID)).toHaveLength(1)
     await useLocalData().dropMark(mark)
+  })
+
+  it('the place of another device is in a file that came in place of the former one: one tap opens it', async () => {
+    const former = { track_index: 1, position: 50, filename: '02.mp3', updated: '2026-12-25T09:00:00Z' }
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify(former))
+    // Newer than the one this page knows
+    await useLocalData().setPosition(ID, place)
+    folder(['01.mp3', '03 Дорога.mp3'])
+    await player.loadBook(book, undefined, false)
+    expect([player.currentBook.value?.id, player.currentTrack.value?.filename]).toEqual([ID, '03 Дорога.mp3'])
+    expect(player.currentTime.value).toBe(40)
+  })
+
+  it('other files came meanwhile: the list of the player is that of the folder', async () => {
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify(place))
+    await player.loadBook(book, undefined, false)
+    folder(['00.mp3', '01.mp3', '02.mp3'])
+    await changes.followFolder(ID)
+    expect(player.chapterMissing.value).toBe('03 Дорога')
+    expect(player.tracks.value.map((track) => track.filename)).toEqual(['00.mp3', '01.mp3', '02.mp3'])
   })
 
   it('a file deleted under the player is named the same way', async () => {
