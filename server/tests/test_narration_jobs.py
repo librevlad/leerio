@@ -132,6 +132,51 @@ def test_a_failed_one_is_removed_while_the_same_book_is_narrated_again(run):
     run(scenario, hang=range(1, 6))
 
 
+def test_cancelled_on_two_devices_at_once_it_is_cancelled_once(run):
+    async def scenario(client, _):
+        job = await until(client, await narrate(client), lambda j: j["done_chapters"] == 2)
+        answers = await asyncio.gather(*(client.delete(f"/api/tts/jobs/{job['id']}") for _ in range(2)))
+        assert sorted(answer.status_code for answer in answers) == [200, 404]
+        assert left() == [] and (await client.get("/api/tts/jobs")).json() == []
+
+    run(scenario, hang=(3, 4, 5))
+
+
+def test_cancelled_as_it_ends_it_either_stays_whole_or_goes_whole(run):
+    ends = set()
+
+    async def scenario(client, _):
+        for turns in range(60):
+            job = await narrate(client, text_of(2))
+            for _ in range(turns):
+                await asyncio.sleep(0)
+            assert (await client.delete(f"/api/tts/jobs/{job['id']}")).status_code == 200
+            assert not tts._running and (await client.get("/api/tts/jobs")).json() == []
+            chapters = [file for file in left() if file.endswith(".mp3")]
+            assert await books(client) == (["kobzar"] if chapters else [])
+            ends.add(len(chapters))
+            if chapters:
+                assert (await client.delete("/api/user/books/kobzar")).status_code == 200
+            assert left() == []
+
+    run(scenario)
+    assert ends == {0, 2}
+
+
+def test_nobody_else_sees_or_cancels_it(run):
+    async def scenario(client, voice):
+        job = await until(client, await narrate(client), lambda j: j["done_chapters"] == 2)
+        api.app.dependency_overrides[get_current_user] = lambda: TEST_USER | {"user_id": "someone-else"}
+        assert (await client.get("/api/tts/jobs")).json() == []
+        for ask in (client.get, client.delete):
+            assert (await ask(f"/api/tts/jobs/{job['id']}")).status_code == 404
+        assert not voice.stopped and tts.is_running(job["id"])
+        api.app.dependency_overrides[get_current_user] = lambda: TEST_USER
+        assert (await client.delete(f"/api/tts/jobs/{job['id']}")).status_code == 200
+
+    run(scenario, hang=(3, 4, 5))
+
+
 def test_a_document_without_text_makes_no_book(run):
     async def scenario(client, _):
         job = await until(client, await narrate(client, "  "), lambda j: j["status"] == "error")

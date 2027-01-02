@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { bookRate, saveBookRate } from '../utils/listeningPreferences'
 import type { NativePlaybackState } from '../utils/nativePlayback'
 
 const engine = vi.hoisted(() => ({
@@ -105,6 +106,16 @@ describe('the phone engine', () => {
     ])
     engine.tell(state({ trackIndex: 0 }))
     expect(p.bookFinished.value).toBe(false)
+  })
+
+  it('a book started in the car can be put back to the speed of all books', async () => {
+    saveBookRate(id, 2)
+    engine.tell(state({ speed: 2 }))
+    expect([p.playbackRate.value, p.hasOwnRate.value]).toEqual([2, true])
+    p.resetPlaybackRate()
+    await flushPromises()
+    expect(engine.command).toHaveBeenLastCalledWith({ action: 'speed', value: 1, track: undefined })
+    expect([p.playbackRate.value, p.hasOwnRate.value, bookRate(id)]).toEqual([1, false, 1])
   })
 
   it('a book that ended while the app was closed starts over', async () => {

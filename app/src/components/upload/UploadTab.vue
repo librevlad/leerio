@@ -13,7 +13,7 @@ import { UPLOAD_ACCEPT, UPLOAD_FORMATS, chapterFileNames, filePath, isUploadable
 import ProgressBar from '@/components/shared/ProgressBar.vue'
 import PaywallModal from '@/components/shared/PaywallModal.vue'
 import FileList from './FileList.vue'
-import { IconUpload, IconMusic, IconCheck } from '@/components/shared/icons'
+import { IconUpload, IconMusic } from '@/components/shared/icons'
 
 const router = useRouter()
 const { track } = useTracking()
@@ -135,7 +135,7 @@ async function handleUpload() {
         <input
           v-model="uploadTitle"
           type="text"
-          :placeholder="t('upload.placeholderTitle')"
+          :aria-label="t('upload.labelTitle')"
           class="input-field w-full px-3.5 py-2.5"
           :class="{ 'border-red-400/50': touched && !uploadTitle.trim() }"
           @blur="touched = true"
@@ -151,7 +151,7 @@ async function handleUpload() {
         <input
           v-model="uploadAuthor"
           type="text"
-          :placeholder="t('upload.placeholderAuthor')"
+          :aria-label="t('upload.labelAuthor')"
           class="input-field w-full px-3.5 py-2.5"
         />
       </div>
@@ -162,7 +162,7 @@ async function handleUpload() {
         <input
           v-model="uploadReader"
           type="text"
-          :placeholder="t('upload.placeholderReader')"
+          :aria-label="t('upload.labelReader')"
           class="input-field w-full px-3.5 py-2.5"
         />
       </div>
@@ -209,10 +209,6 @@ async function handleUpload() {
         {{ uploadCover ? uploadCover.name : t('upload.selectImage') }}
         <input type="file" accept="image/*" class="hidden" @change="onCoverChange" />
       </label>
-      <div v-if="uploadCover" class="mt-2 flex items-center gap-1.5 text-[11px] text-emerald-400">
-        <IconCheck :size="12" />
-        {{ t('upload.coverSelected') }}
-      </div>
     </div>
 
     <!-- Upload button -->

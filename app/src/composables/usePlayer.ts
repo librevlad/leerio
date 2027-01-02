@@ -214,6 +214,7 @@ function adoptNativeState(state: NativePlaybackState) {
     isPlayerVisible.value = true
     playingOffline.value = true
     rememberLastPlayed(book)
+    hasOwnRate.value = isOwnRate(book.id)
   }
   nativePlaylistCount = state.trackCount
   nativeRequested = state.requestedPlay

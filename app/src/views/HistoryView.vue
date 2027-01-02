@@ -23,7 +23,9 @@ import {
   IconMusic,
 } from '../components/shared/icons'
 import { useAuth } from '../composables/useAuth'
+import { useNetwork } from '../composables/useNetwork'
 import { useToast } from '../composables/useToast'
+import { ApiError } from '../utils/apiError'
 import { errorText } from '../utils/errorText'
 import { timeOf } from '../utils/serverTime'
 import { usePullToRefresh } from '../composables/usePullToRefresh'
@@ -31,6 +33,7 @@ import { usePullToRefresh } from '../composables/usePullToRefresh'
 const { t, locale } = useI18n()
 const router = useRouter()
 const { isLoggedIn } = useAuth()
+const { isOnline } = useNetwork()
 const toast = useToast()
 const entries = ref<HistoryEntry[]>([])
 const loading = ref(true)
@@ -108,23 +111,31 @@ async function loadHistory() {
   }
 }
 
+const removing = new Set<number>()
 async function remove(entry: HistoryEntry) {
+  if (removing.has(entry.id)) return
+  removing.add(entry.id)
   try {
     await api.deleteHistoryEntry(entry.id)
     entries.value = entries.value.filter((e) => e.id !== entry.id)
     void loadKinds()
-    toast.success(t('history.deleted'), { label: t('common.undo'), run: () => void restore(entry.id) })
+    toast.success(t('history.deleted'), { label: t('common.undo'), run: () => void restore(entry) })
   } catch (e) {
     toast.error(errorText(e))
+  } finally {
+    removing.delete(entry.id)
   }
 }
 
-async function restore(id: number) {
+async function restore(entry: HistoryEntry) {
   try {
-    await api.restoreHistoryEntry(id)
-    await refresh()
+    await api.restoreHistoryEntry(entry.id)
+    if (isOnline.value) return void (await refresh())
+    // It waits to be sent; the list cannot be read anew
+    entries.value = [...entries.value, entry].sort((a, b) => timeOf(b.ts) - timeOf(a.ts))
   } catch (e) {
-    toast.error(errorText(e))
+    const isGone = e instanceof ApiError && e.status === 404
+    toast.error(errorText(e), isGone ? undefined : { label: t('common.undo'), run: () => void restore(entry) })
   }
 }
 

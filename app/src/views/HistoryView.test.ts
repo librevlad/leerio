@@ -16,6 +16,8 @@ vi.mock('../api', () => ({ apiUrl: (path: string) => path, api, coverUrl: () => 
 
 const isLoggedIn = ref(true)
 vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn }) }))
+const isOnline = ref(true)
+vi.mock('../composables/useNetwork', () => ({ useNetwork: () => ({ isOnline }), onReconnect: vi.fn() }))
 const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
@@ -145,5 +147,45 @@ describe('History', () => {
     await flushPromises()
     vi.unstubAllGlobals()
     expect(w.text()).toContain('История пуста')
+  })
+
+  it('a second tap does not delete twice; «Вернуть» that failed can be pressed again', async () => {
+    i18n.global.locale.value = 'ru'
+    const { toasts } = useToast()
+    toasts.value = []
+    api.deleteHistoryEntry.mockReset().mockResolvedValue({ ok: true })
+    const w = await open()
+    const trash = w.get('button[aria-label="Удалить"]')
+    await Promise.all([trash.trigger('click'), trash.trigger('click')])
+    await flushPromises()
+    expect(api.deleteHistoryEntry).toHaveBeenCalledTimes(1)
+    expect(toasts.value.map(({ message }) => message)).toEqual(['Запись удалена'])
+
+    api.restoreHistoryEntry.mockReset().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({})
+    toasts.value[0]!.action!.run()
+    await flushPromises()
+    const said = toasts.value.slice(-1)[0]!
+    expect([said.type, said.action?.label]).toEqual(['error', 'Вернуть'])
+    said.action!.run()
+    await flushPromises()
+    expect(api.restoreHistoryEntry).toHaveBeenCalledTimes(2)
+    expect(w.text()).toContain('Кобзар')
+  })
+
+  it('without a connection an entry comes back to its place', async () => {
+    i18n.global.locale.value = 'ru'
+    api.deleteHistoryEntry.mockReset().mockResolvedValue({ ok: true })
+    api.restoreHistoryEntry.mockReset().mockResolvedValue({ ok: true })
+    const w = await open()
+    const books = () => w.findAll('[data-testid="history-entry"]').map((row) => row.text().match(/Кобзар|Вий/)![0])
+    isOnline.value = false
+    api.getHistory.mockRejectedValue(new TypeError('Failed to fetch'))
+    await w.get('button[aria-label="Удалить"]').trigger('click')
+    await flushPromises()
+    expect(books()).toEqual(['Вий'])
+    useToast().toasts.value.slice(-1)[0]!.action!.run()
+    await flushPromises()
+    isOnline.value = true
+    expect(books()).toEqual(['Кобзар', 'Вий'])
   })
 })

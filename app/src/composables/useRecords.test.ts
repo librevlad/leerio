@@ -13,7 +13,7 @@ const server = await vi.hoisted(async () => (await import('../test/server')).fak
 const { api } = server
 vi.mock('../api', () => ({ api: server.api }))
 
-import { forgetTimes, useLocalData } from './useLocalData'
+import { forgetTimes, useLocalData, type BookBookmark } from './useLocalData'
 import { useOfflineQueue } from './useOfflineQueue'
 import { syncRecords, takeFormerRequests, useRecords } from './useRecords'
 
@@ -44,6 +44,45 @@ beforeEach(async () => {
   server.settings.books = null
   isLoggedIn.value = true
   isOnline.value = true
+})
+
+describe('a label of a bookmark that was erased', () => {
+  const mark = async () => (await local.getBookmarks('7'))[0]! as BookBookmark
+  const labels = async () => (await local.getBookmarks('7')).map(({ note }) => note)
+
+  it.each([
+    ['online', true],
+    ['offline', false],
+  ])('%s: does not come back from the server, and goes from the other device', async (_name, online) => {
+    const other = anotherDevice()
+    await records.addBookmark({ bookId: '7', track: 0, time: 5, note: 'Думка', ts: '' })
+    await syncRecords()
+    await other.use(() => syncRecords())
+    isOnline.value = online
+    await records.editBookmark({ ...(await mark()), bookId: '7' }, '')
+    await syncRecords()
+    expect(await labels()).toEqual([''])
+    isOnline.value = true
+    await syncRecords()
+    await other.use(async () => {
+      expect(await labels()).toEqual(['Думка'])
+      await syncRecords()
+      expect(await labels()).toEqual([''])
+      await syncRecords()
+    })
+    await syncRecords()
+    expect([await labels(), server.data.bookmarks.map(({ note }) => note)]).toEqual([[''], ['']])
+  })
+
+  it('the answer of the server was lost: it is still erased', async () => {
+    await records.addBookmark({ bookId: '7', track: 0, time: 5, note: 'Думка', ts: '' })
+    await syncRecords()
+    unheard()
+    await records.editBookmark({ ...(await mark()), bookId: '7' }, '')
+    await syncRecords()
+    await syncRecords()
+    expect([await labels(), server.data.bookmarks.map(({ note }) => note)]).toEqual([[''], ['']])
+  })
 })
 
 describe('a book in a folder of the device', () => {

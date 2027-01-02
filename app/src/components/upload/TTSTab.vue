@@ -129,7 +129,7 @@ async function handleTTSConvert() {
         <input
           v-model="ttsTitle"
           type="text"
-          :placeholder="t('upload.placeholderBookTitle')"
+          :aria-label="t('upload.labelTitle')"
           class="input-field w-full px-3.5 py-2.5"
         />
       </div>
@@ -140,7 +140,7 @@ async function handleTTSConvert() {
         <input
           v-model="ttsAuthor"
           type="text"
-          :placeholder="t('upload.placeholderAuthor')"
+          :aria-label="t('upload.labelAuthor')"
           class="input-field w-full px-3.5 py-2.5"
         />
       </div>

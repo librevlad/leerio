@@ -32,10 +32,8 @@ const LONG_ALLOWED: Record<string, string> = {
   'myLibrary.filesStayConfirm': 'what broke, and a question before a removal',
   'book.confirmDelete': 'consequence of a deletion',
   'settings.deleteHint': 'consequence of account deletion, required by Google Play',
-  'settings.audioFocusHint': 'the switch acts from the next play',
   'settings.backupReload': 'question before a restart',
   'scan.lostBookmarks': 'consequence of an update',
-  'memory.empty': 'the only line of an empty list',
   'narrate.errUnsupported': 'what broke and which files fit',
   'narrate.noVoice': 'what broke and what to do',
   'narrate.err.timeout': 'what broke and what was kept',
@@ -83,8 +81,23 @@ describe('screen text', () => {
     expect(long.map((s) => s.where)).toEqual([])
   })
 
+  it('allows no more long texts than there are', () => {
+    const long = new Set(strings.filter(({ text }) => text.length > MAX).map(({ key }) => key))
+    expect(Object.keys(LONG_ALLOWED).filter((key) => !long.has(key))).toEqual([])
+  })
+
+  it('has no one speaking of themselves, and no made-up examples in empty fields', () => {
+    const SELF = /(?<!\p{L})(мы|ми|we)(?!\p{L})/iu
+    expect(strings.filter(({ key, text }) => !key.startsWith('dmca.') && SELF.test(text)).map((s) => s.where)).toEqual(
+      [],
+    )
+    const EXAMPLES_ALLOWED = ['login.verifyCodePlaceholder', 'upload.youtubeUrlPlaceholder', 'login.namePlaceholder']
+    const examples = strings.filter(({ key }) => /placeholder/i.test(key) && !EXAMPLES_ALLOWED.includes(key))
+    expect(examples.map((s) => s.where)).toEqual([])
+  })
+
   it('names have no notes in brackets and no lists of formats', () => {
-    const NOTE = /\((тестов\S+|опционально|опціонально|preview|beta)\)|cover \(optional\)/i
+    const NOTE = /\((тестов\S+|опционально|опціонально|необязательно|необов.язково|optional|preview|beta)\)/i
     const FORMATS = /(\b[A-Z][A-Z0-9]{2,3}\b\W+(\p{L}{1,3} )?){5}/u
     const found = strings.filter(
       ({ key, text }) => key !== 'narrate.errUnsupported' && (NOTE.test(text) || FORMATS.test(text)),

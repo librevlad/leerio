@@ -1,8 +1,11 @@
 import pytest
+from fastapi import Response
 
 from server import api, core, db, records
 from server.account_deletion import purge_requested_account
-from server.auth import get_current_user
+from server.auth import COOKIE_NAME, get_current_user, set_auth_cookie
+
+from .conftest import app_client
 
 
 def test_confirmed_request_purge_preserves_other_accounts(tmp_data_dir):
@@ -57,3 +60,37 @@ def test_a_withdrawn_request_is_never_carried_out(api_client):
 
 def test_only_its_owner_can_withdraw_a_request(anon_client):
     assert anon_client.delete("/api/auth/deletion").status_code == 401
+
+
+def signed_in(user):
+    """One more device of this person, with a cookie of its own"""
+    device = app_client(api.app)
+    set_auth_cookie(answer := Response(), user["user_id"])
+    device.cookies.set(COOKIE_NAME, answer.headers["set-cookie"].split("=", 1)[1].split(";")[0])
+    return device
+
+
+def test_a_request_is_one_for_all_devices_of_the_account(anon_client):
+    api.limiter.reset()
+    user, other = (db.create_or_update_user(f"{name}@example.org", name, "") for name in ("one", "two"))
+    phone, laptop, stranger = (signed_in(one) for one in (user, user, other))
+    code = db.create_verification_code(user["email"], "account_deletion")
+    assert phone.post("/api/auth/deletion/confirm", json={"code": code}).json() == {"pending": True}
+    # Asked for once more elsewhere: no second letter, no second request
+    assert laptop.post("/api/auth/deletion/code").json() == {"pending": True}
+    assert laptop.post("/api/auth/deletion/confirm", json={"code": "000000"}).json() == {"pending": True}
+    assert stranger.delete("/api/auth/deletion").json() == {"pending": False}
+    assert phone.get("/api/auth/deletion").json() == {"pending": True}
+
+    phone.cookies.clear()
+    assert phone.delete("/api/auth/deletion").status_code == 401
+    assert (
+        laptop.delete("/api/auth/deletion").json() == laptop.delete("/api/auth/deletion").json() == {"pending": False}
+    )
+    with pytest.raises(ValueError, match="No confirmed deletion request"):
+        purge_requested_account(user["user_id"])
+
+    db.request_account_deletion(user["user_id"])
+    purge_requested_account(user["user_id"])
+    # Too late: no one is told that the account stays
+    assert laptop.delete("/api/auth/deletion").status_code == 401
