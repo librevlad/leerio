@@ -1639,6 +1639,40 @@ describe('position across switches', () => {
       expect(saved(FOLDER)).toMatchObject(far)
     })
 
+    it('another device has gone on to a chapter that is not here, and the screen is locked while it opens', async () => {
+      const p = usePlayer()
+      const far = { track_index: 7, position: 900, filename: '08.mp3', updated: there.updated, by: 'another' }
+      localStorage.setItem(
+        `leerio_pos_${FOLDER}`,
+        JSON.stringify({ track_index: 1, position: 20, filename: '02.mp3', updated: '2026-12-01T10:00:00Z', by: 'me' }),
+      )
+      answers(far)
+      p.currentTime.value = 55
+      const opening = p.loadBook(book(FOLDER, 'Кобзар'))
+      for (let i = 0; i < 100; i++) {
+        appCloses()
+        await Promise.resolve()
+      }
+      await opening
+      expect(saved(FOLDER)).toMatchObject({ track_index: 7, position: 900, filename: '08.mp3' })
+      p.closePlayer()
+      expect(saved(FOLDER)).toMatchObject({ track_index: 7, position: 900, filename: '08.mp3' })
+    })
+
+    it('the way back from a chapter that is not here: the message goes, and its place is kept', async () => {
+      const p = usePlayer()
+      const former = { track_index: 1, position: 20, filename: '02.mp3', updated: '2026-12-01T10:00:00Z' }
+      const far = { track_index: 7, position: 900, filename: '08.mp3', updated: there.updated, by: 'me', former }
+      localStorage.setItem(`leerio_pos_${FOLDER}`, JSON.stringify({ ...far, seen: there.updated, sent: there.updated }))
+      await p.loadBook(book(FOLDER, 'Кобзар'))
+      expect(p.chapterMissing.value).toBeTruthy()
+      await p.returnToFormer(book(FOLDER, 'Кобзар'))
+      await vi.advanceTimersByTimeAsync(2000)
+      expect([p.chapterMissing.value, p.currentTrackIndex.value]).toEqual(['', 1])
+      expect(saved(FOLDER)).toMatchObject({ track_index: 1, former: { track_index: 7, position: 900 } })
+      p.closePlayer()
+    })
+
     it('the chapter is not here: what the listener chooses plays, and the place of the account stays beside', async () => {
       const p = usePlayer()
       await missing(7)
