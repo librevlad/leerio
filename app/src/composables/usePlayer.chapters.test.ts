@@ -267,6 +267,23 @@ describe('chapters of a book of the server', () => {
     expect(app.savedPosition(ID)).toMatchObject({ trackIndex: 0, seekPos: 50 })
   })
 
+  it('the player says that the chapter is not here: reading the list on the page of the book does not close it', async () => {
+    let app = await openApp()
+    await app.readChapters(ID)
+    const far = { track_index: 3, position: 50, filename: '04. d.mp3', updated: '2026-12-25T10:00:00Z', by: 'me' }
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify(far))
+    network.isOnline.value = false
+    app = await openApp()
+    await app.player.loadBook(book)
+    await flushPromises()
+    expect(app.player.chapterMissing.value).toBe('04. d')
+    network.isOnline.value = true
+    change('03. c.mp3', '01. a.mp3', '02. b.mp3')
+    await app.readChapters(ID)
+    expect([app.player.currentBook.value?.id, app.player.chapterMissing.value]).toEqual([ID, '04. d'])
+    expect(app.player.tracks.value.map(({ filename }) => filename)).toEqual(['03. c.mp3', '01. a.mp3', '02. b.mp3'])
+  })
+
   it('without a connection, a place in a chapter this phone does not know starts no other one', async () => {
     let app = await openApp()
     await app.readChapters(ID)

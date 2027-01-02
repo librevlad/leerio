@@ -120,6 +120,7 @@ beforeEach(() => {
   const disk = (globalThis as { __idbMemory?: Map<string, Map<unknown, unknown>> }).__idbMemory
   disk?.forEach((store) => store.clear())
   wait.ms = () => 50
+  sound.delay = () => 20
   shelf.forEach((id, i) => keep(id, i === 3 ? FAR.track_index : 2, i === 3 ? FAR.position : 20 + i))
 })
 afterEach(async () => {
@@ -195,6 +196,35 @@ describe('while a book opens', () => {
     buttons.play!({})
     await pass(3000)
     expect([sounding()?.id, sound.paused]).toEqual(['fs:Б', false])
+  })
+
+  it('a book heard to its end starts over when Play is pressed meanwhile', async () => {
+    keep('fs:А', COUNT - 1, LENGTH)
+    localStorage.setItem(KEY + 'fs:А', JSON.stringify({ ...placeOf('fs:А'), finished: true }))
+    void player.loadBook(bookOf('fs:А'), undefined, false)
+    await pass(20)
+    buttons.play!({})
+    await pass(3000)
+    expect([sounding()?.index, sound.paused, player.bookFinished.value]).toEqual([0, false, false])
+  })
+
+  it('at the end of a chapter, Play and Pause pressed before the sound has loaded are heard', async () => {
+    wait.ms = () => 0
+    sound.delay = () => 500
+    const openAtEnd = async (isPlayed: boolean) => {
+      keep('fs:А', 1, LENGTH - 0.2)
+      void player.loadBook(bookOf('fs:А'), undefined, isPlayed)
+      await pass(200)
+    }
+    await openAtEnd(false)
+    buttons.play!({})
+    await pass(3000)
+    expect([sounding()?.index, sound.paused]).toEqual([2, false])
+    player.closePlayer()
+    await openAtEnd(true)
+    buttons.pause!({})
+    await pass(3000)
+    expect([player.currentTrackIndex.value, sound.paused]).toEqual([2, true])
   })
 })
 

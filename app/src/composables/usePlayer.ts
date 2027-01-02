@@ -231,8 +231,10 @@ function adoptNativeState(state: NativePlaybackState) {
   }
   const stopped = !state.loading && !state.error && !state.playing && !state.requestedPlay
   const atEnd = state.trackIndex === book.tracks.length - 1 && state.duration > 0
-  if (stopped && atEnd && state.seconds >= state.duration - CHAPTER_END) finishBook()
-  else if (!state.loading) bookFinished.value = false
+  if (stopped && atEnd && state.seconds >= state.duration - CHAPTER_END) {
+    if (ownDataInPlace()) settleChapter(book.id, true)
+    finishBook()
+  } else if (!state.loading) bookFinished.value = false
   if (!state.loading && !state.error) {
     pendingPosition = null
     const track = currentTrack.value
@@ -319,6 +321,8 @@ function watchInterruptions() {
     })
     .catch(() => undefined)
 }
+
+const isPlayWanted = () => playbackIntent.allows(playbackIntent.token)
 
 function stopPlaybackIntent() {
   playbackIntent.stop()
@@ -667,11 +671,16 @@ function finishBook() {
   isPlaying.value = false
   currentTime.value = duration.value || currentTime.value
   if (sleepTimer.value !== null) setSleepTimer(null)
+  // The phone engine still stands at the end when the app starts again: the listener may have taken the mark off
+  const isKnown = storedPosition(book.id)?.finished
   savePosition()
-  useBookStatus()
-    .saveStatus(book.id, 'done')
-    .catch(() => {})
+  if (!isKnown) markFinished(book.id)
 }
+
+const markFinished = (bookId: string) =>
+  void useBookStatus()
+    .saveStatus(bookId, 'done')
+    .catch(() => {})
 
 /**
  * The listener has started it. A finished book stays so while a part of it is heard again; `anew`: from its
@@ -721,8 +730,11 @@ async function takeNativePlace(bookId: string, tracks: Track[]) {
   const spot = { track_index: track, position, filename, updated: new Date(updated).toISOString() }
   const isMissing = previous && !here(bookId, previous)
   const place = goOn(isMissing ? apartFrom(previous) : previous, spot, heardBetween(previous, spot))
-  if (track === tracks.length - 1 && position >= (duration || Infinity) - CHAPTER_END) place.finished = true
-  keepPlace(bookId, place)
+  if (track === tracks.length - 1 && position >= (duration || Infinity) - CHAPTER_END) {
+    place.finished = true
+    markFinished(bookId)
+  }
+  openFrom(bookId, place)
   placesTaken.value++
 }
 
@@ -983,6 +995,15 @@ function keepPlace(bookId: string, place: PlaybackPosition) {
   }
 }
 
+/** A newer place of the book that is opening: until it is there, this one is saved. Not here: nothing is, and no chapter is open */
+function openFrom(bookId: string, place: PlaybackPosition) {
+  keepPlace(bookId, place)
+  if (pendingPosition?.bookId !== bookId) return
+  const spot = here(bookId, place)
+  pendingPosition = spot ? { bookId, trackIndex: spot.track_index, position: spot.position } : null
+  if (!spot) currentTrackIndex.value = -1
+}
+
 const keptPlace = async (bookId: string) =>
   newestPosition(storedPosition(bookId), await localData.getPosition(bookId).catch(() => undefined))
 
@@ -1046,11 +1067,7 @@ export async function meetPlace(bookId: string, options: MeetOptions = {}): Prom
   if (!sent && timeOf(answer.updated) < timeOf(mine?.seen)) return meetPlace(bookId, { ...options, again: true })
   const place = adopted(answer, mine)
   if (opening) {
-    const spot = here(bookId, place)
-    keepPlace(bookId, place)
-    if (pendingPosition?.bookId === bookId) {
-      pendingPosition = spot ? { bookId, trackIndex: spot.track_index, position: spot.position } : null
-    }
+    openFrom(bookId, place)
   } else {
     if (currentBook.value?.id === bookId) return goThere(bookId, place)
     keepPlace(bookId, place)
@@ -1108,7 +1125,7 @@ async function meetEdition(edition: string, bookId: string, signal: AbortSignal)
   if (mine && !isSame && timeOf(mine.updated) >= timeOf(place.updated)) return
   // For the folder it is a place of this device
   const { seen, sent } = mine ?? {}
-  keepPlace(bookId, { ...place, seen, sent, editionSeen: answer.updated, former: mine && spotOf(mine) })
+  openFrom(bookId, { ...place, seen, sent, editionSeen: answer.updated, former: mine && spotOf(mine) })
 }
 
 /** Where listening was before another place took over: the way back to it */
@@ -1181,13 +1198,15 @@ function restorePosition(bookId: string, startTrackIndex?: number, startSeconds 
  * Put the player at the place a book opens from; the audio follows.
  * A finished book starts over when it is played, and stays finished when it is only opened.
  */
-function openAt(bookId: string, place: ResumePlace, autoplay: boolean): ResumePlace {
+function openAt(bookId: string, place: ResumePlace): ResumePlace {
+  // Play or Pause may have been pressed while the book was opening
+  const isPlayed = isPlayWanted()
   let start = place.trackIndex < tracks.value.length ? place : { trackIndex: 0, seekPos: 0 }
   const atEnd = start.finished && start.trackIndex === tracks.value.length - 1
-  if (atEnd && autoplay) start = { trackIndex: 0, seekPos: 0 }
+  if (atEnd && isPlayed) start = { trackIndex: 0, seekPos: 0 }
   else if (atEnd) bookFinished.value = true
   const isBeginning = !start.trackIndex && !start.seekPos
-  if (autoplay && (place.finished || isBeginning)) markListening(bookId, true).catch(() => {})
+  if (isPlayed && (place.finished || isBeginning)) markListening(bookId, true).catch(() => {})
   currentTrackIndex.value = start.trackIndex
   pendingPosition = { bookId, trackIndex: start.trackIndex, position: start.seekPos }
   showTarget(start.trackIndex, start.seekPos)
@@ -1210,8 +1229,9 @@ function startAt(a: HTMLAudioElement, seekPos: number, opId: number) {
       a.removeEventListener('loadedmetadata', onLoaded)
       if (loadOpId !== opId || playOpId !== trackOp) return // stale — don't seek or play
       if (a.duration > 0 && seekPos >= a.duration - CHAPTER_END && !bookFinished.value) {
-        if (hasNextTrack()) return void openTrack(currentTrackIndex.value + 1, 0, autoplay)
-        if (autoplay) return void openTrack(0, 0, true)
+        // Or since then
+        if (hasNextTrack()) return void openTrack(currentTrackIndex.value + 1, 0, isPlayWanted())
+        if (isPlayWanted()) return void openTrack(0, 0, true)
         bookFinished.value = true
       }
       a.currentTime = seekPos
@@ -1329,7 +1349,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
   const kept = storedPosition(book.id)
   // The kept place is not among the chapters here: until that is settled there is nothing to save over it
   if (kept && !here(book.id, kept)) pendingPosition = null
-  currentTrackIndex.value = pendingPosition?.trackIndex ?? -1
+  currentTrackIndex.value = pendingPosition?.trackIndex ?? startTrackIndex ?? -1
   currentTime.value = pendingPosition?.position ?? 0
   duration.value = 0
   isPlayerVisible.value = true
@@ -1367,7 +1387,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         }
         const kept = await keptPlace(book.id)
         if (loadOpId !== opId) return
-        if (kept) keepPlace(book.id, kept)
+        if (kept) openFrom(book.id, kept)
         if (kept && !here(book.id, kept)) {
           await readFolder(book.id).catch(() => {})
           if (loadOpId !== opId) return
@@ -1386,12 +1406,13 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         await nativePlayback.configure({ enabled: true, external: true })
         await syncNativeLibrary()
         if (loadOpId !== opId) return
-        const start = openAt(book.id, place, autoplay)
+        const start = openAt(book.id, place)
+        const isPlayed = isPlayWanted()
         stopSleepClock()
         nativeActive.value = true
         isOpening = isSwitching = false
         nativeExpected = book.id
-        nativeRequested = autoplay
+        nativeRequested = isPlayed
         nativePlaylistCount = tracks.value.length
         currentTime.value = start.seekPos
         await nativePlayback.loadBook({
@@ -1400,7 +1421,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
           seconds: start.seekPos,
           speed: playbackRate.value,
           volume: volume.value,
-          play: autoplay,
+          play: isPlayed,
         })
         if (loadOpId !== opId) return
         nativeSwitching = false
@@ -1417,7 +1438,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         return
       }
 
-      const start = openAt(book.id, place, autoplay)
+      const start = openAt(book.id, place)
       const a = ensureAudio()
       const fsUrl = await resolveAudioSrc(book.id, start.trackIndex)
       if (loadOpId !== opId) return
@@ -1444,7 +1465,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       }))
       playingOffline.value = true
 
-      const start = openAt(book.id, restorePosition(book.id, startTrackIndex, startSeconds), autoplay)
+      const start = openAt(book.id, restorePosition(book.id, startTrackIndex, startSeconds))
       const a = ensureAudio()
       const localUrl = await getLocalUrl(book.id, start.trackIndex)
       if (loadOpId !== opId) return
@@ -1515,11 +1536,11 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       if (useAuth().isLoggedIn.value) await meetPlace(book.id, { opening: true }).catch(() => {})
       const kept = await keptPlace(book.id)
       if (loadOpId !== opId) return
-      if (kept) keepPlace(book.id, kept)
+      if (kept) openFrom(book.id, kept)
       pos = here(book.id, kept) ?? pos
     }
     if (isUserBook && !settleChapter(book.id, startTrackIndex !== undefined)) return
-    const start = openAt(book.id, placeOf(pos), autoplay)
+    const start = openAt(book.id, placeOf(pos))
     const a = ensureAudio()
     const src = await resolveAudioSrc(book.id, start.trackIndex)
     if (loadOpId !== opId) return
@@ -1535,6 +1556,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
       if (nativeActive.value) {
         nativeActive.value = false
         void nativeCommand('clear').catch(() => {})
+        keepSleepTimer()
       }
       failAudio()
     }
@@ -1831,8 +1853,7 @@ function playAtRate(rate: number) {
 /** The player moves as it is: what plays goes on, what is paused stays paused */
 function moveTo(index: number, time: number) {
   if (currentBook.value && (chapterMissing.value || isOpening)) {
-    const isPlayed = playbackIntent.allows(playbackIntent.token)
-    return void loadBook(currentBook.value, index, isPlayed, time, isFullscreen.value)
+    return void loadBook(currentBook.value, index, isPlayWanted(), time, isFullscreen.value)
   }
   if (index === currentTrackIndex.value) return seek(time)
   manualPause = null
@@ -1841,7 +1862,7 @@ function moveTo(index: number, time: number) {
     else if (currentBook.value) void loadBook(currentBook.value, index, nativeRequested, time)
     return
   }
-  const playing = playbackIntent.allows(playbackIntent.token) && (isLoading.value || !ensureAudio().paused)
+  const playing = isPlayWanted() && (isLoading.value || !ensureAudio().paused)
   void openTrack(index, time, playing)
 }
 
@@ -2005,7 +2026,7 @@ function followChapters(bookId: string, now: Track[], opening = false): Promise<
     const isMoved = order.length !== before.length || order.some((from, to) => from !== to)
     const inPlayer = !opening && currentBook.value?.id === bookId && chaptersOf === bookId ? tracks.value : []
     const ofPlayer = orderOf(inPlayer, now)
-    if (inPlayer.length && !ofPlayer.includes(currentTrackIndex.value)) closePlayer()
+    if (inPlayer.length && currentTrack.value && !ofPlayer.includes(currentTrackIndex.value)) closePlayer()
     if (isMoved) await localData.moveChapters(bookId, order, ownNames(now))
     chaptersRead.set(bookId, now)
     const isChanged = now.length !== inPlayer.length || now.some((t, i) => t.filename !== inPlayer[i]!.filename)
@@ -2037,8 +2058,11 @@ export async function readChapters(bookId: string): Promise<Track[]> {
  */
 function reorderTracks(id: string, order: number[], next = order.map((from) => tracks.value[from]!)) {
   if (currentBook.value?.id !== id || !tracks.value.length) return
-  if (!currentTrack.value || !order.includes(currentTrackIndex.value)) return
+  const isOpen = !!currentTrack.value
+  if (isOpen && !order.includes(currentTrackIndex.value)) return
   tracks.value = next.map((track, index) => ({ ...track, index }))
+  // The chapter is not here: the listener chooses another one from the new list
+  if (!isOpen) return
   currentTrackIndex.value = order.indexOf(currentTrackIndex.value)
   if (pendingPosition) pendingPosition.trackIndex = order.indexOf(pendingPosition.trackIndex)
   if (currentTrackIndex.value < order.length - 1) bookFinished.value = false

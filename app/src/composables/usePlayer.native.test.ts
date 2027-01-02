@@ -301,6 +301,82 @@ describe('the phone engine', () => {
     }
   })
 
+  const keep = (place: object) =>
+    localStorage.setItem(`leerio_pos_${id}`, JSON.stringify({ updated: new Date().toISOString(), ...place }))
+  const FAR = { track_index: 7, position: 40, filename: '08.mp3', by: 'another' }
+
+  it('Play pressed while the book of the last time opens is heard', async () => {
+    keep({ track_index: 1, position: 40, filename: '02.mp3' })
+    const opening = p.loadBook(book, undefined, false)
+    p.togglePlay()
+    await opening
+    expect(engine.loadBook).toHaveBeenCalledWith(expect.objectContaining({ trackIndex: 1, seconds: 40, play: true }))
+  })
+
+  it('the screen is locked while a book opens where the car stopped: the place of the car stays', async () => {
+    keep({ track_index: 0, position: 10, filename: '01.mp3', updated: '2026-12-20T10:00:00Z' })
+    engine.saved.mockResolvedValue({ track: 1, ms: 40_000, updated: Date.now() })
+    let isLocked = false
+    engine.configure.mockImplementationOnce(async () => {
+      isLocked = window.dispatchEvent(new Event('beforeunload'))
+      expect(savedPosition(id)).toMatchObject({ trackIndex: 1, seekPos: 40 })
+    })
+    await p.loadBook(book)
+    expect([isLocked, p.audioError.value]).toEqual([true, false])
+  })
+
+  it('the engine does not open the book: the sleep timer still counts', async () => {
+    p.setSleepTimer(1)
+    engine.loadBook.mockRejectedValueOnce(new Error('dead'))
+    vi.useFakeTimers()
+    try {
+      await p.loadBook(book, 0)
+      expect([p.audioError.value, p.sleepTimer.value]).toEqual([true, 1])
+      await vi.advanceTimersByTimeAsync(61_000)
+      expect(p.sleepTimer.value).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the place is not here and the engine does not answer: the chosen chapter can be tried again', async () => {
+    keep(FAR)
+    engine.configure.mockRejectedValueOnce(new Error('dead'))
+    await p.loadBook(book, 1)
+    expect([p.audioError.value, p.currentTrack.value?.filename]).toEqual([true, '02.mp3'])
+  })
+
+  it('a book whose chapter is not here was played to its end in the car: its place is kept beside', async () => {
+    keep(FAR)
+    engine.tell(atTheEnd)
+    const place = JSON.parse(localStorage.getItem(`leerio_pos_${id}`)!)
+    expect(place).toMatchObject({ track_index: 1, finished: true, former: { track_index: 7, position: 40 } })
+  })
+
+  it('the mark of a finished book is taken off: the next start of the app does not put it back', async () => {
+    const { useBookStatus } = await import('./useBookStatus')
+    const status = () => useLocalData().getRecord('statuses', id)
+    engine.tell(atTheEnd)
+    await flushPromises()
+    expect(await status()).toBe('done')
+    p.closePlayer()
+    await useBookStatus().saveStatus(id, undefined)
+    engine.tell(atTheEnd)
+    await flushPromises()
+    expect(p.bookFinished.value).toBe(true)
+    expect(await status()).not.toBe('done')
+  })
+
+  it('a book heard to its end in the car while the app was closed is finished', async () => {
+    const { useBookStatus } = await import('./useBookStatus')
+    await useBookStatus().saveStatus(id, 'reading')
+    engine.saved.mockResolvedValue({ track: 1, ms: 90_000, updated: Date.now() })
+    await takeNativePlaces()
+    engine.tell(atTheEnd)
+    await flushPromises()
+    expect(await useLocalData().getRecord('statuses', id)).toBe('done')
+  })
+
   it('the car is told that the chapter of a book is not here', async () => {
     const updated = new Date().toISOString()
     const place = { track_index: 7, position: 40, filename: '08.mp3', updated }
