@@ -4,6 +4,7 @@ import type { Bookmark } from '../types'
 
 const currentBook = ref<{ id: string } | null>(null)
 const currentTrackIndex = ref(0)
+const tracks = ref([{ filename: '01.mp3' }, { filename: '02.mp3' }])
 const currentTime = ref(10)
 const playbackRate = ref(1)
 const isLoading = ref(false)
@@ -19,10 +20,10 @@ const add = vi.fn(async (entry: { bookId: string; track: number; time: number; n
   ])
 })
 const success = vi.fn()
-vi.mock('./useLocalData', () => ({ useLocalData: () => ({ getBookmarks: read }) }))
+vi.mock('./useLocalData', () => ({ hasOwnFiles: () => true, useLocalData: () => ({ getBookmarks: read }) }))
 vi.mock('./useRecords', () => ({ useRecords: () => ({ version, addBookmark: add }) }))
 vi.mock('./usePlayer', () => ({
-  usePlayer: () => ({ currentBook, chapterMissing, currentTrackIndex, currentTime, playbackRate, isLoading }),
+  usePlayer: () => ({ currentBook, chapterMissing, tracks, currentTrackIndex, currentTime, playbackRate, isLoading }),
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('./useToast', () => ({ useToast: () => ({ success, error: vi.fn() }) }))
@@ -90,6 +91,18 @@ describe('bookmark scope when the player changes books', () => {
     expect(add).toHaveBeenCalledOnce()
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ bookId: 'fs:synthetic-b' }))
     expect(player.justMarked.value).toBe(false)
+  })
+
+  it('a mark has the name of its file, and is known by it under any number', async () => {
+    const player = scope.run(useBookmarkHere)!
+    rows.set('fs:synthetic-a', [{ ...mark(1, 'of another device'), track: 1, filename: '01.mp3' }])
+    await player.load()
+    await player.addHere()
+    expect(add).not.toHaveBeenCalled()
+    currentTrackIndex.value = 1
+    await player.addHere()
+    currentTrackIndex.value = 0
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ track: 1, filename: '02.mp3' }))
   })
 
   it('no mark while the chapter is not here', async () => {

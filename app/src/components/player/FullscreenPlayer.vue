@@ -96,7 +96,7 @@ useBackLayer(() => isFullscreen.value && !!currentBook.value, closeFullscreen)
 useBackLayer(() => menu.value !== null, closeMenu)
 useBackLayer(() => showBookmarks.value, closeBookmarks)
 
-const { bookmarks, justMarked, add, addHere, setNote, remove } = useBookmarkHere()
+const { bookmarks, chapterOf, justMarked, add, addHere, setNote, remove } = useBookmarkHere()
 
 async function saveBookmarkChange(change: () => Promise<void>, done?: string, undo?: () => void) {
   try {
@@ -109,14 +109,16 @@ async function saveBookmarkChange(change: () => Promise<void>, done?: string, un
 
 function deleteBookmark(bm: Bookmark) {
   const bookId = currentBook.value?.id
-  const undo = () => void saveBookmarkChange(() => add(bm.track, bm.time, bm.note, bookId))
+  const undo = () => void saveBookmarkChange(() => add(bm.track, bm.time, bm.note, bm.filename ?? null, bookId))
   return saveBookmarkChange(() => remove(bm), t('player.bookmarkDeleted'), undo)
 }
 
 const editBookmark = (bm: Bookmark, note: string) => saveBookmarkChange(() => setNote(bm, note))
 
 function seekToBookmark(bm: Bookmark) {
-  jumpTo(bm.track, bm.time)
+  const index = chapterOf.value(bm)
+  if (index === undefined) return
+  jumpTo(index, bm.time)
   closeBookmarks()
 }
 
@@ -134,6 +136,11 @@ function openCarMode() {
 
 const trackNameAt = (index: number) =>
   index < 0 ? '' : trackDisplayName(tracks.value[index]?.filename ?? '', index, t)
+const isMarkHere = (bm: Bookmark) => chapterOf.value(bm) !== undefined
+function chapterOfMark(bm: Bookmark): string {
+  const index = chapterOf.value(bm)
+  return index === undefined ? trackDisplayName(bm.filename!, bm.track, t) : trackNameAt(index)
+}
 
 const coverSrc = computed(() => (currentBook.value ? bookCover(currentBook.value) : ''))
 
@@ -200,7 +207,7 @@ async function shareBookmark(bm?: Bookmark) {
     await shareListening({
       title: book.title,
       author: book.author,
-      chapter: trackNameAt(bm?.track ?? currentTrackIndex.value),
+      chapter: bm ? chapterOfMark(bm) : trackNameAt(currentTrackIndex.value),
       seconds: bm?.time ?? currentTime.value,
       note: bm?.note,
     })
@@ -574,7 +581,8 @@ function onSwipeEnd(e: TouchEvent) {
               v-else
               class="p-2"
               :bookmarks="bookmarks"
-              :track-name="trackNameAt"
+              :chapter-of="chapterOfMark"
+              :is-here="isMarkHere"
               :format-time="formatTime"
               @open="seekToBookmark"
               @note="editBookmark"
@@ -837,7 +845,8 @@ function onSwipeEnd(e: TouchEvent) {
           v-else
           class="max-h-[60vh] overflow-y-auto"
           :bookmarks="bookmarks"
-          :track-name="trackNameAt"
+          :chapter-of="chapterOfMark"
+          :is-here="isMarkHere"
           :format-time="formatTime"
           @open="seekToBookmark"
           @note="editBookmark"

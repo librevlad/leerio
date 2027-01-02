@@ -1,7 +1,7 @@
 /** Files were added to the folder of a book, renamed in it or removed from it: the book follows, and all that is kept about its chapters */
 import { useI18n } from 'vue-i18n'
 import { exclusive } from '../utils/exclusive'
-import { ownNames } from '../utils/places'
+import { marksAfter, ownNames } from '../utils/places'
 import { useFileScanner, type FolderChange } from './useFileScanner'
 import { useLocalData } from './useLocalData'
 import { settleNativePlace, usePlayer } from './usePlayer'
@@ -14,10 +14,17 @@ export function useFolderChanges() {
   const local = useLocalData()
   const player = usePlayer()
 
-  /** False: the listener keeps the book as it was, for the bookmarks of the chapters that are gone */
-  async function apply({ book, order }: FolderChange): Promise<boolean> {
+  /** Of chapters that are gone, when other files have their names now: such a bookmark cannot wait for its file */
+  async function lostMarks({ book: { id, tracks }, order }: FolderChange): Promise<number> {
+    const after = marksAfter(order, ownNames(tracks), ownNames(getFsBook(id)?.tracks ?? []), true)
+    return (await local.getBookmarks(id)).filter((mark) => !after(mark)).length
+  }
+
+  /** False: the listener keeps the book as it was, for the bookmarks that would be lost */
+  async function apply(change: FolderChange): Promise<boolean> {
+    const { book, order } = change
     const { id, title, tracks } = book
-    const lost = (await local.getBookmarks(id)).filter((mark) => !order.includes(mark.track)).length
+    const lost = await lostMarks(change)
     if (lost && !confirm(t('scan.lostBookmarks', { title, n: lost }))) return false
     const isPlaying = player.currentBook.value?.id === id
     const isOpen = isPlaying && player.currentTrackIndex.value >= 0
@@ -67,8 +74,7 @@ export function useFolderChanges() {
   const takeNewFiles = (id: string): Promise<void> =>
     exclusive('leerio-folders', async () => {
       const change = await folderChange(id)
-      const marks = change ? await local.getBookmarks(id) : []
-      if (change && marks.every((mark) => change.order.includes(mark.track))) await apply(change)
+      if (change && !(await lostMarks(change))) await apply(change)
     })
 
   return { applyFolderChanges, followFolder, takeNewFiles }

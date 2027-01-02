@@ -43,8 +43,8 @@ export function useBookmarks(bookId: Ref<string | undefined>) {
   }
 
   /** `to`: the book the mark belongs to, when another one may be open by now */
-  const add = (track: number, time: number, note = '', to?: string) =>
-    change((id) => addBookmark({ bookId: id, track, time, note, ts: new Date().toISOString() }), to)
+  const add = (track: number, time: number, note = '', filename?: string | null, to?: string) =>
+    change((id) => addBookmark({ bookId: id, track, filename, time, note, ts: new Date().toISOString() }), to)
   const marksOf = async (id: string) => {
     if (id === bookId.value) await ensureLoaded()
     return id === bookId.value ? bookmarks.value : local.getBookmarks(id)

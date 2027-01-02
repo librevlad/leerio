@@ -6,10 +6,11 @@ import { useBookmarks } from '../composables/useBookmarks'
 import { useFileScanner } from '../composables/useFileScanner'
 import { useKnownBooks } from '../composables/useKnownBooks'
 import { useLocalBooks } from '../composables/useLocalBooks'
-import { usePlayer } from '../composables/usePlayer'
+import { readChapters, usePlayer } from '../composables/usePlayer'
 import { useRecords } from '../composables/useRecords'
 import { trackDisplayName } from '../utils/format'
 import { withEdited } from '../utils/edited'
+import { marksIn } from '../utils/places'
 import { collectMemory, searchMemory, type MemoryEntry } from '../utils/memory'
 import { shareListening } from '../utils/shareListening'
 import { useToast } from '../composables/useToast'
@@ -71,9 +72,24 @@ async function loadTracks() {
   tracks.value = new Map(await Promise.all([...marked].map(async (id) => [id, await tracksOf(id)] as const)))
 }
 
-function chapterName({ bookId, track }: MemoryEntry): string {
-  if (track === undefined) return ''
-  return trackDisplayName(tracks.value.get(bookId!)?.[track]?.filename ?? '', track, t)
+const chapters = computed(() => new Map([...tracks.value].map(([id, list]) => [id, marksIn(list)])))
+
+/** The number of the chapter on this device. undefined: its file is not here */
+function chapterIndex({ bookId, track, filename }: MemoryEntry): number | undefined {
+  const chapterOf = chapters.value.get(bookId!)
+  return chapterOf && track !== undefined ? chapterOf({ track, filename }) : track
+}
+
+function chapterName(entry: MemoryEntry): string {
+  if (entry.track === undefined) return ''
+  const index = chapterIndex(entry)
+  const known = index === undefined ? undefined : tracks.value.get(entry.bookId!)?.[index]
+  return trackDisplayName(known?.filename ?? entry.filename ?? '', index ?? entry.track, t)
+}
+
+function chapterLine(entry: MemoryEntry): string {
+  const name = chapterName(entry)
+  return chapterIndex(entry) === undefined ? t('player.chapterMissing', { name }) : name
 }
 
 async function refresh() {
@@ -140,21 +156,28 @@ function remove({ kind, bookId, source, text: note }: MemoryEntry) {
     () => bookmarks.remove(bm),
     async () => {
       markedBook.value = bookId
-      await bookmarks.add(bm.track, bm.time, bm.note)
+      await bookmarks.add(bm.track, bm.time, bm.note, bm.filename ?? null)
     },
   )
 }
 
 function canPlay(entry: MemoryEntry) {
-  if (!entry.bookId || entry.track === undefined || entry.seconds === undefined) return false
+  const index = chapterIndex(entry)
+  if (!entry.bookId || index === undefined || entry.seconds === undefined) return false
   const book = books.value.get(entry.bookId)
-  return !!book && (book.mp3_count ?? 0) > entry.track
+  return !!book && (book.mp3_count ?? 0) > index
 }
 
 async function playMoment(entry: MemoryEntry) {
   if (!canPlay(entry) || !entry.bookId) return
   const book = books.value.get(entry.bookId)!
-  await player.loadBook(book, entry.track, true, entry.seconds)
+  // An uploaded book that was not opened here yet: which chapter has the file is not known
+  if (entry.filename && !tracks.value.get(entry.bookId)?.length) {
+    await readChapters(entry.bookId).catch(() => {})
+    await loadTracks()
+  }
+  const index = chapterIndex(entry)
+  if (index !== undefined) await player.loadBook(book, index, true, entry.seconds)
 }
 
 async function share(entry: MemoryEntry) {
@@ -211,7 +234,7 @@ async function share(entry: MemoryEntry) {
         <p v-else class="font-semibold text-(--t1)">{{ entry.title || t('memory.unknownBook') }}</p>
         <p v-if="entry.author" class="text-[12px] text-(--t3)">{{ entry.author }}</p>
         <p v-if="entry.track !== undefined" class="text-[12px] break-words text-(--t3)">
-          {{ chapterName(entry) }} · {{ player.formatTime(entry.seconds ?? 0) }}
+          {{ chapterLine(entry) }} · {{ player.formatTime(entry.seconds ?? 0) }}
         </p>
         <EntryEditor
           v-if="editing?.id === entry.id"

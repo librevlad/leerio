@@ -1,5 +1,5 @@
 /** Where a listener stopped in a book, and which of two places stays: see server/places.py */
-import type { PlaybackPosition, Spot, Track } from '../types'
+import type { Bookmark, PlaybackPosition, Spot, Track } from '../types'
 import { chapterFileNames, isPartName, stripAudioExtension } from './audioFiles'
 import { timeOf } from './serverTime'
 
@@ -213,9 +213,8 @@ function isMovedName(filename: string, names: string[], to: number, sameNumber: 
 }
 
 /** Its chapter among the files here, in whatever order. undefined: its file is not here, and no other stands for it */
-export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
+export function chapterHere(spot: Spot, tracks: File[], names = ownNames(tracks)): number | undefined {
   if (!tracks.length) return undefined
-  const names = ownNames(tracks)
   return sameFile(spot, tracks, names) ?? sameTitle(spot, names) ?? chapterRenamed(spot, names)
 }
 
@@ -247,6 +246,44 @@ function sameTitle({ filename }: Spot, names: string[]): number | undefined {
 function chapterRenamed({ filename, track_index }: Spot, names: string[]): number | undefined {
   if (filename) return renamedTo(filename, names, track_index)
   return track_index < names.length ? track_index : undefined
+}
+
+type Mark = Pick<Bookmark, 'track' | 'filename'>
+
+/** By the names, which are the same on every device; by the numbers where one of them has none */
+export const isSameChapterOf = (a: Mark, b: Mark) =>
+  a.filename && b.filename ? a.filename === b.filename : a.track === b.track
+
+const spotOfMark = ({ track, filename }: Mark): Spot => ({
+  track_index: track,
+  position: 0,
+  filename: filename ?? undefined,
+})
+
+/** Which of the chapters here each bookmark is in. undefined: its file is not here */
+export function marksIn(tracks: File[]): (mark: Mark) => number | undefined {
+  const names = ownNames(tracks)
+  // Of an earlier version, or the chapters are still on their way: the number is all there is
+  return (mark) => (mark.filename && tracks.length ? chapterHere(spotOfMark(mark), tracks, names) : mark.track)
+}
+
+/**
+ * The bookmarks once the chapters are others: `order[new] = old`. The same one while its name tells the chapter: what
+ * it is called here is no news for other devices. undefined: its chapter is gone; in a folder the bookmark waits for
+ * the file, unless another one would be taken for it.
+ */
+export function marksAfter(order: number[], files: string[], before: string[], isFolder: boolean) {
+  const [now, were] = [files, before].map((names) => names.map((filename) => ({ filename }))) as [File[], File[]]
+  return <T extends Mark>(mark: T): T | undefined => {
+    const from = chapterHere(spotOfMark(mark), were, before)
+    if (from === undefined) return mark
+    const to = order.indexOf(from)
+    if (!mark.filename && to === mark.track) return mark
+    const named = mark.filename ? mark : { ...mark, filename: before[from] }
+    const found = chapterHere(spotOfMark(named), now, files)
+    if (to < 0) return isFolder && found === undefined ? named : undefined
+    return found === to ? named : { ...mark, track: to, filename: files[to] }
+  }
 }
 
 type SizedFile = File & { size?: number }

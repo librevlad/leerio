@@ -6,6 +6,7 @@ import i18n from '../i18n'
 import { useFileScanner } from './useFileScanner'
 import { useFolderChanges } from './useFolderChanges'
 import { useLocalData } from './useLocalData'
+import { marksIn } from '../utils/places'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('@capacitor/core', () => ({
@@ -56,7 +57,17 @@ async function rescan(files: string[], unreadable = false) {
   return (await apply()).map((book) => book.title)
 }
 const names = () => scanner.getFsBook(ID)!.tracks.map((track) => track.filename)
-const marks = async () => (await local.getBookmarks(ID)).map(({ track, note }) => [track, note])
+/** The numbers of the chapters here, and the notes */
+const marks = async () => {
+  const chapterOf = marksIn(scanner.getFsBook(ID)!.tracks)
+  return (await local.getBookmarks(ID)).map((mark) => [chapterOf(mark), mark.note])
+}
+/** The notes, and the files the bookmarks open */
+async function opened() {
+  const { tracks } = scanner.getFsBook(ID)!
+  const chapterOf = marksIn(tracks)
+  return (await local.getBookmarks(ID)).map((mark) => [mark.note, tracks[chapterOf(mark) ?? -1]?.filename])
+}
 const place = () => JSON.parse(localStorage.getItem(`leerio_pos_${ID}`)!)
 
 beforeEach(async () => {
@@ -118,24 +129,45 @@ describe('the folder of a book has changed', () => {
     expect(place()).toMatchObject({ track_index: 2, position: 40 })
   })
 
-  it('a chapter with a bookmark is gone: the listener is asked', async () => {
+  it('a chapter with a bookmark is gone: the bookmark waits for its file, and nobody is asked', async () => {
     const ask = vi.fn(() => false)
     vi.stubGlobal('confirm', ask)
-    expect(await rescan(['1.mp3', '3.mp3'])).toEqual([])
-    expect(ask).toHaveBeenCalledWith('В «Кобзар» больше нет глав с закладками (1). Удалить эти закладки?')
-    expect(names()).toHaveLength(3)
-    expect(await marks()).toHaveLength(2)
-
-    ask.mockReturnValue(true)
+    await local.saveMark({ id: 1, bookId: ID, track: 1, time: 5, note: 'в 2.mp3', ts: '', uid: 'u', seen: 'rev' })
     expect(await rescan(['1.mp3', '3.mp3'])).toEqual(['Кобзар'])
-    expect(await marks()).toEqual([[1, 'в 3.mp3']])
-    expect(place()).toMatchObject({ track_index: 1, position: 40 })
+    expect(await opened()).toEqual([
+      ['в 2.mp3', undefined],
+      ['в 3.mp3', '3.mp3'],
+    ])
+    expect((await local.storedMarks()).find(({ uid }) => uid === 'u')).toMatchObject({ filename: '2.mp3' })
+    await rescan(['0.mp3', '1.mp3', '2.mp3', '3.mp3'])
+    expect(await opened()).toEqual([
+      ['в 2.mp3', '2.mp3'],
+      ['в 3.mp3', '3.mp3'],
+    ])
+    expect(ask).not.toHaveBeenCalled()
   })
 
-  it('the server hears of a bookmark that went with its chapter', async () => {
-    await local.saveMark({ id: 1, bookId: ID, track: 1, time: 5, note: '', ts: '', uid: 'u', seen: 'rev' } as never)
-    await rescan(['1.mp3', '3.mp3'])
-    expect((await local.storedMarks()).find((mark) => mark.uid === 'u')).toMatchObject({ deleted: true })
+  it('another file has the name of the chapter with a bookmark: the listener is asked, the server hears of it', async () => {
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    await local.saveMark({ id: 1, bookId: ID, track: 1, time: 5, note: 'в 2.mp3', ts: '', uid: 'u', seen: 'rev' })
+    const scan = async (sizes: Record<string, number>) => {
+      folder(Object.keys(sizes), false, sizes)
+      await scanner.scan()
+      return (await apply()).length
+    }
+    await scan({ '1.mp3': 100, '2.mp3': 200, '3.mp3': 300 })
+    expect(await scan({ '1.mp3': 100, '2.mp3': 300 })).toBe(0)
+    expect(ask).toHaveBeenCalledWith('В «Кобзар» больше нет глав с закладками (1). Удалить эти закладки?')
+    // A book that opens asks nothing
+    await take(ID)
+    expect(ask).toHaveBeenCalledOnce()
+    expect([names().length, (await marks()).length]).toEqual([3, 2])
+
+    ask.mockReturnValue(true)
+    expect(await scan({ '1.mp3': 100, '2.mp3': 300 })).toBe(1)
+    expect(await opened()).toEqual([['в 3.mp3', '2.mp3']])
+    expect((await local.storedMarks()).find(({ uid }) => uid === 'u')).toMatchObject({ deleted: true })
   })
 
   it('the chapter that plays is gone: the player closes', async () => {
@@ -145,13 +177,29 @@ describe('the folder of a book has changed', () => {
     expect(player.closePlayer).toHaveBeenCalled()
   })
 
-  it('a bookmark of the account goes to the new number there too', async () => {
+  it('a bookmark of the account gets the name of its file there too, and keeps the number', async () => {
     await local.saveMark({ id: 1, bookId: ID, track: 1, time: 5, note: 'n', ts: '', uid: 'u', seen: 'rev' } as never)
     await rescan(['0.mp3', '1.mp3', '2.mp3', '3.mp3'])
     const stored = (await local.storedMarks()).filter(({ note }) => note === 'n')
-    expect(stored.find(({ uid }) => uid === 'u')).toMatchObject({ track: 1, deleted: true })
-    expect(stored.filter(({ deleted }) => !deleted)).toEqual([expect.objectContaining({ track: 2, time: 5 })])
-    expect(stored.find(({ deleted }) => !deleted)).not.toHaveProperty('uid')
+    expect(stored).toMatchObject([{ uid: 'u', track: 1, filename: '2.mp3' }])
+    expect(await marks()).toContainEqual([2, 'n'])
+  })
+
+  it('its file has another name that does not tell the chapter: for the account it is another bookmark', async () => {
+    const mark = { id: 1, bookId: ID, track: 1, filename: '2.mp3', time: 5, note: 'n', ts: '', uid: 'u', seen: 'rev' }
+    await local.saveMark(mark)
+    const sized = { '1.mp3': 100, '2.mp3': 200, '3.mp3': 300 }
+    for (const sizes of [sized, { '1.mp3': 100, 'Дорога.mp3': 200, '3.mp3': 300 }]) {
+      folder(Object.keys(sizes).sort(), false, sizes)
+      await scanner.scan()
+      await apply()
+    }
+    const stored = (await local.storedMarks()).filter(({ note }) => note === 'n')
+    expect(stored).toMatchObject([
+      { uid: 'u', filename: '2.mp3', deleted: true },
+      { track: 2, filename: 'Дорога.mp3', time: 5 },
+    ])
+    expect(stored[1]).not.toHaveProperty('uid')
   })
 
   it('a second part with the same names: the place stays in its file', async () => {

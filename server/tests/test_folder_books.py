@@ -12,7 +12,7 @@ from .device import Device
 from .test_records import OTHER, act_as, client  # noqa: F401
 
 FOLDER = "fs:Роберт Чалдині - Психологія впливу"
-MARK = {"book_id": FOLDER, "track": 3, "time": 5.0, "note": "Тут", "ts": "2026-12-26"}
+MARK = {"book_id": FOLDER, "track": 3, "time": 5.0, "note": "Тут", "ts": "2026-12-26", "filename": "04.mp3"}
 QUOTE = {"text": "Рядок", "book": "Психологія впливу", "author": "", "book_id": FOLDER, "ts": "2026-12-26"}
 COLLECTION = {"name": "Дорога", "description": "", "books": [2, FOLDER, 1, "fs:Друга"], "ts": "2026-12-26"}
 RECORDS = [
@@ -114,3 +114,27 @@ def test_they_go_with_the_account(client, device):  # noqa: F811
 def test_no_one_reads_them_signed_out(client):  # noqa: F811
     client.app.dependency_overrides.pop(get_current_user, None)
     assert client.get("/api/user/records").status_code == 401
+
+
+def test_an_earlier_app_does_not_take_the_name_of_the_chapter_off_a_bookmark(device):
+    def kept():
+        return [(mark["track"], mark["filename"], mark["note"]) for mark in device.of("bookmarks").values()]
+
+    earlier = {key: value for key, value in MARK.items() if key != "filename"}
+    device.save("bookmarks", "m", earlier)
+    assert kept() == [(3, None, "Тут")]
+    device.save("bookmarks", "m", MARK)
+    device.save("bookmarks", "m", earlier | {"note": "Там"})
+    assert kept() == [(3, "04.mp3", "Там")]
+    # Another chapter: the name was of the former one
+    device.save("bookmarks", "m", earlier | {"track": 5})
+    assert kept() == [(5, None, "Тут")]
+
+
+def test_a_copy_of_the_database_from_before_the_names_is_brought_back(device):
+    device.save("bookmarks", "m", MARK)
+    conn = db._get_conn()
+    conn.execute("ALTER TABLE user_bookmarks DROP COLUMN filename")
+    conn.commit()
+    db.init_db()
+    assert device.of("bookmarks") == {"m": MARK | {"filename": None}}

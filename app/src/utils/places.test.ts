@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compareFileNames } from './audioFiles'
-import { chapterHere, folderOrder } from './places'
+import type { Bookmark } from '../types'
+import { chapterHere, folderOrder, marksAfter, marksIn } from './places'
 
 const files = (...names: string[]) => names.map((name) => ({ filename: name, path: `Audiobooks/Кобзар/${name}` }))
 
@@ -224,5 +225,52 @@ describe('a folder whose files have other names now', () => {
   ])('numbered files: %s', (_, before, now, order) => {
     const sized = (sizes: (number | undefined)[]) => sizes.map((size, i) => ({ ...files(`0${i + 1}.mp3`)[0]!, size }))
     expect(folderOrder(sized(before), sized(now))).toEqual(order)
+  })
+})
+
+describe('the chapter of a bookmark', () => {
+  const here = marksIn(files('01.mp3', '02.mp3'))
+
+  it('by the name of its file; of an earlier version or with the chapters on their way, by its number', () => {
+    expect(here({ track: 0, filename: '02.mp3' })).toBe(1)
+    expect(here({ track: 1, filename: '03.mp3' })).toBeUndefined()
+    expect(here({ track: 1 })).toBe(1)
+    expect(marksIn([])({ track: 1, filename: '03.mp3' })).toBe(1)
+  })
+
+  const BEFORE = ['01.mp3', '02.mp3', '03.mp3']
+  type Case = [string, Pick<Bookmark, 'track' | 'filename'>, number[], string[], 'same' | 'lost' | [number, string]]
+  it.each<Case>([
+    ['its name still tells it', { track: 1, filename: '02.mp3' }, [-1, 0, 1, 2], ['00.mp3', ...BEFORE], 'same'],
+    [
+      'its file has another name',
+      { track: 1, filename: '02.mp3' },
+      [0, 1],
+      ['01.mp3', 'Дорога.mp3'],
+      [1, 'Дорога.mp3'],
+    ],
+    ['its file is gone', { track: 1, filename: '02.mp3' }, [0, 2], ['01.mp3', '03.mp3'], 'same'],
+    ['its file is gone, and it had no name', { track: 1 }, [0, 2], ['01.mp3', '03.mp3'], [1, '02.mp3']],
+    [
+      'its file is gone, and another one has the name',
+      { track: 1, filename: '02.mp3' },
+      [0, 2],
+      BEFORE.slice(0, 2),
+      'lost',
+    ],
+    ['it was never here', { track: 8, filename: '09.mp3' }, [0, 2], ['01.mp3', '03.mp3'], 'same'],
+    ['it had no name, and stands where it stood', { track: 0 }, [0, 2], ['01.mp3', '03.mp3'], 'same'],
+    ['it had no name, and moved', { track: 2 }, [0, 2], ['01.mp3', '03.mp3'], [2, '03.mp3']],
+  ])('once the files of the folder are others: %s', (_name, mark, order, now, expected) => {
+    const next = marksAfter(order, now, BEFORE, true)(mark)
+    if (expected === 'same') expect(next).toBe(mark)
+    else expect(next && [next.track, next.filename]).toEqual(expected === 'lost' ? undefined : expected)
+  })
+
+  it('a chapter deleted from a book of the server takes its bookmarks along', () => {
+    const after = marksAfter([0, 2], ['01.mp3', '03.mp3'], BEFORE, false)
+    expect(after({ track: 1, filename: '02.mp3' })).toBeUndefined()
+    const far = { track: 8, filename: '09.mp3' }
+    expect(after(far)).toBe(far)
   })
 })

@@ -236,7 +236,10 @@ export interface SyncedEntry<Content = unknown> extends Synced<Content> {
 
 /** `Content` is its note */
 export interface Bookmark extends SyncedEntry<string> {
+  /** The number of its chapter on the device that made it: see `marksIn` */
   track: number
+  /** The file of the chapter in a folder or an uploaded book. Absent in bookmarks of earlier versions; null: it is not known here */
+  filename?: string | null
   time: number
   note: string
   ts: string

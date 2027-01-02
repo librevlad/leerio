@@ -1,0 +1,194 @@
+/** A bookmark in a folder that holds other files on each of the devices */
+import { beforeEach, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { anotherDevice, clearAll } from '../test/idbMemory'
+import type { FsBookMeta } from '../types'
+import { marksIn } from '../utils/places'
+
+vi.mock('idb-keyval', () => import('../test/idbMemory'))
+vi.mock('./useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(true) }) }))
+vi.mock('./useNetwork', () => ({ useNetwork: () => ({ isOnline: ref(true) }), onReconnectPermanent: vi.fn() }))
+const server = await vi.hoisted(async () => (await import('../test/server')).fakeServer())
+const { api } = server
+vi.mock('../api', () => ({ api: server.api }))
+
+const { exportLocalData, importLocalData, useLocalData } = await import('./useLocalData')
+const { syncRecords, useRecords } = await import('./useRecords')
+const { useFileScanner } = await import('./useFileScanner')
+const local = useLocalData()
+const records = useRecords()
+const { fsBooks } = useFileScanner()
+
+const ID = 'fs:Кобзар'
+const FULL = ['00 Вступ.mp3', '01 Дорога.mp3', '02 Річка.mp3', '03 Дім.mp3']
+const PART = FULL.slice(1)
+const SPOT = { bookId: ID, time: 40, note: '' }
+
+function folder(names: string[]) {
+  const tracks = names.map((filename, index) => ({ index, filename, path: `Audiobooks/Кобзар/${filename}` }))
+  fsBooks.value = { [ID]: { id: ID, title: 'Кобзар', author: '', tracks } as unknown as FsBookMeta }
+}
+let storages: Record<string, ReturnType<typeof anotherDevice>>
+/** `files` of the book on that device */
+function on<T>(name: 'phone' | 'tablet', files: string[], work: () => Promise<T>) {
+  folder(files)
+  return storages[name]!.use(work)
+}
+
+const marks = () => local.getBookmarks(ID)
+const opened = async () => {
+  const { tracks } = fsBooks.value[ID]!
+  return (await marks()).map((mark) => tracks[marksIn(tracks)(mark) ?? -1]?.filename)
+}
+const kept = () => server.data.bookmarks.map(({ track, filename, note }) => [track, filename, note])
+/** Writes since the last call */
+function writes() {
+  const count = api.writeRecords.mock.calls.length
+  api.writeRecords.mockClear()
+  return count
+}
+const now = () => new Date().toISOString()
+/** In a version that did not write the names down */
+const markEarlier = (track: number) => records.addBookmark({ ...SPOT, track, ts: now() })
+
+beforeEach(async () => {
+  await syncRecords()
+  clearAll()
+  server.reset()
+  server.settings.names = true
+  storages = { phone: anotherDevice(), tablet: anotherDevice() }
+  writes()
+})
+
+it('opens its own chapter on each of them, and none writes its own number over the other', async () => {
+  await on('phone', FULL, async () => {
+    await records.addBookmark({ ...SPOT, track: 2, filename: FULL[2], ts: now() })
+    await syncRecords()
+  })
+  expect(writes()).toBe(1)
+  await on('tablet', PART, async () => {
+    await syncRecords()
+    expect(await opened()).toEqual(['02 Річка.mp3'])
+    await syncRecords()
+    expect(writes()).toBe(0)
+    await records.editBookmark({ ...(await marks())[0]!, bookId: ID }, 'Думка')
+    await syncRecords()
+  })
+  expect(kept()).toEqual([[2, '02 Річка.mp3', 'Думка']])
+  await on('phone', FULL, async () => {
+    await syncRecords()
+    expect(await opened()).toEqual(['02 Річка.mp3'])
+  })
+})
+
+it('files come to the folder of one of them: the bookmark is as it was for the other', async () => {
+  await on('tablet', PART, async () => {
+    await records.addBookmark({ ...SPOT, track: 1, filename: PART[1], ts: now() })
+    await syncRecords()
+    writes()
+    await local.moveChapters(ID, [-1, 0, 1, 2], FULL, PART)
+    folder(FULL)
+    expect(await opened()).toEqual(['02 Річка.mp3'])
+    await syncRecords()
+  })
+  expect(writes()).toBe(0)
+  expect(kept()).toEqual([[1, '02 Річка.mp3', '']])
+})
+
+it('the file is not on the other one: the bookmark stays, and says of which file it is', async () => {
+  await on('phone', FULL, async () => {
+    await records.addBookmark({ ...SPOT, track: 0, filename: FULL[0], ts: now() })
+    await syncRecords()
+  })
+  await on('tablet', PART, async () => {
+    await syncRecords()
+    await local.moveChapters(ID, [0, 1], PART.slice(0, 2), PART)
+    folder(PART.slice(0, 2))
+    await syncRecords()
+    expect(await opened()).toEqual([undefined])
+    expect(await marks()).toMatchObject([{ track: 0, filename: '00 Вступ.mp3' }])
+  })
+  expect(kept()).toEqual([[0, '00 Вступ.mp3', '']])
+})
+
+it('one of an earlier version gets its name from the device that made it, once', async () => {
+  server.settings.names = false
+  await on('phone', FULL, async () => {
+    await markEarlier(2)
+    await syncRecords()
+  })
+  server.settings.names = true
+  await on('tablet', PART, async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    await syncRecords()
+    clock.mockRestore()
+    // By its number, as before: whose number it is nobody knows here
+    expect(await opened()).toEqual(['03 Дім.mp3'])
+    await syncRecords()
+  })
+  expect([writes(), kept()]).toEqual([1, [[2, null, '']]])
+  await on('phone', FULL, async () => {
+    await syncRecords()
+    expect([writes(), kept()]).toEqual([1, [[2, '02 Річка.mp3', '']]])
+    await syncRecords()
+    await syncRecords()
+  })
+  await on('tablet', PART, async () => {
+    await syncRecords()
+    await syncRecords()
+    expect(await opened()).toEqual(['02 Річка.mp3'])
+  })
+  expect(writes()).toBe(0)
+})
+
+it('a server that does not know the names is not told of them again and again', async () => {
+  server.settings.names = false
+  await on('phone', FULL, async () => {
+    await records.addBookmark({ ...SPOT, track: 2, filename: FULL[2], ts: now() })
+    await syncRecords()
+    writes()
+    await syncRecords()
+    expect(writes()).toBe(0)
+    expect(await marks()).toMatchObject([{ filename: '02 Річка.mp3' }])
+    // It does now, and has nothing but the number
+    server.settings.names = true
+    await syncRecords()
+  })
+  expect(kept()).toEqual([[2, '02 Річка.mp3', '']])
+})
+
+it('an earlier app on one of them changes the note: the name stays', async () => {
+  await on('phone', FULL, async () => {
+    await records.addBookmark({ ...SPOT, track: 2, filename: FULL[2], ts: now() })
+    await syncRecords()
+  })
+  const { records: rows, server: name } = await api.getRecords(['bookmarks'])
+  const [[key, { rev }]] = Object.entries(rows.bookmarks!) as [[string, { rev?: string }]]
+  const value = { book_id: ID, track: 2, time: 40, note: 'Думка', ts: '' }
+  await api.writeRecords({ server: name, writes: [{ kind: 'bookmarks', key, expected: rev!, mark: 'a1', value }] })
+  await on('phone', FULL, syncRecords)
+  expect(kept()).toEqual([[2, '02 Річка.mp3', 'Думка']])
+})
+
+it('a copy of this device is restored on one with other files: the chapter is known by its name', async () => {
+  const copy = await on('phone', FULL, async () => {
+    await markEarlier(2)
+    return exportLocalData()
+  })
+  await on('tablet', PART, async () => {
+    await importLocalData(copy)
+    await importLocalData(copy)
+    expect(await opened()).toEqual(['02 Річка.mp3'])
+  })
+})
+
+it('a copy of an earlier version has only numbers: they are not taken for those of here', async () => {
+  const mark = { id: Date.now(), track: 2, time: 40, note: '', ts: now() }
+  await on('tablet', PART, async () => {
+    await importLocalData({ bookmarks: [[ID, [mark]]] })
+    expect((await marks()).map(({ track, filename }) => [track, filename])).toEqual([[2, null]])
+    // Deleted here and brought back, it is still known by its number only
+    await records.addBookmark({ ...SPOT, track: 1, filename: null, ts: now() })
+    expect((await marks()).map(({ filename }) => filename)).toEqual([null, null])
+  })
+})

@@ -3,18 +3,21 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref } from 'vue'
 import i18n from '../i18n'
 import { useBooks } from '../composables/useBooks'
+import { useFileScanner } from '../composables/useFileScanner'
 import { useLocalBooks } from '../composables/useLocalBooks'
 import { useLocalData } from '../composables/useLocalData'
 import { recordsChanged } from '../composables/useRecords'
 import { useToast } from '../composables/useToast'
 import { clearAll, storage } from '../test/idbMemory'
-import type { Book } from '../types'
+import type { Book, FsBookMeta } from '../types'
 import MemoryView from './MemoryView.vue'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('../composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(false) }) }))
 const loadBook = vi.hoisted(() => vi.fn())
+const readChapters = vi.hoisted(() => vi.fn())
 vi.mock('../composables/usePlayer', () => ({
+  readChapters,
   usePlayer: () => ({ loadBook, formatTime: (seconds: number) => String(seconds) }),
 }))
 const chapter = (filename: string, index = 0) => ({ index, filename, path: '', duration: 60 })
@@ -65,6 +68,36 @@ describe('Memory', () => {
     expect(await line()).toEqual(['Глава 10 · 5'])
     localBooks.value = []
     localStorage.clear()
+  })
+
+  it('a bookmark of a folder opens its own file here, and says when it is missing', async () => {
+    clearAll()
+    const { fsBooks } = useFileScanner()
+    const tracks = ['01 Вступ.mp3', '02 Дорога.mp3'].map(chapter)
+    fsBooks.value = { 'fs:1': { id: 'fs:1', title: 'Кобзар', author: '', tracks } as unknown as FsBookMeta }
+    await local.addBookmark('fs:1', { track: 0, filename: '02 Дорога.mp3', time: 5, note: '', ts: '2026-12-25' })
+    await local.addBookmark('fs:1', { track: 1, filename: '03 Дім.mp3', time: 6, note: '', ts: '2026-12-24' })
+    const w = await open()
+    const [here, missing] = w.findAll('article')
+    expect(here!.text()).toContain('02 Дорога · 5')
+    expect(missing!.text()).toContain('«03 Дім» здесь нет · 6')
+    expect(missing!.find('button.btn-primary').exists()).toBe(false)
+    await here!.find('button.btn-primary').trigger('click')
+    expect(loadBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'fs:1' }), 1, true, 5)
+    fsBooks.value = {}
+  })
+
+  it('an uploaded book not opened here yet: its chapters are asked for before one plays', async () => {
+    clearAll()
+    const id = 'ub:me:kobzar'
+    await local.rememberBook({ ...kobzar, id })
+    await local.addBookmark(id, { track: 0, filename: 'Дорога.mp3', time: 5, note: '', ts: '' })
+    readChapters.mockImplementation(() => local.setTrackMeta(id, ['Вступ.mp3', 'Дорога.mp3'].map(chapter)))
+    const w = await open()
+    expect(w.text()).toContain('Дорога · 5')
+    await w.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(loadBook).toHaveBeenCalledWith(expect.objectContaining({ id }), 1, true, 5)
   })
 
   it('names a book seen only in the catalog', async () => {

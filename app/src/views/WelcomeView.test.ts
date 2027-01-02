@@ -6,7 +6,10 @@ import WelcomeView from './WelcomeView.vue'
 const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 const env = vi.hoisted(() => ({ native: false }))
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => env.native } }))
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => env.native },
+  registerPlugin: () => ({}),
+}))
 vi.mock('../composables/useTelemetry', () => ({ useTracking: () => ({ track: vi.fn() }) }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('../composables/useToast', () => ({ useToast: () => toast }))
