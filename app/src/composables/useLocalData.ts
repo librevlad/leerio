@@ -809,7 +809,9 @@ export function useLocalData() {
       // In a chapter this device never had: it still waits for its file
       if (was === undefined && !files.includes(filename!)) return place
       const next = [...placeOf.keys()].filter((index) => index > was!).sort((a, b) => a - b)[0]
-      const now = filename && files.includes(filename) ? files.indexOf(filename) : placeOf.get(was!)
+      const named = filename && files.includes(filename) ? files.indexOf(filename) : undefined
+      // In a folder another file may have the name now
+      const now = before?.includes(filename!) ? placeOf.get(was!) : (named ?? placeOf.get(was!))
       const track_index = now ?? placeOf.get(next ?? -1) ?? 0
       const moved = {
         ...place,

@@ -89,4 +89,16 @@ describe('a folder whose files have other names now', () => {
     const named = (names: string[]) => files(...names.map((name) => `${name}.mp3`))
     expect(folderOrder(named(before), named(now))).toEqual(order)
   })
+
+  it.each([
+    ['two of the same size, one of them moved', [7, 7, 9], [7, 9, 7], [0, 2, 1]],
+    ['all of the same size', [7, 7, 7], [7, 7, 7, 7], [0, 1, 2, -1]],
+    ['one is removed, the rest got its numbers', [5, 6, 7], [6, 7], [1, 2]],
+    ['sizes of before are not known', [undefined, undefined], [6, 5], [0, 1]],
+    ['one got other tags', [5, 6, 7], [5, 66, 7], [0, 1, 2]],
+    ['one is gone, and a new one came after', [5, 6, 7], [5, 7, 8], [0, 2, -1]],
+  ])('numbered files: %s', (_, before, now, order) => {
+    const sized = (sizes: (number | undefined)[]) => sizes.map((size, i) => ({ ...files(`0${i + 1}.mp3`)[0]!, size }))
+    expect(folderOrder(sized(before), sized(now))).toEqual(order)
+  })
 })

@@ -154,12 +154,30 @@ function chapterRenamed({ filename, track_index }: Spot, tracks: File[]): number
   return track_index < tracks.length ? track_index : undefined
 }
 
+type SizedFile = File & { size?: number }
+
+/** A file known by its path, unless by its size it is the one of another path: files may have been given each other's names */
+function samePath(before: SizedFile[], now: SizedFile[]): number[] {
+  const order = now.map(({ path, size }) =>
+    before.findIndex((known) => known.path === path && (known.size ?? size) === size),
+  )
+  const sizes = before.map(({ size }, from) => (order.includes(from) ? undefined : size))
+  const sizesNow = now.map(({ size }, to) => (order[to] === -1 ? size : undefined))
+  sizesNow.forEach((size, to) => {
+    if (size && onlyAt(sizesNow, size) !== undefined) order[to] = onlyAt(sizes, size) ?? -1
+  })
+  return order.map((from, to) => {
+    const named = from === -1 ? before.findIndex(({ path }) => path === now[to]!.path) : from
+    return from === -1 && order.includes(named) ? -1 : named
+  })
+}
+
 /**
  * `order[new] = old` for a folder that has changed: a file known by its path, or the one that stands for it
  * under another name; -1 for a new one.
  */
-export function folderOrder(before: File[], now: File[]): number[] {
-  const order = now.map((file) => before.findIndex((known) => known.path === file.path))
+export function folderOrder(before: SizedFile[], now: SizedFile[]): number[] {
+  const order = samePath(before, now)
   const names = ownNames(before)
   const namesNow = ownNames(now)
   const link = (find: (index: number) => number | undefined) =>
