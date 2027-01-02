@@ -120,15 +120,31 @@ function attach() {
   void Narration.addListener('error', end)
 }
 
+const bookOf = (folder: string) =>
+  Object.values(useFileScanner().fsBooks.value).find(({ folderPath }) => folderPath === folder)
+
 /** Puts what the job made into My Library and clears the native status */
 function claim(s: NarrationStatus) {
   const book = narrationToFsBook(s)
   if (book) {
-    const scanner = useFileScanner()
-    scanner.addFsBooks([book])
-    lastBookId.value = Object.values(scanner.fsBooks.value).find((b) => b.folderPath === book.folderPath)?.id ?? book.id
+    const { addFsBooks } = useFileScanner()
+    const known = bookOf(book.folderPath)
+    addFsBooks([known ? withNarrated(known, book) : book])
+    lastBookId.value = bookOf(book.folderPath)?.id ?? book.id
   }
   if (!s.resumeAvailable && s.state !== 'running') void Narration.clearStatus().catch(() => {})
+}
+
+/** What the listener has corrected since stays, and so do files of their own among the narrated ones */
+function withNarrated(known: FsBookMeta, narrated: FsBookMeta): FsBookMeta {
+  const written = new Map(narrated.tracks.map((track) => [track.path, track.written]))
+  const tracks = known.tracks.map((track) => ({ ...track, written: written.get(track.path) ?? track.written }))
+  const added = narrated.tracks.filter(({ path }) => !known.tracks.some((track) => track.path === path))
+  return {
+    ...known,
+    tracks: [...tracks, ...added].map((track, index) => ({ ...track, index })),
+    sizeBytes: known.sizeBytes + added.reduce((sum, track) => sum + (track.written?.size ?? 0), 0),
+  }
 }
 
 export function narrationToFsBook(s: NarrationStatus, now = new Date()): FsBookMeta | null {
@@ -238,6 +254,9 @@ export function useNarration() {
         })),
         labels,
       })
+      // The phone takes only a folder that is not there: a book of it has lost its files
+      const former = bookOf(res.dir)
+      if (former) useFileScanner().removeFsBook(former.id)
       if (status.value.state === 'running') status.value = { ...status.value, dir: res.dir }
     } catch (e) {
       const code = (e as { code?: string })?.code
