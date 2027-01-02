@@ -666,11 +666,14 @@ function finishBook() {
     .catch(() => {})
 }
 
-/** From its first chapter once more: the book is being listened to, and not finished any more */
-async function startAgain(bookId: string) {
-  if ((await localData.getRecord('statuses', bookId)) !== 'done') return
-  await useBookStatus().saveStatus(bookId, 'reading')
-  await localData.setProgress(bookId, 0)
+/**
+ * The listener has started it. A finished book stays so while a part of it is heard again; `anew`: from its
+ * beginning, or with the chapters it got after its end, it is not finished any more.
+ */
+async function markListening(bookId: string, anew = false) {
+  const status = await localData.getRecord('statuses', bookId)
+  if (status !== 'reading' && (status !== 'done' || anew)) await useBookStatus().saveStatus(bookId, 'reading')
+  if (anew) await localData.setProgress(bookId, 0)
 }
 
 // The next person must not receive this one's place
@@ -1162,12 +1165,11 @@ function restorePosition(bookId: string, startTrackIndex?: number, startSeconds 
  */
 function openAt(bookId: string, place: ResumePlace, autoplay: boolean): ResumePlace {
   let start = place.trackIndex < tracks.value.length ? place : { trackIndex: 0, seekPos: 0 }
-  if (start.finished && start.trackIndex === tracks.value.length - 1) {
-    if (autoplay) {
-      start = { trackIndex: 0, seekPos: 0 }
-      startAgain(bookId).catch(() => {})
-    } else bookFinished.value = true
-  }
+  const atEnd = start.finished && start.trackIndex === tracks.value.length - 1
+  if (atEnd && autoplay) start = { trackIndex: 0, seekPos: 0 }
+  else if (atEnd) bookFinished.value = true
+  const isBeginning = !start.trackIndex && !start.seekPos
+  if (autoplay && (place.finished || isBeginning)) markListening(bookId, true).catch(() => {})
   currentTrackIndex.value = start.trackIndex
   pendingPosition = { bookId, trackIndex: start.trackIndex, position: start.seekPos }
   showTarget(start.trackIndex, start.seekPos)
@@ -1590,14 +1592,11 @@ async function openTrack(index: number, seekTo: number, autoplay: boolean) {
   preloadNextTrack()
 }
 
-function startOver() {
-  if (currentBook.value) startAgain(currentBook.value.id).catch(() => {})
-  jumpTo(0)
-}
+const startOver = () => jumpTo(0)
 
 function play() {
+  if (currentBook.value) markListening(currentBook.value.id, bookFinished.value).catch(() => {})
   if (bookFinished.value) {
-    if (!hasNextTrack() && currentBook.value) startAgain(currentBook.value.id).catch(() => {})
     void playTrack(hasNextTrack() ? currentTrackIndex.value + 1 : 0)
     return
   }
@@ -1829,7 +1828,10 @@ function jumpTo(index: number, time?: number) {
   if (chapterMissing.value) return void playTrack(index, time)
   const sameChapter = index === currentTrackIndex.value
   if (!sameChapter || Math.abs((time ?? 0) - currentTime.value) > FAR_JUMP) offerReturn()
-  if (!sameChapter || time === undefined) return void playTrack(index, time)
+  if (!sameChapter || time === undefined) {
+    if (currentBook.value) markListening(currentBook.value.id, !index && time === undefined).catch(() => {})
+    return void playTrack(index, time)
+  }
   chosenIn = currentBook.value?.id
   seek(time)
 }
