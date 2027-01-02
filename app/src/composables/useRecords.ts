@@ -34,7 +34,15 @@ import { isSameChapterOf } from '../utils/places'
 import { timeOf } from '../utils/serverTime'
 import { tracked } from '../utils/sessionAccount'
 import { useAuth } from './useAuth'
-import { hasServerRecords, isCatalogBook, isFolderBook, nameOf, useLocalData, type BookBookmark } from './useLocalData'
+import {
+  hasServerRecords,
+  isCatalogBook,
+  isFolderBook,
+  isMadeHere,
+  nameOf,
+  useLocalData,
+  type BookBookmark,
+} from './useLocalData'
 import { useNetwork } from './useNetwork'
 import { useOfflineQueue } from './useOfflineQueue'
 
@@ -245,10 +253,14 @@ const bookmarkApi: ListApi<BookBookmark, BookmarkRow, string> = {
     ts,
   }),
   contentOfRow: ({ note }) => note,
-  fromRow: ({ book_id, ...mark }) => ({ ...mark, bookId: String(book_id) }),
-  // Only a name may be added to a chapter: a bookmark in another one is another bookmark
-  tied: (mark, { track, filename }) => (filename ? { ...mark, track, filename } : mark),
-  isTiedAs: (mark, { filename }) => !(mark.filename && filename === null),
+  fromRow: ({ book_id, filename = null, ...mark }) => ({ ...mark, filename, bookId: String(book_id) }),
+  // Only a name may be added to a chapter: a bookmark in another one is another bookmark. One that the device which
+  // made it has not told yet is right: another one went by the number. Told once, or two such devices go on for ever
+  tied(mark, { track, filename }) {
+    const isGuess = !!mark.filename && filename !== mark.filename && !mark.told && isMadeHere(mark)
+    return filename && !isGuess ? { ...mark, track, filename, told: true } : mark
+  },
+  isTiedAs: (mark, { filename }) => !mark.filename || filename === undefined || filename === mark.filename,
   both: joinTexts,
 }
 

@@ -240,6 +240,8 @@ export interface Bookmark extends SyncedEntry<string> {
   track: number
   /** The file of the chapter in a folder or an uploaded book. Absent in bookmarks of earlier versions; null: it is not known here */
   filename?: string | null
+  /** The server has had that name: the one it has now is as good */
+  told?: boolean
   time: number
   note: string
   ts: string

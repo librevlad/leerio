@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { compareFileNames } from './audioFiles'
 import type { Bookmark } from '../types'
 import { chapterHere, folderOrder, marksAfter, marksIn } from './places'
@@ -272,5 +272,21 @@ describe('the chapter of a bookmark', () => {
     expect(after({ track: 1, filename: '02.mp3' })).toBeUndefined()
     const far = { track: 8, filename: '09.mp3' }
     expect(after(far)).toBe(far)
+  })
+
+  it('a file that is not here: the order does not give another one for it, unless that is the whole book', () => {
+    const mark = { track: 2, filename: '07 Гора.mp3' }
+    expect(marksIn(files('01.mp3', '02.mp3', '03.mp3'))(mark)).toBeUndefined()
+    expect(marksIn(files('Кобзар.mp3'))({ track: 0, filename: 'Шевченко.mp3' })).toBe(0)
+  })
+
+  it('a chapter that is not here is looked for once, however often the list asks', () => {
+    const chapterOf = marksIn(files('01 - Дорога.mp3', '02 - Річка.mp3', '03 - Дім.mp3'))
+    const mark = { track: 6, filename: '07 - Море.mp3' }
+    expect(chapterOf(mark)).toBeUndefined()
+    const readName = vi.spyOn(String.prototype, 'normalize')
+    expect(chapterOf({ ...mark })).toBeUndefined()
+    expect(readName).not.toHaveBeenCalled()
+    readName.mockRestore()
   })
 })
