@@ -11,6 +11,7 @@ vi.mock('@/api', () => ({
 
 import { useUserBooks } from './useUserBooks'
 import { api } from '@/api'
+import { ApiError } from '@/utils/apiError'
 
 const mockUserBook = (slug: string) => ({
   id: `ub:user:${slug}`,
@@ -126,6 +127,36 @@ describe('useUserBooks', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(callback).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1000)
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
+  it('pollJob() goes on after the connection was lost, and ends with the job that is gone', async () => {
+    const seen: string[] = []
+    vi.mocked(api.getTTSJob)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new ApiError(502, 'Bad gateway'))
+      .mockResolvedValueOnce({ id: 'j1', status: 'error' } as never)
+    useUserBooks().pollJob('j1', (job) => seen.push(job.status), 1000)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(seen).toEqual(['error'])
+
+    vi.mocked(api.getTTSJob).mockReset().mockRejectedValue(new ApiError(404, 'Job not found'))
+    useUserBooks().pollJob('j1', () => seen.push('gone'), 1000)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(api.getTTSJob).toHaveBeenCalledTimes(1)
+    expect(seen).toEqual(['error'])
+  })
+
+  it('pollJob() tells of the end once, however slow the answers are', async () => {
+    const callback = vi.fn()
+    vi.mocked(api.getTTSJob)
+      .mockReset()
+      .mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2500))
+        return { id: 'j1', status: 'done' } as never
+      })
+    useUserBooks().pollJob('j1', callback, 1000)
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(callback).toHaveBeenCalledTimes(1)
   })
 

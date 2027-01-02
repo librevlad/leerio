@@ -396,6 +396,8 @@ export interface LocalBook {
   addedAt: string
   /** Its copy on the server, for the account that uploaded it */
   cloudId?: string
+  synced?: boolean // sent to the server, the id of the copy may have not come back
+  namesakes?: string[] // books of its name the server had before it was sent: none of them is the copy
 }
 
 // ── Filesystem Book types (scanned from device) ─────────────────────────
@@ -411,6 +413,7 @@ export interface FsTrack {
   filename: string
   path: string // relative to ExternalStorage, e.g. "Audiobooks/Author - Title/01.mp3"
   duration: number
+  size?: number // at the last scan: tells the files of a folder apart when they get each other's names
   written?: FileMark // only when Leerio wrote the file; without it the file is the listener's own
 }
 
@@ -429,7 +432,8 @@ export interface FsBookMeta {
   sizeBytes: number
   /** Its copy on the server, for the account that uploaded it */
   cloudId?: string
-  synced?: boolean // sent to the server by a version that did not keep the id of the copy
+  synced?: boolean // sent to the server, the id of the copy may have not come back
+  namesakes?: string[] // books of its name the server had before it was sent: none of them is the copy
   addedAt: string
   coverUrl?: string // fetched from Open Library
   coverDataUrl?: string // chosen by the listener

@@ -83,13 +83,7 @@ async function handleAddLocal() {
         <label for="local-book-title" class="mb-1.5 block text-[12px] font-semibold text-(--t2)">{{
           t('upload.labelTitle')
         }}</label>
-        <input
-          id="local-book-title"
-          v-model="localTitle"
-          type="text"
-          :placeholder="t('upload.placeholderBookTitle')"
-          class="input-field w-full px-3.5 py-2.5"
-        />
+        <input id="local-book-title" v-model="localTitle" type="text" class="input-field w-full px-3.5 py-2.5" />
       </div>
 
       <!-- Author -->
@@ -97,13 +91,7 @@ async function handleAddLocal() {
         <label for="local-book-author" class="mb-1.5 block text-[12px] font-semibold text-(--t2)">{{
           t('upload.labelAuthor')
         }}</label>
-        <input
-          id="local-book-author"
-          v-model="localAuthor"
-          type="text"
-          :placeholder="t('upload.placeholderAuthor')"
-          class="input-field w-full px-3.5 py-2.5"
-        />
+        <input id="local-book-author" v-model="localAuthor" type="text" class="input-field w-full px-3.5 py-2.5" />
       </div>
     </div>
 

@@ -304,6 +304,28 @@ describe('useSync', () => {
     expect(mockApi.updateUserSettings).toHaveBeenCalledWith({ yearly_goal: 50 })
   })
 
+  const row = (value: object) => ({ settings: { '': { ...at('10:00:00', value), rev: '2026-12-24 10:00:00.000~bb' } } })
+
+  it('settings: a goal switched off without a connection stays off, and goes off on the other device', async () => {
+    const off = { ...usual, yearly_goal: 0 }
+    settings = off
+    settingsRow = known(chosen)
+    records = row(chosen)
+    await syncOnce()
+    expect(mockApi.updateUserSettings).toHaveBeenCalledWith({ yearly_goal: 0, playback_speed: 1 })
+    expect(settings).toEqual(off)
+
+    mockUser.value = null
+    await flushPromises()
+    mockApi.updateUserSettings.mockClear()
+    settings = chosen
+    settingsRow = known(chosen)
+    records = { settings: { '': at('11:00:00', off) } }
+    await syncOnce()
+    expect(settings).toEqual(off)
+    expect(mockApi.updateUserSettings).not.toHaveBeenCalled()
+  })
+
   const metWith = () => met.mock.calls.map(([id, { again }]) => (again ? `${id} again` : id)).sort()
   const time = '2026-12-24T10:00:00Z'
   const kept = { track_index: 1, position: 5, updated: time, sent: time, seen: time }

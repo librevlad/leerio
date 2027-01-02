@@ -115,7 +115,7 @@ function handleRetry() {
             {{ t('upload.youtubeChapters', { n: yt.chapters.value.length }) }}
           </span>
           <span v-else>
-            {{ t('upload.youtubeNoChapters', { n: chunkMinutes }) }}
+            {{ t('upload.youtubeNoChapters') }}
           </span>
           <span class="ml-2">&middot;</span>
           <span class="ml-2">{{ t('upload.youtubeDuration', { m: Math.round(yt.duration.value / 60) }) }}</span>

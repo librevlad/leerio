@@ -102,6 +102,18 @@ describe('a guest in Settings', () => {
     expect(w.text()).not.toContain('/0')
   })
 
+  it('a goal switched off while the page is still loading is not shown as it was', async () => {
+    user.value = anna
+    let answer = (_: object) => {}
+    api.getUserSettings.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    api.updateUserSettings.mockResolvedValue({})
+    const w = await open()
+    await goal(w).setValue('0')
+    answer({ yearly_goal: 30, playback_speed: 1 })
+    await flushPromises()
+    expect(goal(w).element.value).toBe('0')
+  })
+
   it('is not offered to sign out or to delete an account', async () => {
     const w = await open()
     expect(button(w, 'Выйти')).toBeUndefined()
@@ -164,7 +176,7 @@ describe('Settings', () => {
     user.value = anna
     deletionRequest.mockResolvedValueOnce(true)
     const w = await open()
-    expect(w.text()).toContain('Запрос принят и ожидает обработки')
+    expect(w.text()).toContain('Запрос на удаление ожидает обработки')
     deletionRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await button(w, 'Отозвать запрос')!.trigger('click')
     await flushPromises()
@@ -282,7 +294,7 @@ describe('the account in Settings', () => {
     expect(said()).toBe('Этот email уже зарегистрирован')
     api.requestEmailChange.mockResolvedValueOnce({ ok: true })
     await submit({ email: 'new@example.com' })
-    expect(w.text()).toContain('Мы отправили код на new@example.com')
+    expect(w.text()).toContain('Код отправлен на new@example.com')
     api.confirmEmailChange.mockRejectedValueOnce(new ApiError(400, 'Invalid or expired code'))
     await submit({ code: '000000' })
     expect(said()).toBe('Код неверный или устарел')

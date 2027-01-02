@@ -809,14 +809,25 @@ export function useLocalData() {
       // In a chapter this device never had: it still waits for its file
       if (was === undefined && !files.includes(filename!)) return place
       const next = [...placeOf.keys()].filter((index) => index > was!).sort((a, b) => a - b)[0]
-      const now = filename && files.includes(filename) ? files.indexOf(filename) : placeOf.get(was!)
+      const named = filename && files.includes(filename) ? files.indexOf(filename) : undefined
+      // In a folder another file may have the name now
+      const now = before?.includes(filename!) ? placeOf.get(was!) : (named ?? placeOf.get(was!))
+      const left = former && { former: { ...former, ...movedPlace(former) } }
+      // The file may come back to the folder: the place waits for it, unless another one would be taken for it
+      const waiting = { ...place, filename: filename || before?.[was!], ...left }
+      const isTaken = () =>
+        chapterHere(
+          waiting,
+          files.map((name) => ({ filename: name })),
+        ) !== undefined
+      if (before && now === undefined && !isTaken()) return waiting
       const track_index = now ?? placeOf.get(next ?? -1) ?? 0
       const moved = {
         ...place,
         track_index,
         ...(before && { filename: files[track_index] }),
         ...(now === undefined && { position: 0, filename: files[track_index] }),
-        ...(former && { former: { ...former, ...movedPlace(former) } }),
+        ...left,
       }
       // Chapters added after the end: the book goes on
       return finished && moved.track_index !== order.length - 1 ? { ...moved, finished: false } : moved

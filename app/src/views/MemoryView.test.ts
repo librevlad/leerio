@@ -118,6 +118,19 @@ describe('Memory', () => {
     expect(await stored()).toEqual(['Нова думка'])
   })
 
+  it('the label of a bookmark can be erased, the bookmark stays', async () => {
+    const w = await open()
+    await w.get('button[aria-label="Изменить"]').trigger('click')
+    await w.get('textarea').setValue(' ')
+    expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(w.find('form').exists()).toBe(false)
+    expect((await local.getBookmarks('7')).map(({ time, note }) => [time, note])).toEqual([[40, '']])
+    expect(w.findAll('article')).toHaveLength(1)
+    expect(w.text()).not.toContain('Думка')
+  })
+
   it.each([
     ['Закладка', async (note: string) => local.saveMark({ ...(await local.getBookmarks('7'))[0]!, bookId: '7', note })],
     ['Заметка', async (text: string) => local.setRecord('notes', '7', text)],

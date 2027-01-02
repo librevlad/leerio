@@ -130,6 +130,8 @@ async def remove_job(job_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(404, "Job not found")
     was_running = await stop_tts_job(job_id)
     job = ud.tts_job_get(job_id)
+    if not job:  # cancelled on another device while it was stopping
+        raise HTTPException(404, "Job not found")
     # Started once more under the same name: the book is that job's now
     if any(other["slug"] == job["slug"] and is_running(other["id"]) for other in ud.tts_jobs_load()):
         ud.tts_job_delete(job_id)

@@ -340,7 +340,10 @@ public class NarrationPlugin extends Plugin implements NarrationService.Listener
         try {
             JSONObject job = new JSONObject(NarrationService.readText(NarrationService.jobFile(ctx)));
             JSONObject status = NarrationService.readStatus(ctx);
-            if (!"error".equals(status.optString("state")) || !job.getString("dir").equals(status.optString("dir"))) {
+            // "running" here is a job whose end could not be written down: a full disk stops both the chapter and its status
+            String state = status.optString("state");
+            boolean stopped = "error".equals(state) || "running".equals(state);
+            if (!stopped || !job.getString("dir").equals(status.optString("dir"))) {
                 call.reject("failed", "failed");
                 return;
             }

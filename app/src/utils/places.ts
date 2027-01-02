@@ -1,6 +1,6 @@
 /** Where a listener stopped in a book, and which of two places stays: see server/places.py */
 import type { PlaybackPosition, Spot, Track } from '../types'
-import { chapterFileNames, stripAudioExtension } from './audioFiles'
+import { chapterFileNames, isPartName, stripAudioExtension } from './audioFiles'
 import { timeOf } from './serverTime'
 
 /** Seconds: a place that was only opened, not listened to */
@@ -39,114 +39,271 @@ export function isFileHere({ filename }: Spot, tracks: File[]): boolean {
   return !filename || ownNames(tracks).includes(filename) || tracks.some((track) => track.filename === filename)
 }
 
-const numbersIn = (name: string) => (stripAudioExtension(name).match(/\d+/g) ?? []).map(Number)
+/** One list of names is asked about for each of its files: a folder of three hundred would hold the screen */
+function perList<T>(count: (names: string[]) => T): (names: string[]) => T {
+  const kept = new WeakMap<string[], { value: T }>()
+  return (names) => {
+    const known = kept.get(names) ?? { value: count(names) }
+    kept.set(names, known)
+    return known.value
+  }
+}
 
-/** A name without what copying and converting change in it: "Дорога (1).MP3" and "дорога.m4a" */
-const plainName = (name: string) =>
-  stripAudioExtension(name)
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/\s*\(\d+\)$/, '')
-    .trim()
+const plainName = (name: string) => stripAudioExtension(name).normalize('NFC').toLowerCase().trim()
 
-/** How the files are named: "05", "Chapter 5", "05 - Road" */
+/** A name without the number of a copy: "дорога (1)" */
+const bareName = (name: string) => plainName(name).replace(/\s*\(\d+\)$/, '')
+
+/** "Дорога (1)" may be a copy of "Дорога"; of "Дорога (2)" it is the one before */
+const isCopy = (a: string, b: string) =>
+  bareName(a) === bareName(b) && [a, b].some((name) => plainName(name) === bareName(name))
+
+/** A later number is a year */
+const LAST_NUMBER = 999
+
+/** The number in brackets and the year count only when there is no other: "Кобзар (2)", but "05 (1)" and "05 (2019)" */
+function numbersIn(name: string): number[] {
+  const numbers = (bareName(name).match(/\d+/g) ?? plainName(name).match(/\d+/g) ?? []).map(Number)
+  const chapters = numbers.filter((n) => n <= LAST_NUMBER)
+  return chapters.length ? chapters : numbers
+}
+
+/** How the files are named: "05", "Chapter 5", "05 - Road", "CD 1 - 05" */
 const styleOf = (name: string) =>
-  [/^\d/, /\d/, /\p{L}/u].map((part) => part.test(stripAudioExtension(name).trim())).join()
+  [/^\d/.test(plainName(name)), /\p{L}/u.test(plainName(name)), numbersIn(name).length].join()
 
-/** The numbers in the names, except those that all of them have: they are of the book or the year */
-function ownNumbers(names: string[]): number[][] {
-  const all = names.map((name) => numbersIn(plainName(name)))
-  return all.map((numbers) => numbers.filter((n) => !all.every((others) => others.includes(n))))
+const stylesOf = perList((names) => names.map(styleOf))
+const plainNames = perList((names) => names.map(plainName))
+
+/** The numbers in the names without those that all of them begin or end with: of the book or of how many there are */
+const ownNumbers = perList((names): number[][] => {
+  const all = names.map(numbersIn)
+  const shortest = Math.min(...all.map((numbers) => numbers.length))
+  let start = 0
+  while (start < shortest && all.every((numbers) => numbers[start] === all[0]![start])) start++
+  const fromEnd = (numbers: number[], slot: number) => numbers[numbers.length - 1 - slot]
+  let end = 0
+  while (end < shortest - start && all.every((numbers) => fromEnd(numbers, end) === fromEnd(all[0]!, end))) end++
+  return all.map((numbers) => numbers.slice(start, numbers.length - end))
+})
+
+function isAmong(few: number[], many: number[]): boolean {
+  const left = [...many]
+  return few.every((n) => left.includes(n) && left.splice(left.indexOf(n), 1))
 }
 
-/** Files with a number of that name */
+/** The number that tells the files apart: of the chapter in "03 - 12 chairs", "Part 2 Chapter 3"; not in "CD 2 - 03" */
+const chapterNumbers = perList((names): (number | undefined)[] => {
+  const own = ownNumbers(names)
+  const ends = [own.map((numbers) => numbers[0]), own.map((numbers) => numbers[numbers.length - 1])]
+  const unique = ends.map((side) => {
+    const count = new Map<number | undefined, number>()
+    side.forEach((n) => count.set(n, (count.get(n) ?? 0) + 1))
+    return side.map((n) => (count.get(n) === 1 ? n : undefined))
+  })
+  return own.map((_, i) => unique[0]![i] ?? unique[1]![i])
+})
+
+const startsWithNumber = (name: string) => /^\d/.test(plainName(name))
+
+/** Files with the numbers of that name: "05" and "05 - Chapter 5", but not "01 - Prologue" and "02 - Chapter 1" */
 function withNumberOf(filename: string, names: string[]): number[] {
-  const was = numbersIn(plainName(filename))
-  return ownNumbers(names).flatMap((numbers, i) => (numbers.some((n) => was.includes(n)) ? [i] : []))
+  const style = styleOf(filename)
+  const styles = stylesOf(names)
+  const was = numbersIn(filename)
+  if (!was.length) return []
+  const numbered = startsWithNumber(filename)
+  const chapters = chapterNumbers(names)
+  return ownNumbers(names).flatMap((numbers, i) => {
+    if (!numbers.length) return []
+    if (numbers.length === was.length && styles[i] === style) {
+      return numbers.join() === was.join() ? [i] : []
+    }
+    if (chapters[i] === (numbered ? was[0] : was[was.length - 1])) return [i]
+    if (numbered && startsWithNumber(names[i]!) && numbers[0] !== was[0]) return []
+    if (was.length === 1) return (chapters[i] ?? numbers[numbers.length - 1]) === was[0] ? [i] : []
+    return isAmong(was, numbers) || isAmong(numbers, was) ? [i] : []
+  })
 }
+
+/** None is missing from the first one on, as far as their numbers tell: only then does the order say which is which */
+const isWhole = perList((names): boolean => {
+  const chapters = chapterNumbers(names)
+  const own = ownNumbers(names)
+  const numbered = own.flatMap((numbers, i) => (numbers.length ? [i] : []))
+  return numbered.every((i, order) => {
+    const numbers = own[i]!
+    const before = own[numbered[order - 1] ?? -1] ?? []
+    const isNext = (slot: number) => numbers[slot]! <= 1 || numbers[slot] === (before[slot] ?? 0) + 1
+    const changed = numbers.findIndex((n, slot) => n !== before[slot])
+    const isOfDisc = chapters[i] === undefined && numbers.length > 1
+    return changed >= 0 && isNext(changed) && (changed > 0 || !isOfDisc || isNext(1))
+  })
+})
 
 const wordsIn = (name: string) =>
   plainName(name)
     .match(/\p{L}+/gu)
     ?.join(' ')
 
+/** "Дорога" of "02 - Дорога" and "Глава 3. Дорога": a chapter keeps it when it gets another number */
+function titleIn(name: string): string | undefined {
+  const title = plainName(name)
+    // The first one only, and no year: "07 - 1941 год" is not "08 - 1942 год"
+    .replace(/(?<!\d)\d{1,3}(?!\d)(?=.*\p{L})/u, '')
+    .replace(/[\s\-–—_.,:;#№]+/g, ' ')
+    .trim()
+  return /\p{L}/u.test(title) && !isPartName(title) ? title : undefined
+}
+
+const titlesOf = perList((names) => names.map(titleIn))
+
+/** Where a value stands when it is there once */
+function onlyAt<T>(list: T[], value: T): number | undefined {
+  const at = list.indexOf(value)
+  return at >= 0 && list.indexOf(value, at + 1) < 0 ? at : undefined
+}
+
 /** "03 - Chapter 3" in place of "02 - Chapter 2": the same names, another chapter */
 function isNextOne(filename: string, name: string): boolean {
   const pattern = (text: string) => plainName(text).replace(/\d+/g, '#')
-  return (
-    pattern(filename) === pattern(name) && numbersIn(plainName(filename)).join() !== numbersIn(plainName(name)).join()
-  )
+  const numbers = (text: string) => plainName(text).match(/\d+/g)?.map(Number).join()
+  return pattern(filename) === pattern(name) && numbers(filename) !== numbers(name)
+}
+
+/** The only file here may be the whole book under another name, or a chapter of it with a number of its own */
+function isOnlyOne(filename: string, name: string): boolean {
+  const [was, now] = [filename, name].map(numbersIn) as [number[], number[]]
+  const [last = 0] = now.slice(-1)
+  if (!last || last > LAST_NUMBER || (wordsIn(filename) ?? '') === wordsIn(name)) return true
+  if ([filename, name].every(startsWithNumber) && was[0] !== now[0]) return false
+  return was.length && was[0]! <= LAST_NUMBER ? was[was.length - 1] === last : last === 1
 }
 
 /** Which of the files is the one of the place under another name: "05.mp3" and "Chapter 5.mp3" */
 function renamedTo(filename: string, names: string[], index: number): number | undefined {
   const name = names[index]
-  if (name !== undefined && plainName(name) === plainName(filename)) return index
   if (name !== undefined && isNextOne(filename, name)) return undefined
-  if (names.length === 1) return index === 0 ? 0 : undefined
-  const was = numbersIn(plainName(filename))
+  if (names.length === 1) return index === 0 && isOnlyOne(filename, name!) ? 0 : undefined
+  const was = numbersIn(filename)
   const sameNumber = withNumberOf(filename, names)
-  if (sameNumber.includes(index)) return index
+  const isNumberSure = sameNumber.length === 1 && chapterNumbers(names)[sameNumber[0]!] !== undefined
+  if (sameNumber.includes(index) && (isNumberSure || isWhole(names))) return index
   const words = wordsIn(filename)
   const hasSameWords = name !== undefined && !!words && words === wordsIn(name)
-  if (!was.length) return hasSameWords ? index : undefined
+  const isOnlyWith = (text?: string) => names.filter((other) => wordsIn(other) === text).length === 1
+  if (!was.length) return hasSameWords && isOnlyWith(words) ? index : undefined
   // The files were given names of another kind: the numbers are left, then the order
-  if (!hasSameWords && names.some((other) => styleOf(other) === styleOf(filename))) return undefined
-  if (was.length === 1 && sameNumber.length) return sameNumber.length === 1 ? sameNumber[0] : undefined
-  if (name === undefined) return undefined
-  // Their numbers start later than the first: the chapters before are not here, and the order says nothing
-  const isNumbered = was.includes(index + 1)
-  const numbers = ownNumbers(names).flat()
-  return isNumbered && numbers.length && Math.min(...numbers) > 1 ? undefined : index
+  if (!hasSameWords && stylesOf(names).includes(styleOf(filename))) return undefined
+  const isOfCopy = hasSameWords && !/\d/.test(bareName(filename))
+  if (was.length === 1 && sameNumber.length && !isOfCopy) {
+    const isSure = sameNumber.length === 1 && chapterNumbers(names)[sameNumber[0]!] === was[0]
+    return isSure ? sameNumber[0] : undefined
+  }
+  return name !== undefined && names.some((other) => numbersIn(other).length) && isWhole(names) ? index : undefined
 }
 
 /** The same file under a new name that stands elsewhere in the order */
-function isMovedName(filename: string, names: string[], to: number): boolean {
+function isMovedName(filename: string, names: string[], to: number, sameNumber: number[]): boolean {
   const name = names[to]!
   if (isNextOne(filename, name)) return false
-  if (withNumberOf(filename, names).includes(to)) return true
+  if (sameNumber.includes(to)) return true
   const words = wordsIn(filename)
   return !!words && words === wordsIn(name) && !(numbersIn(filename).length && numbersIn(name).length)
 }
 
 /** Its chapter among the files here, in whatever order. undefined: its file is not here, and no other stands for it */
 export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
-  const { filename, track_index } = spot
+  if (!tracks.length) return undefined
+  const names = ownNames(tracks)
+  return sameFile(spot, tracks, names) ?? sameTitle(spot, names) ?? chapterRenamed(spot, names)
+}
+
+/** By its name, whatever copying and converting have done to it */
+function sameFile({ filename, track_index }: Spot, tracks: File[], ownNames: string[]): number | undefined {
   if (filename) {
-    for (const names of [ownNames(tracks), tracks.map((track) => track.filename)]) {
+    for (const names of [ownNames, tracks.map((track) => track.filename)]) {
       if (names[track_index] === filename) return track_index
       const found = names.indexOf(filename)
       if (found >= 0) return found
     }
-    const plain = ownNames(tracks).map(plainName)
-    const same = plain.indexOf(plainName(filename))
-    if (same >= 0 && plain.indexOf(plain[same]!, same + 1) < 0) return same
+    const plain = plainName(filename)
+    const same = plainNames(ownNames).flatMap((name, i) => (name === plain ? [i] : []))
+    if (same.includes(track_index)) return track_index
+    const found = same.length ? same : ownNames.flatMap((name, i) => (isCopy(filename, name) ? [i] : []))
+    if (found.length === 1) return found[0]
   }
-  if (filename) return renamedTo(filename, ownNames(tracks), track_index)
-  return track_index < tracks.length ? track_index : undefined
+  return undefined
+}
+
+function sameTitle({ filename }: Spot, names: string[]): number | undefined {
+  const title = filename && titleIn(filename)
+  const titles = titlesOf(names)
+  // One title for all is that of the book. Two chapters may have one title: it moved only if its number has gone to another
+  const isMoved = title && new Set(titles).size > 1 && withNumberOf(filename, names).length > 0
+  return isMoved ? onlyAt(titles, title) : undefined
+}
+
+function chapterRenamed({ filename, track_index }: Spot, names: string[]): number | undefined {
+  if (filename) return renamedTo(filename, names, track_index)
+  return track_index < names.length ? track_index : undefined
+}
+
+type SizedFile = File & { size?: number }
+
+/** A file known by its path, unless by its size it is the one of another path: files may have been given each other's names */
+function samePath(before: SizedFile[], now: SizedFile[]): number[] {
+  const order = now.map(({ path, size }) =>
+    before.findIndex((known) => known.path === path && (known.size ?? size) === size),
+  )
+  const sizes = before.map(({ size }, from) => (order.includes(from) ? undefined : size))
+  const sizesNow = now.map(({ size }, to) => (order[to] === -1 ? size : undefined))
+  sizesNow.forEach((size, to) => {
+    if (size && onlyAt(sizesNow, size) !== undefined) order[to] = onlyAt(sizes, size) ?? -1
+  })
+  return order.map((from, to) => {
+    const named = from === -1 ? before.findIndex(({ path }) => path === now[to]!.path) : from
+    return from === -1 && order.includes(named) ? -1 : named
+  })
 }
 
 /**
  * `order[new] = old` for a folder that has changed: a file known by its path, or the one that stands for it
  * under another name; -1 for a new one.
  */
-export function folderOrder(before: File[], now: File[]): number[] {
-  const order = now.map((file) => before.findIndex((known) => known.path === file.path))
+export function folderOrder(before: SizedFile[], now: SizedFile[]): number[] {
+  const order = samePath(before, now)
   const names = ownNames(before)
-  before.forEach((_, index) => {
-    if (order.includes(index)) return
-    const to = chapterHere({ track_index: index, position: 0, filename: names[index] }, now)
-    if (to !== undefined && order[to] === -1) order[to] = index
+  const namesNow = ownNames(now)
+  const link = (find: (index: number) => number | undefined) =>
+    before.forEach((_, index) => {
+      if (order.includes(index)) return
+      const to = find(index)
+      if (to !== undefined && order[to] === -1) order[to] = index
+    })
+  // The titles of all first: the number of one may have gone to another
+  const titles = names.map(titleIn)
+  const titlesNow = namesNow.map(titleIn)
+  link((index) => {
+    const title = titles[index]
+    return title && onlyAt(titles, title) !== undefined ? onlyAt(titlesNow, title) : undefined
+  })
+  link((index) => {
+    const spot = { track_index: index, position: 0, filename: names[index] }
+    return sameFile(spot, now, namesNow) ?? chapterRenamed(spot, namesNow)
   })
   // A new name may have another place in the order
-  const namesNow = ownNames(now)
   const free = order.flatMap((from, to) => (from === -1 ? [to] : []))
   before.forEach((_, index) => {
     if (order.includes(index)) return
-    const same = free.filter((to) => order[to] === -1 && isMovedName(names[index]!, namesNow, to))
+    const sameNumber = withNumberOf(names[index]!, namesNow)
+    const same = free.filter((to) => order[to] === -1 && isMovedName(names[index]!, namesNow, to, sameNumber))
     if (same.length === 1) order[same[0]!] = index
   })
-  return order
+  // Titles in place of numbers tell nothing: the files stand as they stood
+  const isNumbered = (name: string) => numbersIn(name).length > 0
+  const isTitled = before.length === now.length && names.every(isNumbered) && !namesNow.some(isNumbered)
+  return isTitled && order.every((from) => from === -1) ? order.map((_, index) => index) : order
 }
 
 /** The next place in a book, `seconds` of listening after `previous`; undefined: nobody counted */

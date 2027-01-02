@@ -51,6 +51,7 @@ const {
   ttsJobs,
   loading: ubLoading,
   error: userBooksError,
+  loaded: copiesKnown,
   loadUserBooks,
   loadTTSJobs,
   pollJob,
@@ -89,8 +90,7 @@ interface UnifiedItem {
   finished: boolean
 }
 
-/** Books of the device whose copy is on the server: one row for both */
-const { copies: inCloud, loadCopies } = useCloudCopies()
+const { copies: inCloud, loadCopies, beginSending, wasTaken } = useCloudCopies()
 
 // ── What the listener did with a book ──
 const { version, statusesSynced, getBookRecords } = useRecords()
@@ -170,14 +170,17 @@ const allItems = computed<UnifiedItem[]>(() => {
   return [...result.values()]
 })
 
-const items = computed(() => {
-  const source = activeFilter.value
-  if (source !== 'all') return allItems.value.filter((item) => item.sources.includes(source))
-  const copies = new Set(inCloud.value.values())
+/** One row for a book and its copy, which may be downloaded and seen without the server's list */
+const ownItems = computed(() => {
+  const copies = new Set([...localBooks.value, ...scannedBooks.value].map(({ cloudId }) => cloudId))
   return allItems.value.filter((item) => !copies.has(item.id))
 })
+const items = computed(() => {
+  const source = activeFilter.value
+  return source === 'all' ? ownItems.value : allItems.value.filter((item) => item.sources.includes(source))
+})
 
-const totalCount = computed(() => allItems.value.length - inCloud.value.size)
+const totalCount = computed(() => ownItems.value.length)
 
 // ── Tags ──
 const tags = computed(() => [...new Set(items.value.flatMap((item) => tagsOf(item.id)))].sort(compareNames))
@@ -291,6 +294,12 @@ const filters: { key: 'all' | Source; labelKey: string }[] = [
 ]
 
 const uploadingToCloud = ref<string | null>(null)
+/** Of a book that was sent only the server knows whether the copy is still there */
+function canSend(id: string) {
+  if (!serverActions.value || !id.startsWith('lb:') || inCloud.value.has(id)) return false
+  const { cloudId, synced } = getLocalBook(id) ?? {}
+  return copiesKnown.value || !(cloudId || synced)
+}
 const showPaywall = ref(false)
 
 async function uploadToCloud(item: UnifiedItem) {
@@ -330,12 +339,14 @@ async function uploadToCloud(item: UnifiedItem) {
     }
     if (book.coverDataUrl) formData.append('cover', coverFile(book.coverDataUrl))
 
+    await beginSending(book)
     // The copy on the device stays: it is what plays offline, with its place and bookmarks
     linkToCloud(item.id, (await api.uploadBook(formData)).id)
 
     toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
   } catch (e) {
+    if (await wasTaken(item.id, e)) return
     if (e instanceof ApiError && e.status === 403) showPaywall.value = true
     else toast.error(errorText(e))
   } finally {
@@ -524,7 +535,7 @@ async function uploadToCloud(item: UnifiedItem) {
             {{ t('upload.uploadingIndeterminate') }}
           </div>
           <button
-            v-else-if="serverActions && item.id.startsWith('lb:') && !inCloud.has(item.id)"
+            v-else-if="canSend(item.id)"
             class="flex h-11 w-11 items-center justify-center rounded-full text-(--t3) transition-colors hover:bg-white/10 hover:text-(--accent)"
             :title="t('myLibrary.cloudHint')"
             :aria-label="t('myLibrary.cloudHint')"

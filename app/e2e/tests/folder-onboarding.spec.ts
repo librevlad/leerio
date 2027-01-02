@@ -199,8 +199,7 @@ test.describe('FAB in Library', () => {
 test.describe('Scan Results View', () => {
   test('shows empty state on web (no native scanner)', async ({ page }) => {
     await page.goto('/scan-results')
-    await expect(page.locator('text=Найдено 0 книг')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('text=Аудиокниги не найдены')).toBeVisible()
+    await expect(page.locator('text=Аудиокниги не найдены')).toBeVisible({ timeout: 10_000 })
     await page.getByRole('link', { name: 'Выбрать файлы' }).click()
     await expect(page).toHaveURL(/\/upload\?tab=local/)
   })
@@ -210,7 +209,7 @@ test.describe('Scan Results View', () => {
     await expect(page.locator('a[href*="/book/"]').first()).toBeVisible({ timeout: 15_000 })
 
     await page.goto('/scan-results')
-    await expect(page.locator('text=Найдено 0 книг')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('text=Аудиокниги не найдены')).toBeVisible({ timeout: 10_000 })
 
     await page.goBack()
     await expect(page).toHaveURL(/\/library/, { timeout: 5_000 })

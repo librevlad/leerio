@@ -220,7 +220,7 @@ async function start() {
         starting: t('narrate.notifStarting'),
         progress: t('narrate.progress', { current: '{current}', total: '{total}' }),
         cancel: t('narrate.cancel'),
-        done: t('narrate.notifDone'),
+        done: t('narrate.done'),
         failed: t('narrate.notifFailed'),
       },
     )

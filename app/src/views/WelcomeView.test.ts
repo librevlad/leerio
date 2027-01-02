@@ -79,6 +79,7 @@ it('the first step: one way on and one way out, and they look different', async 
 it('the app: every way to add books is on the first step, nothing leads to the same list again', () => {
   env.native = true
   const { w } = open()
+  expect(w.get('h1').text()).toBe('Добавьте свои книги')
   expect(w.findAll('button').map((b) => b.text())).toEqual([
     'Сканировать устройство',
     'Выбрать файлы',

@@ -234,7 +234,16 @@ export const api = {
   },
   getHistoryActions: () => get<string[]>('/history/actions'),
   deleteHistoryEntry: (id: number) => del<{ ok: boolean }>(`/history/${id}`),
-  restoreHistoryEntry: (id: number) => put<{ ok: boolean }>(`/history/${id}/restore`, {}),
+  restoreHistoryEntry: (id: number) => {
+    const queue = useOfflineQueue()
+    const isUnsent = queue.find(new RegExp(`/history/${id}$`)).length > 0
+    // The deletion that still waits must not come after this
+    queue.forget(apiUrl(`/history/${id}`))
+    return put<{ ok: boolean }>(`/history/${id}/restore`, {}).catch((error: unknown) => {
+      if (isUnsent && error instanceof ApiError && error.status === 404) return { ok: true }
+      throw error
+    })
+  },
   clearHistory: () => del<{ ok: boolean }>('/history'),
 
   // Records

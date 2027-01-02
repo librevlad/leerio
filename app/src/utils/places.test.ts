@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { compareFileNames } from './audioFiles'
 import { chapterHere, folderOrder } from './places'
 
 const files = (...names: string[]) => names.map((name) => ({ filename: name, path: `Audiobooks/Кобзар/${name}` }))
@@ -41,7 +42,46 @@ describe('the chapter of a place among the files here', () => {
     ],
     ['the first ones are missing, and the files renamed', '01.mp3', 0, files('Глава 2.mp3', 'Глава 3.mp3'), undefined],
     ['the number is past the files here', '08.mp3', 7, files('Глава 1.mp3', 'Глава 2.mp3'), undefined],
+    ['the next one of a numbered name', 'Кобзар (2).mp3', 1, files('Кобзар (1).mp3', 'Кобзар (3).mp3'), undefined],
+    ['the one before is all there is', 'Кобзар (2).mp3', 1, files('Кобзар (1).mp3'), undefined],
+    ['a number in brackets', 'Кобзар (2).mp3', 1, files('01.mp3', '02.mp3', '03.mp3'), 1],
+    [
+      'a prologue, and the numbers of both',
+      '01 - Пролог.mp3',
+      0,
+      files('02 - Глава 1.mp3', '03 - Глава 2.mp3'),
+      undefined,
+    ],
+    ['one chapter with a name is left', '01 - Дорога.mp3', 0, files('03 - Река.mp3'), undefined],
+    ['one chapter with a name and words is left', 'Глава 1. Дорога.mp3', 0, files('Глава 2. Река.mp3'), undefined],
+    [
+      'parts and names, another chapter of the part',
+      'Часть 1 Глава 1 Дорога.mp3',
+      0,
+      files('Часть 1 Глава 2 Река.mp3', 'Часть 2 Глава 1 Дом.mp3', 'Часть 2 Глава 2 Лес.mp3'),
+      undefined,
+    ],
+    ['renamed, and the one is missing', '04.mp3', 3, files(...[1, 2, 3, 5, 6].map((n) => `Глава ${n}.mp3`)), undefined],
+    ['titles in place of numbers, and not all', '02.mp3', 1, files('Дорога.mp3', 'Река.mp3'), undefined],
+    [
+      'the number goes through the parts',
+      '04.mp3',
+      3,
+      files('Часть 1 Глава 1.mp3', 'Часть 1 Глава 2.mp3', 'Часть 2 Глава 3.mp3', 'Часть 2 Глава 4.mp3'),
+      3,
+    ],
+    ['zeros before the number', '003.mp3', 2, files('1.mp3', '2.mp3', '3.mp3'), 2],
+    ['a number in the title of another', '12.mp3', 11, files('Глава 3. 12 стульев.mp3', 'Глава 4. Дом.mp3'), undefined],
+    [
+      'another number, the same name',
+      '02 - Дорога.mp3',
+      1,
+      files('01 - Вступ.mp3', '02 - Река.mp3', '03 - Дорога.mp3'),
+      2,
+    ],
+    ['the same name twice', '02 Глава.mp3', 1, files('01 Глава.mp3', '02 Глава.m4a', '03 Глава.mp3'), 1],
     ['the place has no name', undefined, 1, files('Вступ.mp3', 'Дім.mp3'), 1],
+    ['no files at all', '01.mp3', 0, files(), undefined],
     ['fewer files', undefined, 2, files('01.mp3', '02.mp3'), undefined],
   ])('%s', (_, filename, track_index, tracks, chapter) => {
     expect(chapterHere({ track_index, position: 33, filename }, tracks)).toBe(chapter)
@@ -57,15 +97,132 @@ describe('the chapter of a place among the files here', () => {
   })
 })
 
+describe('names of audiobooks', () => {
+  const two = (n: number) => String(n).padStart(2, '0')
+  const title = (i: number) =>
+    `${['Дорога', 'Йод', 'Вступ', 'Старый дом', 'Ночь'][i % 5]} ${'абвгдежзик'[i % 10]}${'лмнопрстуфхц'[Math.floor(i / 10)]}`
+  const disc = (i: number) => Math.floor(i / 5) + 1
+  const inDisc = (i: number) => (i % 5) + 1
+  const numbered: Record<string, (i: number, count: number) => string> = {
+    number: (i) => String(i + 1).padStart(3, '0'),
+    'number without zeros': (i) => `${i + 1}`,
+    chapter: (i) => `Глава ${i + 1}`,
+    'number first': (i) => `${i + 1} глава`,
+    'chapter of': (i, count) => `Глава ${i + 1} из ${count}`,
+    'number and name': (i) => `${two(i + 1)} - ${title(i)}`,
+    'chapter and name': (i) => `Глава ${i + 1}. ${title(i)}`,
+    'number of the book': (i) => `Ведьмак 3 - ${two(i + 1)}`,
+    year: (i) => `1984 - ${two(i + 1)}`,
+    'two years': (i) => `Оруэлл - 1984 (2019) - ${two(i + 1)}`,
+    brackets: (i) => `Кобзар (${i + 1})`,
+  }
+  const all: typeof numbered = {
+    ...numbered,
+    name: title,
+    'parts numbered through': (i) => `Часть ${disc(i)} Глава ${i + 1}`,
+    prologue: (i) => (i ? `${two(i + 1)} - Глава ${i}` : '01 - Пролог'),
+    discs: (i) => `CD ${disc(i)} - ${two(inDisc(i))}`,
+    'discs and names': (i) => `CD${disc(i)} - ${two(inDisc(i))} - ${title(i)}`,
+    'parts and names': (i) => `Часть ${disc(i)} Глава ${inDisc(i)} ${title(i)}`,
+    'discs in short': (i) => `${disc(i)}-${two(inDisc(i))} ${title(i)}`,
+    'numbers in names': (i) => `${two(i + 1)} - ${['10 негритят', 'Палата № 6', '1941 год', 'Дорога'][i % 4]}`,
+  }
+  const COUNTS = [3, 12, 110]
+  const shelf = (chapters: number[], name: (i: number) => string) =>
+    chapters.map((i) => ({ i, name: name(i) })).sort((a, b) => compareFileNames(a.name, b.name))
+  const found = (from: ReturnType<typeof shelf>, index: number, here: ReturnType<typeof shelf>) => {
+    const place = { track_index: index, position: 33, filename: from[index]!.name }
+    const chapter = chapterHere(place, files(...here.map(({ name }) => name)))
+    return chapter === undefined ? undefined : here[chapter]!.i
+  }
+  const changed: Record<string, (name: string) => string> = {
+    'as they were': (name) => `${name}.mp3`,
+    'in another format': (name) => `${name}.M4A`,
+    'from a Mac, in other letters': (name) => `${name.toUpperCase().normalize('NFD')}.mp3`,
+  }
+
+  it.each(Object.keys(all))('%s: a chapter is found or missing, never another one', (kind) => {
+    for (const count of COUNTS) {
+      const chapters = [...Array(count).keys()]
+      const from = shelf(chapters, (i) => `${all[kind]!(i, count)}.mp3`)
+      const kept = [
+        chapters,
+        chapters.filter((i) => i % 3),
+        chapters.filter((i) => i % 2),
+        chapters.slice(0, Math.ceil(count / 2)),
+        chapters.slice(Math.floor(count / 2)),
+      ]
+      for (const [how, change] of Object.entries(changed)) {
+        for (const here of kept) {
+          const files = shelf(here, (i) => change(all[kind]!(i, count)))
+          from.forEach(({ i, name }, index) => {
+            // One file without a number may as well be the whole book
+            if (files.length === 1 && !/\d.*\./.test(name)) return
+            expect(found(from, index, files), `${how}: ${name} among ${here.length}`).toBe(
+              here.includes(i) ? i : undefined,
+            )
+          })
+        }
+      }
+    }
+  })
+
+  it('renamed from one way to another: the same chapter', () => {
+    const lost = new Set<string>()
+    for (const count of COUNTS) {
+      const chapters = [...Array(count).keys()]
+      for (const [before, name] of Object.entries(numbered)) {
+        for (const [now, rename] of Object.entries(numbered)) {
+          const from = shelf(chapters, (i) => `${name(i, count)}.mp3`)
+          const here = shelf(chapters, (i) => `${rename(i, count)}.mp3`)
+          from.forEach(({ i, name }, index) => {
+            if (count > 100 && index % 10) return
+            const chapter = found(from, index, here)
+            if (chapter === undefined) lost.add(`${before} > ${now}`)
+            else expect(chapter, `${name}, ${now}`).toBe(i)
+          })
+        }
+      }
+    }
+    expect([...lost]).toEqual([])
+  })
+})
+
 describe('a folder whose files have other names now', () => {
   it.each([
     ['a prologue is added', ['Chapter 1', 'Chapter 2'], ['00 - Prologue', '01 - Chapter', '02 - Chapter'], [-1, 0, 1]],
     ['the first one is gone', ['01', '02', '03'], ['Глава 2', 'Глава 3'], [1, 2]],
     ['the same words, the first one is gone', ['1 Глава', '2 Глава', '3 Глава'], ['Глава 2', 'Глава 3'], [1, 2]],
     ['numbers before the names', ['Вступ', 'Дорога'], ['01 Вступ', '02 Дорога'], [0, 1]],
+    ['titles in place of numbers', ['01', '02'], ['Вступ', 'Дорога'], [0, 1]],
+    ['two change places', ['01 Вступ', '02 Дорога'], ['01 Дорога', '02 Вступ'], [1, 0]],
+    [
+      'one is put between',
+      ['01 Вступ', '02 Дорога', '03 Дім'],
+      ['01 Вступ', '02 Річка', '03 Дорога', '04 Дім'],
+      [0, -1, 1, 2],
+    ],
+    [
+      'one is gone, the next ones got its numbers',
+      ['01 А', '02 Б', '03 В', '04 Г'],
+      ['01 А', '02 В', '03 Г'],
+      [0, 2, 3],
+    ],
     ['one file renamed', ['1', '2', '3'], ['1', '3', 'Глава 2'], [0, 2, 1]],
   ])('%s', (_, before, now, order) => {
     const named = (names: string[]) => files(...names.map((name) => `${name}.mp3`))
     expect(folderOrder(named(before), named(now))).toEqual(order)
+  })
+
+  it.each([
+    ['two of the same size, one of them moved', [7, 7, 9], [7, 9, 7], [0, 2, 1]],
+    ['all of the same size', [7, 7, 7], [7, 7, 7, 7], [0, 1, 2, -1]],
+    ['one is removed, the rest got its numbers', [5, 6, 7], [6, 7], [1, 2]],
+    ['sizes of before are not known', [undefined, undefined], [6, 5], [0, 1]],
+    ['one got other tags', [5, 6, 7], [5, 66, 7], [0, 1, 2]],
+    ['one is gone, and a new one came after', [5, 6, 7], [5, 7, 8], [0, 2, -1]],
+  ])('numbered files: %s', (_, before, now, order) => {
+    const sized = (sizes: (number | undefined)[]) => sizes.map((size, i) => ({ ...files(`0${i + 1}.mp3`)[0]!, size }))
+    expect(folderOrder(sized(before), sized(now))).toEqual(order)
   })
 })

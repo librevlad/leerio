@@ -183,21 +183,24 @@ const animToday = useCountUp(todayMin, { duration: 600 })
 const animStreak = useCountUp(streakCurrent, { duration: 500 })
 
 onMounted(async () => {
+  const shownGoal = yearlyGoal.value
   const [, settings, streakData, dash] = await Promise.allSettled([
     api.getSessionStats(30).then((s) => (sessionStats.value = s)),
     api.getUserSettings(),
     api.getStreak(),
     api.getDashboard(),
   ])
+  // Chosen while the page was loading, it is newer
+  const isChosen = yearlyGoal.value !== shownGoal
   if (settings.status === 'fulfilled') {
-    yearlyGoal.value = settings.value.yearly_goal
+    if (!isChosen) yearlyGoal.value = settings.value.yearly_goal
     if (!localStorage.getItem(STORAGE.PLAYBACK_RATE)) {
       saveBookRate(undefined, settings.value.playback_speed)
       playbackSpeed.value = bookRate()
     }
   } else {
     const kept = await local.getSettings().catch(() => undefined)
-    if (kept) yearlyGoal.value = kept.yearly_goal
+    if (kept && !isChosen) yearlyGoal.value = kept.yearly_goal
   }
   if (streakData.status === 'fulfilled') {
     streak.value = streakData.value
@@ -692,10 +695,7 @@ async function handleLogout() {
                 >{{ [userBooks.length, webPro.freeLimit.value].filter((n) => n !== undefined).join(' / ') }}</span
               >
             </div>
-            <div v-if="user.plan === 'premium'" class="settings-row">
-              <span class="text-[12px] text-emerald-400">{{ t('settings.unlimitedBooks') }}</span>
-            </div>
-            <div v-else-if="webPro.canBuy.value" class="settings-row">
+            <div v-if="user.plan !== 'premium' && webPro.canBuy.value" class="settings-row">
               <button
                 v-ripple
                 class="w-full rounded-lg py-2 text-[13px] font-semibold text-white"

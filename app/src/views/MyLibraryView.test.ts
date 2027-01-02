@@ -30,6 +30,7 @@ const server = vi.hoisted(() => ({
   books: [] as Record<string, unknown>[],
   error: { value: null as unknown },
   load: vi.fn(async () => {}),
+  loaded: true,
 }))
 const ttsJobs = ref<TTSJob[]>([])
 const pollJob = vi.fn()
@@ -39,13 +40,18 @@ vi.mock('@/composables/useUserBooks', () => ({
     ttsJobs,
     loading: ref(false),
     error: server.error,
+    loaded: ref(server.loaded),
     loadUserBooks: server.load,
     loadTTSJobs: vi.fn(() => Promise.resolve()),
     deleteBook: vi.fn(),
     pollJob,
   }),
 }))
-const device = vi.hoisted(() => ({ books: [] as ({ id: string } & Record<string, unknown>)[], linkToCloud: vi.fn() }))
+const device = vi.hoisted(() => ({
+  books: [] as ({ id: string } & Record<string, unknown>)[],
+  linkToCloud: vi.fn(),
+  markSent: vi.fn(),
+}))
 vi.mock('@/composables/useLocalBooks', () => ({
   useLocalBooks: () => ({
     localBooks: ref(device.books),
@@ -53,11 +59,18 @@ vi.mock('@/composables/useLocalBooks', () => ({
     getLocalBook: (id: string) => device.books.find((book) => book.id === id),
     getLocalAudio: async (id: string, index: number) => new Blob([`${id}/${index}`]),
     linkToCloud: device.linkToCloud,
+    markSent: device.markSent,
     loadLocalBooks: vi.fn(() => Promise.resolve()),
   }),
 }))
+const onPhone = vi.hoisted(() => ({ books: [] as Record<string, unknown>[] }))
 vi.mock('@/composables/useDownloads', () => ({
-  useDownloads: () => ({ downloadedBooks: ref([]), books: ref([]), downloadedPart: () => null }),
+  useDownloads: () => ({
+    downloadedBooks: ref(onPhone.books),
+    books: ref([]),
+    downloadedPart: () => null,
+    coverOf: () => '',
+  }),
 }))
 const scanner = vi.hoisted(() => ({ books: {} as Record<string, unknown>, removed: [] as string[], fail: false }))
 vi.mock('@/composables/useFileScanner', () => {
@@ -341,6 +354,21 @@ describe('My Library: books of the catalog', () => {
     )
   })
 
+  it('a mark taken off is off here too while the catalog does not come', async () => {
+    env.signedIn = false
+    await useRecords().saveBookRecord('statuses', '1', 'done')
+    await useRecords().saveBookRecord('tags', '1', ['дорога'])
+    api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар')])
+    const w = await open()
+    expect(w.text()).toContain('Прослушано')
+    w.unmount()
+    await useRecords().saveBookRecord('statuses', '1', '')
+    api.getBooks.mockRejectedValue(new TypeError('Failed to fetch'))
+    const again = await open()
+    expect(titles(again)).toEqual(['Кобзар'])
+    expect(again.text()).not.toContain('Прослушано')
+  })
+
   it('is taken out with its status, progress and tags', async () => {
     vi.stubGlobal('confirm', () => true)
     await useRecords().saveBookRecord('tags', '1', ['дорога'])
@@ -428,10 +456,23 @@ describe('My Library: a book of the device is sent to the server', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it('the server took it and its answer was lost: the copy is known by what was sent', async () => {
+    device.markSent.mockImplementationOnce(() => void (device.books[0]!.synced = true))
+    api.uploadBook.mockImplementationOnce(async () => {
+      server.books.push({ id: 'ub:me:kobzar', title: 'Кобзар', author: 'Шевченко', source: 'upload', mp3_count: 2 })
+      throw new TypeError('Failed to fetch')
+    })
+    await press()
+    server.books = []
+    expect(device.markSent).toHaveBeenCalledWith('lb:1', [])
+    expect(device.linkToCloud).toHaveBeenCalledWith('lb:1', 'ub:me:kobzar')
+  })
+
   it('over the free limit: the limit is named, not "no access"', async () => {
     api.uploadBook.mockRejectedValueOnce(new ApiError(403, 'limit_reached'))
     const w = await press()
     expect(w.findComponent({ name: 'PaywallModal' }).props('open')).toBe(true)
+    expect(device.markSent).toHaveBeenLastCalledWith('lb:1')
     expect(toast.error).not.toHaveBeenCalled()
   })
 })
@@ -450,6 +491,8 @@ describe('My Library: a book of the device and its copy on the server', () => {
     for (const id of Object.keys(scanner.books)) delete scanner.books[id]
     server.books = []
     device.books = []
+    onPhone.books = []
+    server.loaded = true
   })
 
   const titles = async () => {
@@ -465,6 +508,31 @@ describe('My Library: a book of the device and its copy on the server', () => {
     if (id.startsWith('fs:')) scanner.books[id] = book
     else device.books = [book]
     expect(await titles()).toEqual(['Мій Кобзар'])
+  })
+
+  it.each(['fs:x', 'lb:x'])('%s: one row without a connection too, with the copy downloaded', async (id) => {
+    const book = { ...meta, id, folderPath: 'Audiobooks/x', cloudId: copy.id }
+    if (id.startsWith('fs:')) scanner.books[id] = book
+    else device.books = [book]
+    server.books = []
+    onPhone.books = [{ bookId: copy.id, title: copy.title, tracks: [{}] }]
+    expect(await titles()).toEqual(['Мій Кобзар'])
+  })
+
+  it('a book that was sent is offered for sending only when it is known that the copy is gone', async () => {
+    device.books = [{ ...meta, id: 'lb:x', cloudId: copy.id }]
+    server.books = []
+    const canSend = async () => {
+      const w = mount(MyLibraryView, {
+        global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, AddBookFab: true, PaywallModal: true } },
+      })
+      await flushPromises()
+      return w.find('button[aria-label="Загрузить в облако"]').exists()
+    }
+    server.loaded = false
+    expect(await canSend()).toBe(false)
+    server.loaded = true
+    expect(await canSend()).toBe(true)
   })
 
   it('a book without a copy here hides nothing', async () => {

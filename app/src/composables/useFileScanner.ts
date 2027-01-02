@@ -191,19 +191,37 @@ export function useFileScanner() {
 
   async function changeOf(book: FsBookMeta, files: FsTrack[], sizeBytes: number): Promise<FolderChange | undefined> {
     const order = folderOrder(book.tracks, files)
-    const isSame = files.length === book.tracks.length && files.every((f, i) => f.path === book.tracks[i]!.path)
-    if (isSame) return undefined
-    const gone = book.tracks.filter(({ path }) => !files.some((file) => file.path === path))
+    const isSame =
+      files.length === book.tracks.length && files.every((f, i) => f.path === book.tracks[i]!.path && order[i] === i)
+    if (isSame) {
+      keepSizes(book, files)
+      return undefined
+    }
+    // The phone finds "01 Road.mp3" by "01 road.mp3" too
+    const there = new Set(files.map(({ path }) => foldedPath(path)))
+    const gone = book.tracks.filter(({ path }) => !there.has(foldedPath(path)))
     for (const { path } of gone) if ((await folderState(path)) !== 'missing') return undefined
     const names = chapterFileNames(book.tracks.map(({ path }) => path))
     const tracks = files.map((file, index) => {
       const known = book.tracks[order[index]!]
       if (!known) return file
       const isNamed = known.filename !== names[order[index]!]
-      if (known.path === file.path) return { ...known, index, filename: isNamed ? known.filename : file.filename }
+      if (known.path === file.path) {
+        return { ...known, index, size: file.size, filename: isNamed ? known.filename : file.filename }
+      }
       return { ...file, duration: known.duration, ...(isNamed && { filename: known.filename }) }
     })
     return { book: { ...book, tracks, sizeBytes, edition: undefined }, order }
+  }
+
+  function keepSizes(book: FsBookMeta, files: FsTrack[]) {
+    if (book.tracks.every((track, i) => track.size === files[i]!.size)) return
+    book.tracks.forEach((track, i) => (track.size = files[i]!.size))
+    try {
+      persist()
+    } catch {
+      /* The next scan keeps them. */
+    }
   }
 
   function abortScan() {
@@ -242,6 +260,7 @@ export function useFileScanner() {
         filename: names[i]!,
         path: `${path}/${f.rel}`,
         duration: 0,
+        size: f.size,
       })),
       sizeBytes: files.reduce((sum, f) => sum + f.size, 0),
       isWhole,
@@ -342,6 +361,12 @@ export function useFileScanner() {
     if (book) commit({ ...fsBooks.value, [id]: { ...book, cloudId } })
   }
 
+  /** Before the answer with the id of the new copy, which may never come; without `namesakes`, the server refused it */
+  function markSent(id: string, namesakes?: string[]) {
+    const book = fsBooks.value[id]
+    if (book) commit({ ...fsBooks.value, [id]: { ...book, cloudId: undefined, synced: !!namesakes, namesakes } })
+  }
+
   function getFsBook(id: string): FsBookMeta | undefined {
     return fsBooks.value[id]
   }
@@ -384,6 +409,7 @@ export function useFileScanner() {
     editFsBook,
     removeFsBook,
     linkToCloud,
+    markSent,
     setEdition,
     recordDuration,
     getFsBook,
@@ -411,6 +437,8 @@ export function folderBook(id: string): { title: string; author: string } | unde
   const name = stripAudioExtension(path.slice(path.lastIndexOf('/') + 1))
   return { title: cleanTitle(name), author: extractAuthor(name) }
 }
+
+const foldedPath = (path: string) => path.normalize('NFC').toLowerCase()
 
 async function folderState(path: string): Promise<'present' | 'missing' | 'unknown'> {
   try {

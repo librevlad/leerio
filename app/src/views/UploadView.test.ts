@@ -89,7 +89,7 @@ describe('files of a new book', () => {
     await w.get('button[aria-label="Убрать «2.mp3»"]').trigger('click')
     expect(names(w)).toEqual(['10.mp3', '1.mp3'])
 
-    await w.get('input[placeholder="Название книги"]').setValue('Книга')
+    await w.get('#local-book-title').setValue('Книга')
     await submit(w)
     await flushPromises()
     expect(addLocalBook.mock.calls[0]![0].map((f: File) => f.name)).toEqual(['10.mp3', '1.mp3'])
@@ -102,7 +102,7 @@ describe('files of a new book', () => {
     addLocalBook.mockRejectedValue(new UnplayableFilesError(['2.mp3']))
     const { w, path } = await open()
     await pick(w, '1.mp3', '2.mp3')
-    await w.get('input[placeholder="Название книги"]').setValue('Книга')
+    await w.get('#local-book-title').setValue('Книга')
     await submit(w)
     await flushPromises()
     expect(toast.error).toHaveBeenCalledWith('Не воспроизводится: 2.mp3')
@@ -125,7 +125,7 @@ describe('a book just added', () => {
 
   it('files named "Глава 1…" leave the title to the listener; what they typed is not touched', async () => {
     const { w } = await open()
-    const title = () => (w.get('input[placeholder="Название книги"]').element as HTMLInputElement).value
+    const title = () => (w.get('#local-book-title').element as HTMLInputElement).value
     await pick(w, 'Кобзар 1.mp3')
     expect(title()).toBe('Кобзар 1')
     await pick(w, 'Кобзар 2.mp3')
@@ -134,7 +134,7 @@ describe('a book just added', () => {
     await w.get('button[aria-label="Убрать «Кобзар 2.mp3»"]').trigger('click')
     await pick(w, 'Глава 1.mp3', 'Глава 2.mp3')
     expect(title()).toBe('')
-    await w.get('input[placeholder="Название книги"]').setValue('Своя')
+    await w.get('#local-book-title').setValue('Своя')
     await pick(w, 'Глава 3.mp3')
     expect(title()).toBe('Своя')
   })

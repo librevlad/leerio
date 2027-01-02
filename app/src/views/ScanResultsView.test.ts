@@ -167,6 +167,14 @@ describe('no access to files', () => {
     w.unmount()
   })
 
+  it('that nothing was found is said once', async () => {
+    accessDenied.value = false
+    scan.mockResolvedValueOnce([])
+    const w = await open()
+    expect(w.text()).toBe('Аудиокниги не найденыВыбрать файлы')
+    w.unmount()
+  })
+
   it('books whose folders have changed are named, alone and beside the new ones', async () => {
     accessDenied.value = false
     updated.value = found.slice(0, 1)
