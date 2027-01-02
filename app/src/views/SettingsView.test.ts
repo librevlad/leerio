@@ -102,6 +102,18 @@ describe('a guest in Settings', () => {
     expect(w.text()).not.toContain('/0')
   })
 
+  it('a goal switched off while the page is still loading is not shown as it was', async () => {
+    user.value = anna
+    let answer = (_: object) => {}
+    api.getUserSettings.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    api.updateUserSettings.mockResolvedValue({})
+    const w = await open()
+    await goal(w).setValue('0')
+    answer({ yearly_goal: 30, playback_speed: 1 })
+    await flushPromises()
+    expect(goal(w).element.value).toBe('0')
+  })
+
   it('is not offered to sign out or to delete an account', async () => {
     const w = await open()
     expect(button(w, 'Выйти')).toBeUndefined()
