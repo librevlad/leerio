@@ -72,6 +72,14 @@ describe('the chapter of a place among the files here', () => {
     ],
     ['zeros before the number', '003.mp3', 2, files('1.mp3', '2.mp3', '3.mp3'), 2],
     ['a number in the title of another', '12.mp3', 11, files('Глава 3. 12 стульев.mp3', 'Глава 4. Дом.mp3'), undefined],
+    [
+      'another number, the same name',
+      '02 - Дорога.mp3',
+      1,
+      files('01 - Вступ.mp3', '02 - Река.mp3', '03 - Дорога.mp3'),
+      2,
+    ],
+    ['the same name twice', '02 Глава.mp3', 1, files('01 Глава.mp3', '02 Глава.m4a', '03 Глава.mp3'), 1],
     ['the place has no name', undefined, 1, files('Вступ.mp3', 'Дім.mp3'), 1],
     ['no files at all', '01.mp3', 0, files(), undefined],
     ['fewer files', undefined, 2, files('01.mp3', '02.mp3'), undefined],
@@ -187,9 +195,34 @@ describe('a folder whose files have other names now', () => {
     ['the same words, the first one is gone', ['1 Глава', '2 Глава', '3 Глава'], ['Глава 2', 'Глава 3'], [1, 2]],
     ['numbers before the names', ['Вступ', 'Дорога'], ['01 Вступ', '02 Дорога'], [0, 1]],
     ['titles in place of numbers', ['01', '02'], ['Вступ', 'Дорога'], [0, 1]],
+    ['two change places', ['01 Вступ', '02 Дорога'], ['01 Дорога', '02 Вступ'], [1, 0]],
+    [
+      'one is put between',
+      ['01 Вступ', '02 Дорога', '03 Дім'],
+      ['01 Вступ', '02 Річка', '03 Дорога', '04 Дім'],
+      [0, -1, 1, 2],
+    ],
+    [
+      'one is gone, the next ones got its numbers',
+      ['01 А', '02 Б', '03 В', '04 Г'],
+      ['01 А', '02 В', '03 Г'],
+      [0, 2, 3],
+    ],
     ['one file renamed', ['1', '2', '3'], ['1', '3', 'Глава 2'], [0, 2, 1]],
   ])('%s', (_, before, now, order) => {
     const named = (names: string[]) => files(...names.map((name) => `${name}.mp3`))
     expect(folderOrder(named(before), named(now))).toEqual(order)
+  })
+
+  it.each([
+    ['two of the same size, one of them moved', [7, 7, 9], [7, 9, 7], [0, 2, 1]],
+    ['all of the same size', [7, 7, 7], [7, 7, 7, 7], [0, 1, 2, -1]],
+    ['one is removed, the rest got its numbers', [5, 6, 7], [6, 7], [1, 2]],
+    ['sizes of before are not known', [undefined, undefined], [6, 5], [0, 1]],
+    ['one got other tags', [5, 6, 7], [5, 66, 7], [0, 1, 2]],
+    ['one is gone, and a new one came after', [5, 6, 7], [5, 7, 8], [0, 2, -1]],
+  ])('numbered files: %s', (_, before, now, order) => {
+    const sized = (sizes: (number | undefined)[]) => sizes.map((size, i) => ({ ...files(`0${i + 1}.mp3`)[0]!, size }))
+    expect(folderOrder(sized(before), sized(now))).toEqual(order)
   })
 })

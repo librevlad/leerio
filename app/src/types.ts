@@ -411,6 +411,7 @@ export interface FsTrack {
   filename: string
   path: string // relative to ExternalStorage, e.g. "Audiobooks/Author - Title/01.mp3"
   duration: number
+  size?: number // at the last scan: tells the files of a folder apart when they get each other's names
   written?: FileMark // only when Leerio wrote the file; without it the file is the listener's own
 }
 

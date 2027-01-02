@@ -58,9 +58,11 @@ export function renamedChapter(filename: string, name: string): string {
 const PART =
   /(^|[\s\-–—_.,;:(#№[])(глава|розділ|раздел|частина|часть|том|chapter|part|track|трек|disc|disk|диск|cd)?[\s.#№]*\d{0,3}[\s)\]]*$/iu
 
+export const isPartName = (name: string) => PART.exec(name)?.index === 0
+
 function sharedName(names: string[]): string {
   const [first = '', ...rest] = names
-  if (!rest.length) return PART.exec(first)?.index === 0 ? '' : first
+  if (!rest.length) return isPartName(first) ? '' : first
   let length = 0
   while (length < first.length && rest.every((name) => name[length] === first[length])) length++
   let shared = first.slice(0, length)

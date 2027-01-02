@@ -35,9 +35,9 @@ let apply: () => ReturnType<ReturnType<typeof useFolderChanges>['applyFolderChan
 let follow: (id: string) => Promise<void>
 
 /** `unreadable`: a folder inside that gives no answer */
-function folder(files: string[], unreadable = false) {
+function folder(files: string[], unreadable = false, sizes: Record<string, number> = {}) {
   const there = new Set(files.map((name) => `${FOLDER}/${name}`))
-  const entries = (names: string[], type = 'file') => names.map((name) => ({ name, type, size: 10 }))
+  const entries = (names: string[], type = 'file') => names.map((name) => ({ name, type, size: sizes[name] ?? 10 }))
   vi.mocked(Filesystem.readdir).mockImplementation((async ({ path }: { path: string }) => {
     if (path === 'Audiobooks') return { files: entries(['Кобзар'], 'directory') }
     if (path === FOLDER) return { files: [...entries(files), ...(unreadable ? entries(['CD2'], 'directory') : [])] }
@@ -207,6 +207,119 @@ describe('the folder of a book has changed', () => {
     await follow(ID)
     expect(names()).toEqual(['1.mp3', '3.mp3', 'Глава 2.mp3'])
     expect(player.reorderTracks).toHaveBeenCalledWith(ID, [0, 2, 1], expect.any(Array))
+  })
+
+  it('two scans at once, or a look by the player in the middle of one: the bookmarks move once', async () => {
+    folder(['0.mp3', '1.mp3', '2.mp3', '3.mp3'])
+    player.currentBook.value = { id: ID }
+    await Promise.all([scanner.scan(), scanner.scan()])
+    await Promise.all([follow(ID), apply(), apply()])
+    expect(names()).toHaveLength(4)
+    expect(await marks()).toEqual([
+      [2, 'в 2.mp3'],
+      [3, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 3, position: 40 })
+  })
+
+  it('a book corrected or deleted while the scan was going stays so', async () => {
+    folder(['1.mp3', '2.mp3', '3.mp3', '4.mp3'])
+    await scanner.scan()
+    scanner.editFsBook(ID, 'Нова назва', 'Шевченко')
+    expect((await apply()).map((book) => book.title)).toEqual(['Нова назва'])
+    expect(scanner.getFsBook(ID)).toMatchObject({ title: 'Нова назва', author: 'Шевченко' })
+
+    folder(['1.mp3', '2.mp3', '3.mp3'])
+    await scanner.scan()
+    scanner.removeFsBook(ID)
+    expect(await apply()).toEqual([])
+    expect(scanner.getFsBook(ID)).toBeUndefined()
+  })
+
+  it('only the letters of a name are others: the phone finds the file by the former name too', async () => {
+    await rescan(['глава 1.mp3', 'глава 2.mp3', 'глава 3.mp3'])
+    const now = ['Глава 1.mp3', 'Глава 2.mp3', 'Глава 3.mp3', 'Глава 4.mp3']
+    folder(now)
+    const there = new Set(now.map((name) => `${FOLDER}/${name}`.toLowerCase()))
+    vi.mocked(Filesystem.stat).mockImplementation((async ({ path }: { path: string }) => {
+      if (!there.has(path.toLowerCase())) throw new Error('ENOENT')
+      return {}
+    }) as never)
+    await scanner.scan()
+    expect(await apply()).toHaveLength(1)
+    expect(names()).toEqual(now)
+    expect(place()).toMatchObject({ track_index: 2, position: 40 })
+  })
+
+  it('a chapter was put between numbered ones: everything stays with the names, not with the numbers', async () => {
+    await rescan(['01 Вступ.mp3', '02 Дорога.mp3', '03 Дім.mp3'])
+    await rescan(['01 Вступ.mp3', '02 Річка.mp3', '03 Дорога.mp3', '04 Дім.mp3'])
+    expect(await marks()).toEqual([
+      [2, 'в 2.mp3'],
+      [3, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 3, position: 40, filename: '04 Дім.mp3' })
+  })
+
+  it('numbered files got the names of each other: everything stays with the sound, told by the sizes', async () => {
+    const sized = (...sizes: number[]) => {
+      const names = sizes.map((_, i) => `${i + 1}.mp3`)
+      folder(names, false, Object.fromEntries(names.map((name, i) => [name, sizes[i]!])))
+    }
+    const scan = async () => {
+      await scanner.scan()
+      return (await apply()).length
+    }
+    // A book of before the sizes, then other tags in its files
+    sized(100, 200, 300)
+    expect(await scan()).toBe(0)
+    sized(101, 202, 303)
+    expect(await scan()).toBe(0)
+
+    sized(101, 303, 202)
+    expect(await scan()).toBe(1)
+    expect(names()).toEqual(['1.mp3', '2.mp3', '3.mp3'])
+    expect(await marks()).toEqual([
+      [2, 'в 2.mp3'],
+      [1, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 1, position: 40, filename: '2.mp3' })
+    expect(await scan()).toBe(0)
+
+    sized(50, 101, 303, 202)
+    expect(await scan()).toBe(1)
+    expect(await marks()).toEqual([
+      [3, 'в 2.mp3'],
+      [2, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 2, position: 40, filename: '3.mp3' })
+  })
+
+  it('the file of the place is gone, and the next one got its name: the place does not wait in another chapter', async () => {
+    const sized = (sizes: number[]) => {
+      const names = sizes.map((_, i) => `${i + 1}.mp3`)
+      folder(names, false, Object.fromEntries(names.map((name, i) => [name, sizes[i]!])))
+    }
+    const scan = async () => {
+      await scanner.scan()
+      await apply()
+    }
+    sized([100, 200, 300])
+    await scan()
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ track_index: 1, position: 40, filename: '2.mp3' }))
+    sized([100, 300])
+    await scan()
+    expect(place()).toMatchObject({ track_index: 1, position: 0, filename: '2.mp3' })
+  })
+
+  it('a file of the listener under the name of one Leerio wrote is never taken for it', async () => {
+    const written = { size: 100, modified: 1000 }
+    const tracks = scanner.getFsBook(ID)!.tracks.map((track, i) => ({ ...track, size: (i + 1) * 100 }))
+    scanner.saveFsBook({ ...scanner.getFsBook(ID)!, tracks: [{ ...tracks[0]!, written }, ...tracks.slice(1)] })
+    folder(['1.mp3', '2.mp3', '3.mp3'], false, { '1.mp3': 200, '2.mp3': 100, '3.mp3': 300 })
+    await scanner.scan()
+    expect(await apply()).toHaveLength(1)
+    expect(scanner.getFsBook(ID)!.tracks.map((track) => track.written)).toEqual([undefined, undefined, undefined])
   })
 
   it('full storage: everything stays as it was', async () => {
