@@ -6,8 +6,8 @@ import { useUserBooks } from './useUserBooks'
 /** Books of the device and their copies on the server, as the server's list has them */
 export function useCloudCopies() {
   const { userBooks, loadUserBooks } = useUserBooks()
-  const { localBooks } = useLocalBooks()
-  const { fsBooks, linkToCloud } = useFileScanner()
+  const { localBooks, linkToCloud: linkLocal } = useLocalBooks()
+  const { fsBooks, linkToCloud: linkFolder } = useFileScanner()
 
   /** Id of a book here → id of its copy */
   const copies = computed(() => {
@@ -22,12 +22,16 @@ export function useCloudCopies() {
   /** A book sent without the id of its copy being kept is known again by what was sent */
   async function loadCopies() {
     await loadUserBooks()
-    for (const { id, synced, cloudId, title, author, tracks } of Object.values(fsBooks.value)) {
+    const sent = [...localBooks.value, ...Object.values(fsBooks.value)]
+    for (const { id, synced, cloudId, title, author, tracks } of sent) {
+      const isLocal = id.startsWith('lb:')
+      const source = isLocal ? 'upload' : 'cloud-sync'
+      const linkToCloud = isLocal ? linkLocal : linkFolder
       if (!synced || cloudId) continue
       const known = new Set(copies.value.values())
       const copy = userBooks.value.find(
         (book) =>
-          book.source === 'cloud-sync' &&
+          book.source === source &&
           !known.has(book.id) &&
           book.title === title &&
           book.author === author &&

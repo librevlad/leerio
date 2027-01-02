@@ -272,6 +272,11 @@ export function useLocalBooks() {
     saveMeta(loadMeta().map((b) => (b.id === id ? { ...b, cloudId } : b)))
   }
 
+  /** Before the answer with the id of the new copy, which may never come */
+  function markSent(id: string) {
+    saveMeta(loadMeta().map((b) => (b.id === id ? { ...b, cloudId: undefined, synced: true } : b)))
+  }
+
   async function removeLocalBook(id: string) {
     const all = loadMeta().filter((b) => b.id !== id)
     saveMeta(all)
@@ -316,6 +321,7 @@ export function useLocalBooks() {
     addLocalBook,
     editLocalBook,
     linkToCloud,
+    markSent,
     removeLocalBook,
     getLocalBook,
     getLocalAudio,

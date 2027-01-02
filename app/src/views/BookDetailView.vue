@@ -66,7 +66,7 @@ const local = useLocalData()
 const { withStatus, saveStatus } = useBookStatus()
 const toast = useToast()
 const { deleteBook: deleteOwnBook } = useDeleteBook()
-const { getFsBook, linkToCloud, setEdition, editFsBook } = useFileScanner()
+const { getFsBook, linkToCloud, markSent, setEdition, editFsBook } = useFileScanner()
 const { getLocalBook, editLocalBook } = useLocalBooks()
 const { editBook: editUploaded } = useUserBooks()
 
@@ -84,7 +84,7 @@ const wasSent = computed(() => {
 watch(
   () => isLoggedIn.value && wasSent.value && book.value!.id,
   (id) => {
-    if (id) void loadCopies()
+    if (id && !cloudUploading.value) void loadCopies()
   },
 )
 
@@ -243,24 +243,28 @@ async function saveEdit(title: string, author: string, changes: LocalBookChanges
   try {
     const order = changes.chapters && chapterOrder(changes.chapters)
     // The chapter that plays is removed: there is nothing left to go on with
-    if (order && isCurrentBook.value && !order.includes(player.currentTrackIndex.value)) player.closePlayer()
-    const next = { title, author, reader: changes.reader ?? current.reader }
+    const playsRemoved = order && isCurrentBook.value && !order.includes(player.currentTrackIndex.value)
+    // Of a book of the server it still plays if that is not saved
+    if (playsRemoved && !isUploadedBook(id)) player.closePlayer()
+    const next: BookDetails & Partial<Book> = { title, author, reader: changes.reader ?? current.reader }
     if (id.startsWith('fs:')) editFsBook(id, title, author, changes)
     else if (id.startsWith('lb:')) await editLocalBook(id, title, author, changes)
     else if (isUploadedBook(id)) Object.assign(next, await saveUploaded(id, { ...next }, changes))
     else await api.updateOwnedBook(id, next)
-    book.value = { ...current, ...next }
-    document.title = `${title} — Leerio`
     player.renameBook(id, title, author)
-    if (changes.coverDataUrl !== undefined) {
-      deviceCover.value = changes.coverDataUrl
-      coverError.value = false
-    }
     const tracks = order && (getLocalBook(id) ?? getFsBook(id))?.tracks
     if (tracks) {
       player.reorderTracks(id, order, tracks)
-      book.value.mp3_count = tracks.length
+      next.mp3_count = tracks.length
       recordsChanged()
+    }
+    // The page went on to another book meanwhile
+    if (book.value?.id !== id) return
+    book.value = { ...current, ...next }
+    document.title = `${title} — Leerio`
+    if (changes.coverDataUrl !== undefined) {
+      deviceCover.value = changes.coverDataUrl
+      coverError.value = false
     }
     if (order) chaptersVersion.value++
     showEdit.value = false
@@ -357,13 +361,16 @@ async function cloudUpload() {
       cloudProgress.value = Math.round(((i + 1) / fsBook.tracks.length) * 50)
     }
 
+    markSent(fsBook.id)
     const copy = await api.cloudSyncBook(formData)
     userBooks.value = [...userBooks.value, copy]
     linkToCloud(fsBook.id, copy.id)
     cloudProgress.value = 100
     toast.success(t('book.cloudUploadDone'))
-  } catch {
-    toast.error(t('book.cloudUploadFailed'))
+  } catch (e) {
+    // The server may have the book all the same
+    if (!(e instanceof ApiError)) await loadCopies()
+    if (!copies.value.has(fsBook.id)) toast.error(t('book.cloudUploadFailed'))
   } finally {
     cloudUploading.value = false
   }

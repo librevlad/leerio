@@ -396,6 +396,7 @@ export interface LocalBook {
   addedAt: string
   /** Its copy on the server, for the account that uploaded it */
   cloudId?: string
+  synced?: boolean // sent to the server, the id of the copy may have not come back
 }
 
 // ── Filesystem Book types (scanned from device) ─────────────────────────
@@ -430,7 +431,7 @@ export interface FsBookMeta {
   sizeBytes: number
   /** Its copy on the server, for the account that uploaded it */
   cloudId?: string
-  synced?: boolean // sent to the server by a version that did not keep the id of the copy
+  synced?: boolean // sent to the server, the id of the copy may have not come back
   addedAt: string
   coverUrl?: string // fetched from Open Library
   coverDataUrl?: string // chosen by the listener

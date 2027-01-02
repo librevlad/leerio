@@ -191,6 +191,18 @@ describe('useLocalBooks', () => {
     expect(found!.title).toBe('Book lb:b')
   })
 
+  it('a book that is sent again forgets the copy that is gone, and keeps the id of the new one', async () => {
+    const book = { id: 'lb:1', title: 'A', author: '', tracks: [], addedAt: '' }
+    localStorage.setItem('leerio_local_books', JSON.stringify([{ ...book, cloudId: 'ub:me:old' }]))
+    vi.resetModules()
+    const { useLocalBooks } = await import('./useLocalBooks')
+    const { getLocalBook, markSent, linkToCloud } = useLocalBooks()
+    markSent('lb:1')
+    expect(getLocalBook('lb:1')).toEqual({ ...book, synced: true })
+    linkToCloud('lb:1', 'ub:me:new')
+    expect(getLocalBook('lb:1')).toMatchObject({ cloudId: 'ub:me:new' })
+  })
+
   it('getLocalBook returns undefined for unknown id', async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([makeBook('lb:x')]))
 

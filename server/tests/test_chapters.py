@@ -1,12 +1,13 @@
 """A book on the server is corrected whole, and a place in it stays with its chapter on every device."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from server import chapters, core, db
-from server.auth import get_current_user
+from server.auth import get_current_user, get_optional_user
 
 from .conftest import TEST_USER
 
@@ -169,6 +170,64 @@ def test_a_new_file_goes_last_for_an_earlier_app_too(api_client):
     assert [t["filename"] for t in book.list()["tracks"]][-3:] == ["99. 98.mp3", "991. x.mp3", "992. y.mp3"]
 
 
+def test_a_new_file_replaces_none_among_files_without_numbers(book):
+    for i, file in enumerate(sorted(book.dir.glob("*.mp3")), 1):
+        file.rename(book.dir / f"Глава {i}.mp3")
+    for mark in (8, 9):
+        kept = [{"path": path, "filename": name} for path, name in book.chapters()]
+        new = {"upload": 0, "filename": "x.mp3"}
+        assert book.edit([*kept, new], files=uploads(("x.mp3", mark))).status_code == 200
+    assert [book.heard(f"0?file={path}") for path, _ in book.chapters()] == [1, 2, 3, 8, 9]
+
+
+def test_a_file_with_a_long_name_is_taken(book):
+    name = f"{'ї' * 124}.mp3"
+    kept = [{"path": path, "filename": filename} for path, filename in book.chapters()]
+    answer = book.edit([*kept, {"upload": 0, "filename": name}], files=uploads((name, 9)))
+    assert answer.status_code == 200
+    path, shown = book.chapters()[3]
+    assert (shown, book.heard(f"0?file={path}")) == (name, 9)
+    form = {"title": "Довга", "author": "", "reader": ""}
+    assert book.client.post("/api/user/books", data=form, files=uploads((name, 9))).status_code == 200
+
+
+def test_a_book_of_another_listener_is_out_of_reach(book):
+    before, place = book.list(), {"track_index": 1, "position": 5}
+    other = {**TEST_USER, "user_id": "other"}
+    for who in (get_current_user, get_optional_user):
+        book.client.app.dependency_overrides[who] = lambda: other
+    playback = f"/api/books/{book.id}/playback"
+    answers = [
+        book.edit([{"path": "01. a.mp3", "filename": "x"}], ["02. b.mp3", "03. c.mp3"]),
+        book.client.put(book.url, json={"title": "x"}),
+        book.client.delete(book.url),
+        book.client.get(f"{book.url}/tracks"),
+        book.client.get(f"/api/books/{book.id}/tracks"),
+        book.client.get(f"/api/audio/{book.id}/0?file=01. a.mp3"),
+        book.client.get(playback),
+        book.client.put(playback, json=place),
+    ]
+    assert {answer.status_code for answer in answers} <= {400, 403, 404}
+    for who in (get_current_user, get_optional_user):
+        book.client.app.dependency_overrides[who] = lambda: TEST_USER
+    assert book.list() == before
+
+
+def test_of_two_devices_that_change_the_chapters_at_once_one_is_refused(book):
+    """Whole requests at the same moment; what is left is the change of one of them"""
+    (a, _), (b, _), (c, _) = book.chapters()
+    changes = [
+        ([{"path": a, "filename": "а"}, {"upload": 0, "filename": "x"}], [b, c], uploads(("x.mp3", 8))),
+        ([{"path": c, "filename": "в"}, {"upload": 0, "filename": "y"}], [a, b], uploads(("y.mp3", 9))),
+    ]
+    with ThreadPoolExecutor(2) as devices:
+        answers = list(devices.map(lambda change: book.edit(*change).status_code, changes))
+    assert sorted(answers) == [200, 409]
+    left = book.chapters()
+    assert [book.heard(f"0?file={path}") for path, _ in left] == ([1, 8] if answers[0] == 200 else [3, 9])
+    assert len(list(book.dir.iterdir())) == 3
+
+
 def test_an_earlier_app_has_the_files_as_they_were(book):
     before = book.list()["tracks"]
     now = [{"path": path, "filename": f"Нова {path}"} for path, _ in reversed(book.chapters())]
@@ -276,6 +335,13 @@ def test_what_was_listened_to_without_a_connection_finds_its_chapter(book, phone
 def test_a_place_in_a_deleted_chapter_goes_to_the_one_that_followed(book, phone):
     phone.stops(1, 700)
     book.reorder(0, 2, removed=[1])
+    assert phone.opens() == ("03. c.mp3", 0)
+
+
+def test_a_place_in_the_deleted_last_chapter_goes_to_the_first_one(book, phone):
+    book.reorder(2, 0, 1)
+    Phone(book, "phone", True).stops(2, 700)
+    book.reorder(0, 1, removed=[2])
     assert phone.opens() == ("03. c.mp3", 0)
 
 
