@@ -29,7 +29,7 @@ def act_as(client, user):
     client.app.dependency_overrides[get_current_user] = lambda: user
 
 
-MARK = {"book_id": 1, "track": 0, "time": 5.0, "note": "Тут", "ts": "2026-12-25"}
+MARK = {"book_id": 1, "track": 0, "time": 5.0, "note": "Тут", "ts": "2026-12-25", "filename": None}
 QUOTE = {"text": "Рядок", "book": "Книга 1", "author": "", "book_id": 1, "ts": "2026-12-25"}
 COLLECTION = {"name": "Дорога", "description": "", "books": [2, 1], "ts": "2026-12-25"}
 RECORDS = [

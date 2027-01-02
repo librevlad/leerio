@@ -499,6 +499,7 @@ def _migrate_columns(conn: sqlite3.Connection):
         # Folders among its books, as JSON: [place, folder]
         ("user_collections", "folders", "TEXT"),
         ("user_bookmarks", "uid", "TEXT"),
+        ("user_bookmarks", "filename", "TEXT"),
         ("user_changes", "rev", "TEXT"),
         # See places.py
         ("user_playback", "by", "TEXT"),

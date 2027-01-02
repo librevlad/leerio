@@ -99,6 +99,7 @@ def _bookmark(row: sqlite3.Row) -> dict:
     return {
         "book_id": row["book_id"],
         "track": row["track_index"],
+        "filename": row["filename"],
         "time": row["position"],
         "note": row["note"],
         "ts": row["created_at"],
@@ -307,6 +308,8 @@ Book = int | Annotated[str, AfterValidator(_check_folder)]
 class Bookmark(BaseModel):
     book_id: Book
     track: int = Field(ge=0)
+    # Of its chapter: devices may have other files of a folder, or the same ones under other numbers
+    filename: str | None = Field(None, max_length=1000)
     time: float = Field(ge=0, allow_inf_nan=False)
     note: str = ""
     ts: str = Field("", max_length=40)
@@ -330,9 +333,15 @@ class Collection(BaseModel):
 def _put_bookmark(conn: sqlite3.Connection, user_id: str, uid: str, mark: Bookmark | None):
     if mark is None:
         return _drop_entry(conn, "user_bookmarks", user_id, uid)
+    # An earlier version of the app does not send the name: it stays for as long as the chapter does
+    known = conn.execute(
+        "SELECT filename FROM user_bookmarks WHERE user_id = ? AND uid = ? AND book_id = ? AND track_index = ?",
+        (user_id, uid, mark.book_id, mark.track),
+    ).fetchone()
     columns = {
         "book_id": mark.book_id,
         "track_index": mark.track,
+        "filename": mark.filename or (known and known["filename"]),
         "position": mark.time,
         "note": mark.note,
     }
