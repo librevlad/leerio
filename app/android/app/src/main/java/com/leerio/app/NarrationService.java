@@ -250,19 +250,33 @@ public class NarrationService extends Service {
             JSONObject previous = readStatus(this);
             JSONArray files = dir.equals(previous.optString("dir")) ? previous.optJSONArray("files") : null;
             if (files == null) files = new JSONArray();
-            int start = files.length();
             status.put("state", "running").put("dir", dir).put("title", job.optString("title"))
-                .put("author", job.optString("author")).put("total", total).put("current", start)
+                .put("author", job.optString("author")).put("total", total).put("current", files.length())
                 .put("progress", 0).put("files", files).put("resumeAvailable", true);
-            if (start > total) throw new NarrationException("storage");
-            // Resume only a verified contiguous prefix. Never replace a missing or changed chapter silently.
-            for (int i = 0; i < start; i++) {
-                JSONObject entry = files.getJSONObject(i);
-                File chapter = new File(Environment.getExternalStorageDirectory(), entry.getString("path"));
-                if (entry.getInt("index") != i || !chapter.isFile() || chapter.length() != entry.getLong("size")) {
-                    throw new NarrationException("storage");
+            if (files.length() > total) throw new NarrationException("storage");
+            File root = Environment.getExternalStorageDirectory();
+            // On a disk that is away every chapter looks deleted
+            if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) throw new NarrationException("storage");
+            File workDir = workDir(this);
+            if (!workDir.exists() && !workDir.mkdirs()) throw new NarrationException("storage");
+            File wav = new File(workDir, "chunk.wav");
+            File m4a = new File(workDir, "chapter.m4a");
+            // Killed after a chapter was published, before it was written down: our copy of it is still here
+            if (files.length() < total) {
+                JSONObject ch = chapters.getJSONObject(files.length());
+                String path = dir + "/" + ch.getString("file");
+                File published = new File(root, path);
+                if (ChapterFiles.sameContent(m4a, published)) {
+                    // Duration 0: not known, the player measures it
+                    files.put(new JSONObject().put("index", files.length()).put("title", ch.optString("title"))
+                        .put("path", path).put("durationMs", 0).put("size", published.length())
+                        .put("modified", published.lastModified()));
                 }
             }
+            List<String> written = new ArrayList<>();
+            for (int i = 0; i < files.length(); i++) written.add(files.getJSONObject(i).getString("path"));
+            List<Integer> left = ChapterFiles.toNarrate(root, written, total);
+            status.put("current", left.isEmpty() ? total : left.get(0));
             saveStatus(this, status);
 
             tts = initTts(job.optString("engine", ""));
@@ -272,15 +286,13 @@ public class NarrationService extends Service {
             long totalChars = 0;
             for (int i = 0; i < total; i++) totalChars += chapters.getJSONObject(i).getString("text").length();
             long doneChars = 0;
-            for (int i = 0; i < start; i++) doneChars += chapters.getJSONObject(i).getString("text").length();
+            for (int i = 0; i < total; i++) {
+                if (!left.contains(i)) doneChars += chapters.getJSONObject(i).getString("text").length();
+            }
             status.put("progress", (double) doneChars / Math.max(1, totalChars));
             int limit = Math.min(CHUNK_LIMIT, TextToSpeech.getMaxSpeechInputLength() - 1);
-            File workDir = workDir(this);
-            if (!workDir.exists() && !workDir.mkdirs()) throw new NarrationException("storage");
-            File wav = new File(workDir, "chunk.wav");
-            File m4a = new File(workDir, "chapter.m4a");
 
-            for (int i = start; i < total; i++) {
+            for (int i : left) {
                 JSONObject ch = chapters.getJSONObject(i);
                 String text = ch.getString("text");
                 status.put("current", i);
@@ -306,23 +318,23 @@ public class NarrationService extends Service {
                     deleteQuietly(wav);
                 }
                 long size = m4a.length();
-                String filename = ch.getString("file");
-                File existingOutput = new File(Environment.getExternalStorageDirectory(), dir + "/" + filename);
-                // An uncheckpointed file may belong to a previously interrupted publish. Never overwrite it.
-                if (existingOutput.exists()) throw new NarrationException("storage");
-                String path = publish(m4a, dir, filename, created);
-                deleteQuietly(m4a);
+                // A file of that name may be the listener's own. Never overwrite it.
+                String path = publish(m4a, dir, ChapterFiles.freeName(new File(root, dir), ch.getString("file")), created);
 
-                files.put(new JSONObject().put("index", i).put("title", ch.optString("title"))
+                Object former = files.opt(i);
+                files.put(i, new JSONObject().put("index", i).put("title", ch.optString("title"))
                     .put("path", path).put("durationMs", durationUs / 1000).put("size", size)
-                    .put("modified", new File(Environment.getExternalStorageDirectory(), path).lastModified()));
+                    .put("modified", new File(root, path).lastModified()));
                 // Flush the checkpoint before advertising a finished chapter.
                 try {
                     writeText(statusFile(this), status.toString());
                 } catch (IOException e) {
-                    files.remove(files.length() - 1);
+                    if (former == null) files.remove(i);
+                    else files.put(i, former);
                     throw e;
                 }
+                // Only now: until the checkpoint it tells our published file from one of the listener
+                deleteQuietly(m4a);
                 created.clear();
                 emit("chapterDone", status);
             }
