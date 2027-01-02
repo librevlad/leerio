@@ -83,8 +83,8 @@ def number_of(book_dir: Path, path: str) -> int:
 
 
 def _next_number(names: list[str]) -> str:
-    """The file goes after all `names`, in the order of strings: after 99 comes 991"""
-    last = re.match(r"\d*", max(names, default="")).group()
+    """The file goes after all numbered `names`, in the order of strings: after 99 comes 991"""
+    last = max((re.match(r"\d*", name).group() for name in names), default="")
     return str(int(last) + 1).zfill(len(last)) if last.strip("9") else f"{last}1"
 
 
@@ -146,13 +146,15 @@ def edit(book_dir: Path, details: dict, changes: Changes | None, uploads: list[t
 
 def _find(book_dir: Path, spot: dict) -> dict:
     """The place by the files that are here now: their numbers change when one comes or goes"""
-    names = [file.name for file in personal_audio_files(book_dir)]
+    files = personal_audio_files(book_dir)
+    names = [file.name for file in files]
     gone = _meta(book_dir).get("removed", {})
     index, name = spot["track_index"], spot["filename"]
     if name in gone:
         while name in gone:
             name = gone[name]
-        index = names.index(name) if name in names else 0
+        first = next((i for i, _ in _chosen(book_dir, files)), 0)
+        index = names.index(name) if name in names else first
         return {**spot, "track_index": index, "position": 0.0, "filename": "".join(names[index : index + 1])}
     if name in names and names[index : index + 1] != [name]:
         index = names.index(name)

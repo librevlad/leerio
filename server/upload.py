@@ -36,6 +36,8 @@ def _sanitize_filename(name: str) -> str:
     """Strip path separators, traversal, and control chars from filename."""
     name = Path(name).name  # strip directory components
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)  # replace unsafe chars
+    # A disk takes names of 255 bytes, and a number comes before this one
+    name = Path(name).stem.encode()[:200].decode(errors="ignore") + Path(name).suffix
     return name or "track.mp3"
 
 
