@@ -269,6 +269,47 @@ describe('the phone engine', () => {
     expect([p.chapterMissing.value, p.currentTrack.value?.filename]).toEqual(['', '02.mp3'])
   })
 
+  it('the car starts a book whose chapter is not here: its place is kept beside', async () => {
+    const missing = {
+      track_index: 7,
+      position: 40,
+      filename: '08.mp3',
+      updated: new Date().toISOString(),
+      by: 'another',
+    }
+    const beside = () => JSON.parse(localStorage.getItem(`leerio_pos_${id}`)!)
+    for (const isOpen of [true, false]) {
+      p.closePlayer()
+      await flushPromises()
+      localStorage.setItem(`leerio_pos_${id}`, JSON.stringify(missing))
+      if (isOpen) await p.loadBook(book)
+      engine.tell(state({ trackIndex: 0, seconds: 0, loading: true }))
+      expect(beside()).toMatchObject({ track_index: 7, position: 40 })
+      engine.tell(state({ trackIndex: 1, seconds: 5 }))
+      expect(beside()).toMatchObject({ track_index: 1, position: 5, former: { track_index: 7, position: 40 } })
+    }
+  })
+
+  it('the car is told that the chapter of a book is not here', async () => {
+    const updated = new Date().toISOString()
+    const place = { track_index: 7, position: 40, filename: '08.mp3', updated }
+    localStorage.setItem(`leerio_pos_${id}`, JSON.stringify(place))
+    await p.syncNativeLibrary()
+    expect(engine.publish.mock.lastCall![0].books[id]).toMatchObject({ missing: Date.parse(updated) })
+    localStorage.setItem(`leerio_pos_${id}`, JSON.stringify({ ...place, filename: '02.mp3' }))
+    await p.syncNativeLibrary()
+    expect(engine.publish.mock.lastCall![0].books[id]).toMatchObject({ missing: undefined, position: { track: 1 } })
+  })
+
+  it('the sleep timer goes on in the next book', async () => {
+    await p.loadBook(book, 1)
+    engine.tell(state({ sleep: 12 }))
+    vi.clearAllMocks()
+    await p.loadBook(book, 0)
+    await flushPromises()
+    expect(engine.command.mock.calls.slice(-1)).toEqual([[{ action: 'sleep', value: 12, track: undefined }]])
+  })
+
   it('gets the chapter names the player shows', async () => {
     await p.syncNativeLibrary()
     expect(engine.publish.mock.lastCall![0].books[id]).toMatchObject({

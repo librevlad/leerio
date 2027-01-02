@@ -178,6 +178,25 @@ describe('the folder of a book has changed', () => {
     expect(player.closePlayer).not.toHaveBeenCalled()
   })
 
+  it('the file of the place is gone: the place waits for it, and goes on once it is back', async () => {
+    const at = { track_index: 1, position: 40, filename: '2.mp3', updated: '2026-12-26T09:00:00Z' }
+    const former = { track_index: 2, position: 7, filename: '3.mp3', updated: '2026-12-25T09:00:00Z' }
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ ...at, former }))
+    await rescan(['1.mp3', '3.mp3'])
+    expect(names()).toEqual(['1.mp3', '3.mp3'])
+    expect(place()).toMatchObject({ ...at, former: { track_index: 1, position: 7 } })
+    await rescan(['1.mp3', '3.mp3', '4.mp3'])
+    expect(place()).toMatchObject(at)
+    await rescan(['0.mp3', '1.mp3', '2.mp3', '3.mp3', '4.mp3'])
+    expect(place()).toMatchObject({ ...at, track_index: 2, former: { track_index: 3, position: 7 } })
+  })
+
+  it('a place without a name of the file is not taken for that of another one', async () => {
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ track_index: 1, position: 40 }))
+    await rescan(['1.mp3', '3.mp3'])
+    expect(place()).toMatchObject({ position: 40, filename: '2.mp3' })
+  })
+
   it('the chapter in the player is renamed: the player gets its new file; gone: nothing is taken away', async () => {
     player.currentBook.value = { id: ID }
     player.currentTrackIndex.value = 1

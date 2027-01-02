@@ -61,6 +61,8 @@ export function nativeCatalog(
   for (const book of books) {
     if (!book.id.startsWith('fs:') || !book.tracks.length) continue
     let position: { track: number; ms: number; updated: number } | undefined
+    /** When its place was saved, while the chapter of it is not here: the car does not start another one by itself */
+    let missing: number | undefined
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE.POSITION_PREFIX + book.id) || 'null')
       const track = raw ? chapterHere(raw, book.tracks) : undefined
@@ -68,12 +70,13 @@ export function nativeCatalog(
         raw &&
         Number.isInteger(raw.track_index) &&
         raw.track_index >= 0 &&
-        track !== undefined &&
         Number.isFinite(raw.position) &&
         raw.position >= 0 &&
         Number.isFinite(Date.parse(raw.updated))
       ) {
-        position = { track, ms: Math.round(raw.position * 1000), updated: Date.parse(raw.updated) }
+        const updated = Date.parse(raw.updated)
+        if (track === undefined) missing = updated
+        else position = { track, ms: Math.round(raw.position * 1000), updated }
       }
     } catch {
       // A damaged position never invalidates the library.
@@ -84,6 +87,7 @@ export function nativeCatalog(
       author: book.author,
       rate: bookRate(book.id),
       position,
+      missing,
       tracks: book.tracks.map((track, i) => ({
         path: track.path,
         filename: track.filename,

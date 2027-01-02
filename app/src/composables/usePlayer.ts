@@ -192,6 +192,7 @@ function adoptNativeState(state: NativePlaybackState) {
     if (!nativeActive.value) {
       savePosition()
       stopPlaybackIntent()
+      playOpId++
       dropSource()
     }
     nativeActive.value = true
@@ -240,7 +241,8 @@ function adoptNativeState(state: NativePlaybackState) {
     }
     if (changedBook || changedTrack || changedPlay || Date.now() - lastNativeSave >= 1000) {
       lastNativeSave = Date.now()
-      if (!isSeeking) savePosition(changedBook)
+      // Started in the car, a book whose chapter is not here leaves its place beside
+      if (!isSeeking && settleChapter(book.id, true)) savePosition(changedBook)
     }
   }
 }
@@ -1279,6 +1281,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
     }
     if (opId !== loadOpId) return
     nativeActive.value = false
+    keepSleepTimer()
   }
   if (nativeEnabled() && !book.id.startsWith('fs:')) {
     await nativePlayback.configure({ enabled: true, external: false }).catch(() => {})
@@ -1370,6 +1373,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         await syncNativeLibrary()
         if (loadOpId !== opId) return
         const start = openAt(book.id, place, autoplay)
+        stopSleepClock()
         nativeActive.value = true
         isOpening = isSwitching = false
         nativeExpected = book.id
@@ -1386,6 +1390,7 @@ async function loadBook(book: Book, startTrackIndex?: number, autoplay = true, s
         })
         if (loadOpId !== opId) return
         nativeSwitching = false
+        keepSleepTimer()
         nativeTimeout = setTimeout(() => {
           if (nativeExpected === book.id) {
             stopNativeExpectation()
@@ -1908,6 +1913,17 @@ function skipBackward(seconds = 15) {
   moveTo(index, Math.max(0, time))
 }
 
+function stopSleepClock() {
+  if (sleepTimerId) clearTimeout(sleepTimerId)
+  sleepTimerId = null
+  sleepAtTrackEnd = false
+}
+
+/** Each of the engines has its own clock, and a new book stops that of the phone engine */
+function keepSleepTimer() {
+  if (sleepTimer.value !== null) setSleepTimer(sleepTimer.value || -1)
+}
+
 function setSleepTimer(minutes: number | null) {
   if (nativeActive.value) {
     if (minutes !== null && (!Number.isFinite(minutes) || minutes < -1)) return
@@ -1915,13 +1931,9 @@ function setSleepTimer(minutes: number | null) {
     issueNative('sleep', minutes === null ? -2 : Math.ceil(minutes))
     return
   }
-  if (sleepTimerId) {
-    clearTimeout(sleepTimerId)
-    sleepTimerId = null
-  }
+  stopSleepClock()
   if (minutes === null) {
     sleepTimer.value = null
-    sleepAtTrackEnd = false
     return
   }
   if (minutes === -1) {
@@ -1931,7 +1943,6 @@ function setSleepTimer(minutes: number | null) {
     return
   }
   if (!isFinite(minutes) || minutes < 0) return
-  sleepAtTrackEnd = false
   sleepTimer.value = Math.ceil(minutes)
   // Countdown every minute
   const tick = () => {
