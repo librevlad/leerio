@@ -193,7 +193,9 @@ export function useFileScanner() {
     const order = folderOrder(book.tracks, files)
     const isSame = files.length === book.tracks.length && files.every((f, i) => f.path === book.tracks[i]!.path)
     if (isSame) return undefined
-    const gone = book.tracks.filter(({ path }) => !files.some((file) => file.path === path))
+    // The phone finds "01 Road.mp3" by "01 road.mp3" too
+    const there = new Set(files.map(({ path }) => foldedPath(path)))
+    const gone = book.tracks.filter(({ path }) => !there.has(foldedPath(path)))
     for (const { path } of gone) if ((await folderState(path)) !== 'missing') return undefined
     const names = chapterFileNames(book.tracks.map(({ path }) => path))
     const tracks = files.map((file, index) => {
@@ -411,6 +413,8 @@ export function folderBook(id: string): { title: string; author: string } | unde
   const name = stripAudioExtension(path.slice(path.lastIndexOf('/') + 1))
   return { title: cleanTitle(name), author: extractAuthor(name) }
 }
+
+const foldedPath = (path: string) => path.normalize('NFC').toLowerCase()
 
 async function folderState(path: string): Promise<'present' | 'missing' | 'unknown'> {
   try {

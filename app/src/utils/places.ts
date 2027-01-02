@@ -1,6 +1,6 @@
 /** Where a listener stopped in a book, and which of two places stays: see server/places.py */
 import type { PlaybackPosition, Spot, Track } from '../types'
-import { chapterFileNames, stripAudioExtension } from './audioFiles'
+import { chapterFileNames, isPartName, stripAudioExtension } from './audioFiles'
 import { timeOf } from './serverTime'
 
 /** Seconds: a place that was only opened, not listened to */
@@ -70,6 +70,21 @@ const wordsIn = (name: string) =>
     .match(/\p{L}+/gu)
     ?.join(' ')
 
+/** "Дорога" of "02 - Дорога" and "Глава 3. Дорога": a chapter keeps it when it gets another number */
+function titleIn(name: string): string | undefined {
+  const title = plainName(name)
+    .replace(/\d+(?=.*\p{L})/gu, '')
+    .replace(/[\s\-–—_.,:;#№]+/g, ' ')
+    .trim()
+  return /\p{L}/u.test(title) && !isPartName(title) ? title : undefined
+}
+
+/** Where a value stands when it is there once */
+function onlyAt<T>(list: T[], value: T): number | undefined {
+  const at = list.indexOf(value)
+  return at >= 0 && list.indexOf(value, at + 1) < 0 ? at : undefined
+}
+
 /** "03 - Chapter 3" in place of "02 - Chapter 2": the same names, another chapter */
 function isNextOne(filename: string, name: string): boolean {
   const pattern = (text: string) => plainName(text).replace(/\d+/g, '#')
@@ -111,17 +126,30 @@ function isMovedName(filename: string, names: string[], to: number): boolean {
 
 /** Its chapter among the files here, in whatever order. undefined: its file is not here, and no other stands for it */
 export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
-  const { filename, track_index } = spot
+  return sameFile(spot, tracks) ?? sameTitle(spot, tracks) ?? chapterRenamed(spot, tracks)
+}
+
+/** By its name, whatever copying and converting have done to it */
+function sameFile({ filename, track_index }: Spot, tracks: File[]): number | undefined {
   if (filename) {
     for (const names of [ownNames(tracks), tracks.map((track) => track.filename)]) {
       if (names[track_index] === filename) return track_index
       const found = names.indexOf(filename)
       if (found >= 0) return found
     }
-    const plain = ownNames(tracks).map(plainName)
-    const same = plain.indexOf(plainName(filename))
-    if (same >= 0 && plain.indexOf(plain[same]!, same + 1) < 0) return same
+    return onlyAt(ownNames(tracks).map(plainName), plainName(filename))
   }
+  return undefined
+}
+
+function sameTitle({ filename }: Spot, tracks: File[]): number | undefined {
+  const title = filename && titleIn(filename)
+  const titles = ownNames(tracks).map(titleIn)
+  // One title for all is that of the book
+  return title && new Set(titles).size > 1 ? onlyAt(titles, title) : undefined
+}
+
+function chapterRenamed({ filename, track_index }: Spot, tracks: File[]): number | undefined {
   if (filename) return renamedTo(filename, ownNames(tracks), track_index)
   return track_index < tracks.length ? track_index : undefined
 }
@@ -133,13 +161,25 @@ export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
 export function folderOrder(before: File[], now: File[]): number[] {
   const order = now.map((file) => before.findIndex((known) => known.path === file.path))
   const names = ownNames(before)
-  before.forEach((_, index) => {
-    if (order.includes(index)) return
-    const to = chapterHere({ track_index: index, position: 0, filename: names[index] }, now)
-    if (to !== undefined && order[to] === -1) order[to] = index
+  const namesNow = ownNames(now)
+  const link = (find: (index: number) => number | undefined) =>
+    before.forEach((_, index) => {
+      if (order.includes(index)) return
+      const to = find(index)
+      if (to !== undefined && order[to] === -1) order[to] = index
+    })
+  // The titles of all first: the number of one may have gone to another
+  const titles = names.map(titleIn)
+  const titlesNow = namesNow.map(titleIn)
+  link((index) => {
+    const title = titles[index]
+    return title && onlyAt(titles, title) !== undefined ? onlyAt(titlesNow, title) : undefined
+  })
+  link((index) => {
+    const spot = { track_index: index, position: 0, filename: names[index] }
+    return sameFile(spot, now) ?? chapterRenamed(spot, now)
   })
   // A new name may have another place in the order
-  const namesNow = ownNames(now)
   const free = order.flatMap((from, to) => (from === -1 ? [to] : []))
   before.forEach((_, index) => {
     if (order.includes(index)) return

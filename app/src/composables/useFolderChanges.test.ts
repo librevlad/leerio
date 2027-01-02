@@ -190,6 +190,58 @@ describe('the folder of a book has changed', () => {
     expect(player.reorderTracks).toHaveBeenCalledWith(ID, [0, 2, 1], expect.any(Array))
   })
 
+  it('two scans at once, or a look by the player in the middle of one: the bookmarks move once', async () => {
+    folder(['0.mp3', '1.mp3', '2.mp3', '3.mp3'])
+    player.currentBook.value = { id: ID }
+    await Promise.all([scanner.scan(), scanner.scan()])
+    await Promise.all([follow(ID), apply(), apply()])
+    expect(names()).toHaveLength(4)
+    expect(await marks()).toEqual([
+      [2, 'в 2.mp3'],
+      [3, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 3, position: 40 })
+  })
+
+  it('a book corrected or deleted while the scan was going stays so', async () => {
+    folder(['1.mp3', '2.mp3', '3.mp3', '4.mp3'])
+    await scanner.scan()
+    scanner.editFsBook(ID, 'Нова назва', 'Шевченко')
+    expect((await apply()).map((book) => book.title)).toEqual(['Нова назва'])
+    expect(scanner.getFsBook(ID)).toMatchObject({ title: 'Нова назва', author: 'Шевченко' })
+
+    folder(['1.mp3', '2.mp3', '3.mp3'])
+    await scanner.scan()
+    scanner.removeFsBook(ID)
+    expect(await apply()).toEqual([])
+    expect(scanner.getFsBook(ID)).toBeUndefined()
+  })
+
+  it('only the letters of a name are others: the phone finds the file by the former name too', async () => {
+    await rescan(['глава 1.mp3', 'глава 2.mp3', 'глава 3.mp3'])
+    const now = ['Глава 1.mp3', 'Глава 2.mp3', 'Глава 3.mp3', 'Глава 4.mp3']
+    folder(now)
+    const there = new Set(now.map((name) => `${FOLDER}/${name}`.toLowerCase()))
+    vi.mocked(Filesystem.stat).mockImplementation((async ({ path }: { path: string }) => {
+      if (!there.has(path.toLowerCase())) throw new Error('ENOENT')
+      return {}
+    }) as never)
+    await scanner.scan()
+    expect(await apply()).toHaveLength(1)
+    expect(names()).toEqual(now)
+    expect(place()).toMatchObject({ track_index: 2, position: 40 })
+  })
+
+  it('a chapter was put between numbered ones: everything stays with the names, not with the numbers', async () => {
+    await rescan(['01 Вступ.mp3', '02 Дорога.mp3', '03 Дім.mp3'])
+    await rescan(['01 Вступ.mp3', '02 Річка.mp3', '03 Дорога.mp3', '04 Дім.mp3'])
+    expect(await marks()).toEqual([
+      [2, 'в 2.mp3'],
+      [3, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 3, position: 40, filename: '04 Дім.mp3' })
+  })
+
   it('full storage: everything stays as it was', async () => {
     const original = localStorage.setItem.bind(localStorage)
     const write = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
