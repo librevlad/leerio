@@ -176,7 +176,7 @@ describe('Settings', () => {
     user.value = anna
     deletionRequest.mockResolvedValueOnce(true)
     const w = await open()
-    expect(w.text()).toContain('Запрос принят и ожидает обработки')
+    expect(w.text()).toContain('Запрос на удаление ожидает обработки')
     deletionRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await button(w, 'Отозвать запрос')!.trigger('click')
     await flushPromises()
@@ -294,7 +294,7 @@ describe('the account in Settings', () => {
     expect(said()).toBe('Этот email уже зарегистрирован')
     api.requestEmailChange.mockResolvedValueOnce({ ok: true })
     await submit({ email: 'new@example.com' })
-    expect(w.text()).toContain('Мы отправили код на new@example.com')
+    expect(w.text()).toContain('Код отправлен на new@example.com')
     api.confirmEmailChange.mockRejectedValueOnce(new ApiError(400, 'Invalid or expired code'))
     await submit({ code: '000000' })
     expect(said()).toBe('Код неверный или устарел')

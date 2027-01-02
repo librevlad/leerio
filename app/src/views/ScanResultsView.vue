@@ -156,9 +156,11 @@ function fmtSize(bytes: number): string {
         <h1 v-if="denied" class="text-[18px] font-bold text-(--t1)">{{ t('scan.denied') }}</h1>
         <h1 v-else-if="hasScanned" class="text-[18px] font-bold text-(--t1)">
           {{
-            updatedBooks.length && !scannedBooks.length
-              ? t('scan.updated', updatedBooks.length)
-              : t('scan.found', scannedBooks.length)
+            scannedBooks.length
+              ? t('scan.found', scannedBooks.length)
+              : updatedBooks.length
+                ? t('scan.updated', updatedBooks.length)
+                : t(Object.keys(scanner.fsBooks.value).length ? 'scan.nothingNew' : 'scan.nothingFound')
           }}
         </h1>
         <h1 v-else class="text-[18px] font-bold text-(--t1)">{{ t('scan.scanning') }}</h1>
@@ -175,7 +177,7 @@ function fmtSize(bytes: number): string {
     <!-- Scanning progress -->
     <div v-if="scanner.scanning.value" class="mb-6 flex flex-col items-center gap-3 py-8">
       <div class="h-8 w-8 animate-spin rounded-full border-2 border-(--accent) border-t-transparent" />
-      <p class="text-[13px] text-(--t3)">{{ t('scan.scanningDir', { dir: scanner.scanProgress.value }) }}</p>
+      <p class="text-[13px] text-(--t3)">{{ scanner.scanProgress.value }}</p>
       <button class="min-h-11 px-4 text-[12px] text-(--t3) hover:text-(--t1)" @click="cancelScan">
         {{ t('scan.cancel') }}
       </button>
@@ -187,9 +189,6 @@ function fmtSize(bytes: number): string {
       class="flex flex-col items-center gap-4 py-12"
     >
       <IconFolder :size="48" class="text-(--t3)" />
-      <p v-if="!denied" class="text-[14px] text-(--t2)">
-        {{ t(Object.keys(scanner.fsBooks.value).length ? 'scan.nothingNew' : 'scan.nothingFound') }}
-      </p>
       <button v-if="denied" class="btn btn-primary min-h-11" @click="giveAccess">
         {{ t(denied === 'ask' ? 'scan.allow' : 'scan.openSettings') }}
       </button>

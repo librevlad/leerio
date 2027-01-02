@@ -695,10 +695,7 @@ async function handleLogout() {
                 >{{ [userBooks.length, webPro.freeLimit.value].filter((n) => n !== undefined).join(' / ') }}</span
               >
             </div>
-            <div v-if="user.plan === 'premium'" class="settings-row">
-              <span class="text-[12px] text-emerald-400">{{ t('settings.unlimitedBooks') }}</span>
-            </div>
-            <div v-else-if="webPro.canBuy.value" class="settings-row">
+            <div v-if="user.plan !== 'premium' && webPro.canBuy.value" class="settings-row">
               <button
                 v-ripple
                 class="w-full rounded-lg py-2 text-[13px] font-semibold text-white"

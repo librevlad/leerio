@@ -124,7 +124,9 @@ async function finish() {
           >
             🎧
           </div>
-          <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">{{ t('welcome.title') }}</h1>
+          <h1 class="text-[22px] font-extrabold tracking-tight text-(--t1)">
+            {{ t(isNative ? 'welcome.addBooksTitle' : 'welcome.title') }}
+          </h1>
           <div v-if="isNative" class="mt-8 space-y-2 text-left">
             <button class="btn btn-primary w-full justify-start gap-3 py-3" @click="scanDevice">
               <IconFolder :size="20" />

@@ -9,7 +9,7 @@ const router = useRouter()
 const steps = computed(() => [
   { title: t('landing.step1Title'), text: t('landing.step1Text') },
   { title: t('landing.step2Title'), text: t('landing.step2Text') },
-  { title: t('landing.step3Title'), text: t('landing.step3Text') },
+  { title: t('landing.step3Title') },
 ])
 const { isLoggedIn, checkAuth } = useAuth()
 
@@ -54,7 +54,7 @@ function scrollToFeatures() {
             <span class="step-num font-display">0{{ i + 1 }}</span>
             <div class="step-content">
               <h3 class="step-title">{{ step.title }}</h3>
-              <p class="step-desc">{{ step.text }}</p>
+              <p v-if="step.text" class="step-desc">{{ step.text }}</p>
             </div>
           </div>
         </div>
