@@ -32,7 +32,7 @@ export function useToast() {
     add,
     remove,
     success: (msg: string, action?: ToastAction) => add(msg, 'success', action),
-    error: (msg: string) => add(msg, 'error'),
+    error: (msg: string, action?: ToastAction) => add(msg, 'error', action),
     info: (msg: string) => add(msg, 'info'),
     warning: (msg: string) => add(msg, 'warning'),
   }
