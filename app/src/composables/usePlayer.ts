@@ -242,7 +242,7 @@ function adoptNativeState(state: NativePlaybackState) {
     if (changedBook || changedTrack || changedPlay || Date.now() - lastNativeSave >= 1000) {
       lastNativeSave = Date.now()
       // Started in the car, a book whose chapter is not here leaves its place beside
-      if (!isSeeking && settleChapter(book.id, true)) savePosition(changedBook)
+      if (!isSeeking && ownDataInPlace() && settleChapter(book.id, true)) savePosition(changedBook)
     }
   }
 }

@@ -20,6 +20,7 @@ const loadBook = vi.fn(async (book: Book) => void (currentBook.value = book))
 const getBook = vi.hoisted(() => vi.fn())
 vi.mock('./api', () => ({ api: { getBook }, apiUrl: (path: string) => path }))
 vi.mock('./composables/usePlayer', () => ({
+  onChapterMissing: () => {},
   usePlayer: () => ({
     currentBook,
     isPlayerVisible,
