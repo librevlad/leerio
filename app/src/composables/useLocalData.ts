@@ -813,9 +813,14 @@ export function useLocalData() {
       // In a folder another file may have the name now
       const now = before?.includes(filename!) ? placeOf.get(was!) : (named ?? placeOf.get(was!))
       const left = former && { former: { ...former, ...movedPlace(former) } }
-      // The file may come back to the folder: the place waits for it, unless another one has its name
-      const name = filename || before?.[was!]
-      if (before && now === undefined && !files.includes(name!)) return { ...place, filename: name, ...left }
+      // The file may come back to the folder: the place waits for it, unless another one would be taken for it
+      const waiting = { ...place, filename: filename || before?.[was!], ...left }
+      const isTaken = () =>
+        chapterHere(
+          waiting,
+          files.map((name) => ({ filename: name })),
+        ) !== undefined
+      if (before && now === undefined && !isTaken()) return waiting
       const track_index = now ?? placeOf.get(next ?? -1) ?? 0
       const moved = {
         ...place,

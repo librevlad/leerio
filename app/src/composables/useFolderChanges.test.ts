@@ -33,6 +33,7 @@ const local = useLocalData()
 const scanner = useFileScanner()
 let apply: () => ReturnType<ReturnType<typeof useFolderChanges>['applyFolderChanges']>
 let follow: (id: string) => Promise<void>
+let take: (id: string) => Promise<void>
 
 /** `unreadable`: a folder inside that gives no answer */
 function folder(files: string[], unreadable = false, sizes: Record<string, number> = {}) {
@@ -75,7 +76,12 @@ beforeEach(async () => {
   }
   localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ track_index: 2, position: 40, filename: '3.mp3' }))
   mount(
-    { setup: () => (({ applyFolderChanges: apply, followFolder: follow } = useFolderChanges()), () => null) },
+    {
+      setup: () => (
+        ({ applyFolderChanges: apply, followFolder: follow, takeNewFiles: take } = useFolderChanges()),
+        () => null
+      ),
+    },
     { global: { plugins: [i18n] } },
   )
 })
@@ -191,6 +197,14 @@ describe('the folder of a book has changed', () => {
     expect(place()).toMatchObject({ ...at, track_index: 2, former: { track_index: 3, position: 7 } })
   })
 
+  it('the file of the place is gone and the next one got its number: that one is not played from the middle', async () => {
+    await rescan(['01 Вступ.mp3', '02 Дорога.mp3', '03 Дім.mp3'])
+    const at = { track_index: 1, position: 40, filename: '02 Дорога.mp3', updated: '2026-12-26T09:00:00Z' }
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify(at))
+    await rescan(['01 Вступ.mp3', '02 Дім.mp3'])
+    expect(place()).toMatchObject({ track_index: 1, position: 0, filename: '02 Дім.mp3' })
+  })
+
   it('a place without a name of the file is not taken for that of another one', async () => {
     localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ track_index: 1, position: 40 }))
     await rescan(['1.mp3', '3.mp3'])
@@ -215,6 +229,20 @@ describe('the folder of a book has changed', () => {
     await Promise.all([scanner.scan(), scanner.scan()])
     await Promise.all([follow(ID), apply(), apply()])
     expect(names()).toHaveLength(4)
+    expect(await marks()).toEqual([
+      [2, 'в 2.mp3'],
+      [3, 'в 3.mp3'],
+    ])
+    expect(place()).toMatchObject({ track_index: 3, position: 40 })
+  })
+
+  it('a book opens in the middle of a scan: the bookmarks move once', async () => {
+    folder(['0.mp3', '1.mp3', '2.mp3', '3.mp3'])
+    await scanner.scan()
+    // The phone engine answers one of them later
+    settleNativePlace.mockImplementationOnce(async () => {})
+    settleNativePlace.mockImplementationOnce(() => new Promise((done) => setTimeout(done, 20)))
+    await Promise.all([apply(), take(ID)])
     expect(await marks()).toEqual([
       [2, 'в 2.mp3'],
       [3, 'в 3.mp3'],
