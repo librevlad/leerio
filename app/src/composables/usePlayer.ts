@@ -1068,7 +1068,7 @@ function goThere(bookId: string, place: PlaybackPosition) {
   const spot = here(bookId, place)
   if (chapterMissing.value) {
     keepPlace(bookId, place)
-    if (spot) void loadBook(currentBook.value!, undefined, false)
+    if (spot) void loadBook(currentBook.value!, undefined, false, 0, isFullscreen.value)
     return
   }
   // Until it is sent as the place that stays, the one of the server is known as not seen
@@ -2146,7 +2146,9 @@ function retryAudio() {
   }
   if (!currentBook.value) return
   // The list of chapters never came
-  if (!tracks.value.length || chapterMissing.value) return void loadBook(currentBook.value)
+  if (!tracks.value.length || chapterMissing.value) {
+    return void loadBook(currentBook.value, undefined, true, 0, isFullscreen.value)
+  }
   // The address is asked again: the first one may have been taken without a connection
   const place = pendingPosition?.position ?? currentTime.value
   void openTrack(currentTrackIndex.value, Number.isFinite(place) ? place : -CHAPTER_END, true)

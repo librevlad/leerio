@@ -10,6 +10,7 @@ const {
   isPlayerVisible,
   isFullscreen,
   isLoading,
+  chapterMissing,
   bookFinished,
   shownTime,
   togglePlay,
@@ -66,8 +67,9 @@ const {
 
         <!-- -15s skip -->
         <button
-          class="hidden h-11 w-11 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1) sm:flex"
+          class="hidden h-11 w-11 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30 sm:flex"
           :aria-label="t('player.back15Aria')"
+          :disabled="!!chapterMissing"
           @click="skipBackward()"
         >
           <IconRewind15 :size="18" />
@@ -97,8 +99,9 @@ const {
 
         <!-- +30s skip -->
         <button
-          class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1)"
+          class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent text-(--t2) transition-colors hover:text-(--t1) disabled:opacity-30"
           :aria-label="t('player.forward30Aria')"
+          :disabled="!!chapterMissing"
           @click="skipForward(30)"
         >
           <IconForward30 :size="18" />

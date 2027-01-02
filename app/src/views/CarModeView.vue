@@ -30,6 +30,7 @@ const {
   formatTime,
   isPlaying,
   isLoading,
+  chapterMissing,
   shownTime,
   togglePlay,
   prevTrack,
@@ -68,7 +69,7 @@ function exit() {
         class="mr-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-0 bg-white/[0.08]"
         :class="justMarked ? 'text-(--accent)' : ''"
         :aria-label="t('player.addBookmark')"
-        :disabled="!currentBook || isLoading"
+        :disabled="!currentBook || isLoading || !!chapterMissing"
         @click="addHere"
       >
         <component :is="justMarked ? IconBookmarkFilled : IconBookmark" :size="22" />
@@ -90,9 +91,10 @@ function exit() {
       class="grid flex-1 grid-cols-[repeat(3,auto)] place-content-center place-items-center gap-x-4 gap-y-8 px-6 sm:gap-x-10 landscape:grid-cols-[repeat(5,auto)] landscape:gap-x-3"
     >
       <button
-        class="col-start-1 row-start-2 flex h-20 w-20 items-center justify-center rounded-full border-0 text-white/70 transition-all active:scale-95 sm:h-24 sm:w-24 landscape:row-start-1"
+        class="col-start-1 row-start-2 flex h-20 w-20 items-center justify-center rounded-full border-0 text-white/70 transition-all active:scale-95 disabled:opacity-30 sm:h-24 sm:w-24 landscape:row-start-1"
         style="background: rgba(255, 255, 255, 0.06)"
         :aria-label="t('player.prevTrack')"
+        :disabled="!!chapterMissing"
         @click="prevTrack"
       >
         <IconSkipBack :size="36" />
@@ -100,9 +102,10 @@ function exit() {
 
       <!-- Skip backward -30s -->
       <button
-        class="col-start-1 row-start-1 flex h-20 w-20 items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-24 sm:w-24 landscape:col-start-2"
+        class="col-start-1 row-start-1 flex h-20 w-20 items-center justify-center rounded-full border-0 transition-all active:scale-95 disabled:opacity-30 sm:h-24 sm:w-24 landscape:col-start-2"
         style="background: rgba(255, 255, 255, 0.06)"
         :aria-label="t('player.carModeBack30')"
+        :disabled="!!chapterMissing"
         @click="skipBackward(30)"
       >
         <svg width="40" height="40" viewBox="0 0 24 24" fill="currentColor" style="color: rgba(255, 255, 255, 0.7)">
@@ -129,9 +132,10 @@ function exit() {
 
       <!-- Skip forward +30s -->
       <button
-        class="col-start-3 row-start-1 flex h-20 w-20 items-center justify-center rounded-full border-0 transition-all active:scale-95 sm:h-24 sm:w-24 landscape:col-start-4"
+        class="col-start-3 row-start-1 flex h-20 w-20 items-center justify-center rounded-full border-0 transition-all active:scale-95 disabled:opacity-30 sm:h-24 sm:w-24 landscape:col-start-4"
         style="background: rgba(255, 255, 255, 0.06)"
         :aria-label="t('player.carModeForward30')"
+        :disabled="!!chapterMissing"
         @click="skipForward(30)"
       >
         <svg width="40" height="40" viewBox="0 0 24 24" fill="currentColor" style="color: rgba(255, 255, 255, 0.7)">
@@ -142,9 +146,10 @@ function exit() {
       </button>
 
       <button
-        class="col-start-3 row-start-2 flex h-20 w-20 items-center justify-center rounded-full border-0 text-white/70 transition-all active:scale-95 sm:h-24 sm:w-24 landscape:col-start-5 landscape:row-start-1"
+        class="col-start-3 row-start-2 flex h-20 w-20 items-center justify-center rounded-full border-0 text-white/70 transition-all active:scale-95 disabled:opacity-30 sm:h-24 sm:w-24 landscape:col-start-5 landscape:row-start-1"
         style="background: rgba(255, 255, 255, 0.06)"
         :aria-label="t('player.nextTrack')"
+        :disabled="!!chapterMissing"
         @click="nextTrack"
       >
         <IconSkipForward :size="36" />

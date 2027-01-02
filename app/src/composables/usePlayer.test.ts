@@ -1659,6 +1659,21 @@ describe('position across switches', () => {
       expect(saved(FOLDER)).toMatchObject({ track_index: 7, position: 900, filename: '08.mp3' })
     })
 
+    it('another device goes on in a chapter that is here: the book is ready there, and the player stays small', async () => {
+      const p = usePlayer()
+      await missing(7)
+      p.closeFullscreen()
+      p.togglePlay()
+      await vi.advanceTimersByTimeAsync(2000)
+      expect([p.chapterMissing.value !== '', p.isFullscreen.value]).toEqual([true, false])
+      vi.mocked(api.getPlaybackPosition).mockResolvedValue({ ...there, updated: '2026-12-27T10:00:00Z' })
+      await meetPlace(FOLDER)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect([p.chapterMissing.value, p.currentTrackIndex.value, p.isFullscreen.value]).toEqual(['', 2, false])
+      expect(mockAudio.play).not.toHaveBeenCalled()
+      p.closePlayer()
+    })
+
     it('the way back from a chapter that is not here: the message goes, and its place is kept', async () => {
       const p = usePlayer()
       const former = { track_index: 1, position: 20, filename: '02.mp3', updated: '2026-12-01T10:00:00Z' }

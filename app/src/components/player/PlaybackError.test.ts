@@ -84,6 +84,14 @@ describe('the chapter is not here, in the car', () => {
     await flushPromises()
     expect(w.get('[role="alert"]').text()).toContain('«03 Дорога» здесь нет')
     expect(w.text()).not.toContain('01')
+    const closed = w.findAll('button').filter((button) => button.attributes('disabled') !== undefined)
+    expect(closed.map((button) => button.attributes('aria-label'))).toEqual([
+      'Добавить закладку',
+      'Предыдущий трек',
+      'Назад 30 сек',
+      'Вперёд 30 сек',
+      'Следующий трек',
+    ])
     expect(useToast().toasts.value).toEqual([])
 
     folder(['01.mp3', '02.mp3', '03 Дорога.mp3'])
