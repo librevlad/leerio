@@ -93,6 +93,16 @@ def test_settings_chosen_earlier_are_told_from_the_usual_ones(client, device):  
     assert record(device, "settings", "")["value"]["yearly_goal"] == 50
 
 
+def test_no_goal_and_no_label_are_values_too(client, device):  # noqa: F811
+    client.put("/api/user/settings", json={"yearly_goal": 0})
+    client.put("/api/user/settings", json={"playback_speed": 1.5})
+    assert record(device, "settings", "")["value"] == {"yearly_goal": 0, "playback_speed": 1.5}
+    mark = {"book_id": 1, "track": 0, "time": 5, "note": "Думка"}
+    device.save("bookmarks", "a" * 32, mark)
+    device.save("bookmarks", "a" * 32, mark | {"note": ""})
+    assert [row["note"] for row in device.of("bookmarks").values()] == [""]
+
+
 def test_a_personal_book_shows_nothing_to_others(client):  # noqa: F811
     from server.auth import get_optional_user
 
