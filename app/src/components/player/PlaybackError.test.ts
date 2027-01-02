@@ -118,6 +118,20 @@ describe('the chapter is not here, in the car', () => {
     w.unmount()
   })
 
+  it('the file has another name since the last scan: Retry of the small player finds it', async () => {
+    localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify({ ...place, track_index: 1, filename: '02.mp3' }))
+    folder(['01.mp3', '02 Річка.mp3'])
+    await player.loadBook(book, undefined, false)
+    player.closeFullscreen()
+    await vi.waitFor(() => expect(player.playbackErrorText.value).toContain('здесь нет'))
+    const w = mount(MiniPlayer, { global: { plugins: [i18n] } })
+    await w.get('button[aria-label="Повторить"]').trigger('click')
+    await vi.waitFor(() => expect(player.currentTrack.value?.filename).toBe('02 Річка.mp3'))
+    await vi.waitFor(() => expect(player.audioError.value).toBe(false))
+    expect([player.currentTrackIndex.value, player.currentTime.value]).toEqual([1, 40])
+    w.unmount()
+  })
+
   it('the file came before the book was opened: it opens at its place at once', async () => {
     localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify(place))
     folder(['01.mp3', '02.mp3', '03 Дорога.mp3'])

@@ -2162,6 +2162,15 @@ async function preloadNextTrack() {
   }
 }
 
+async function openAgain(book: Book) {
+  const opId = loadOpId
+  isLoading.value = true
+  chapterGone.value = ''
+  await readFolder(book.id).catch(() => {})
+  if (loadOpId === opId && currentBook.value?.id === book.id)
+    await loadBook(book, undefined, true, 0, isFullscreen.value)
+}
+
 function retryAudio() {
   if (nativeSwitching && currentBook.value && !chapterMissing.value) {
     return void loadBook(currentBook.value, currentTrackIndex.value, true, currentTime.value)
@@ -2176,6 +2185,8 @@ function retryAudio() {
   if (!tracks.value.length || chapterMissing.value) {
     return void loadBook(currentBook.value, undefined, true, 0, isFullscreen.value)
   }
+  // The file may stand in its folder under another name
+  if (chapterGone.value) return void openAgain(currentBook.value)
   // The address is asked again: the first one may have been taken without a connection
   const place = pendingPosition?.position ?? currentTime.value
   void openTrack(currentTrackIndex.value, Number.isFinite(place) ? place : -CHAPTER_END, true)
