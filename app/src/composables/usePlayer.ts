@@ -2027,7 +2027,7 @@ function followChapters(bookId: string, now: Track[], opening = false): Promise<
     const inPlayer = !opening && currentBook.value?.id === bookId && chaptersOf === bookId ? tracks.value : []
     const ofPlayer = orderOf(inPlayer, now)
     if (inPlayer.length && currentTrack.value && !ofPlayer.includes(currentTrackIndex.value)) closePlayer()
-    if (isMoved) await localData.moveChapters(bookId, order, ownNames(now))
+    if (isMoved) await localData.moveChapters(bookId, order, ownNames(now), ownNames(before))
     chaptersRead.set(bookId, now)
     const isChanged = now.length !== inPlayer.length || now.some((t, i) => t.filename !== inPlayer[i]!.filename)
     if (inPlayer.length && (isChanged || ofPlayer.some((from, to) => from !== to))) reorderTracks(bookId, ofPlayer, now)

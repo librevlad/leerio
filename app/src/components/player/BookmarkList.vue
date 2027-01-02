@@ -7,7 +7,12 @@ import type { Bookmark } from '../../types'
 import { withEdited } from '../../utils/edited'
 import { IconBookmark, IconEdit } from '../shared/icons'
 
-defineProps<{ bookmarks: Bookmark[]; trackName: (index: number) => string; formatTime: (seconds: number) => string }>()
+const props = defineProps<{
+  bookmarks: Bookmark[]
+  chapterOf: (bm: Bookmark) => string
+  isHere: (bm: Bookmark) => boolean
+  formatTime: (seconds: number) => string
+}>()
 const emit = defineEmits<{
   open: [bm: Bookmark]
   note: [bm: Bookmark, note: string]
@@ -15,6 +20,11 @@ const emit = defineEmits<{
   remove: [bm: Bookmark]
 }>()
 const { t } = useI18n()
+
+function chapterName(bm: Bookmark) {
+  const name = props.chapterOf(bm)
+  return props.isHere(bm) ? name : t('player.chapterMissing', { name })
+}
 
 /** As it was when the listener began to change it */
 const editing = ref<Bookmark | null>(null)
@@ -63,13 +73,14 @@ function save() {
     >
       <div class="flex items-center">
         <button
-          class="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-3 py-2 text-left"
+          class="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-3 py-2 text-left disabled:cursor-default disabled:opacity-50"
+          :disabled="!isHere(bm)"
           @click="emit('open', bm)"
         >
           <IconBookmark :size="14" class="shrink-0 text-(--accent)" />
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-[13px] text-(--t1)">{{ bm.note || trackName(bm.track) }}</span>
-            <span v-if="bm.note" class="block truncate text-[11px] text-(--t3)">{{ trackName(bm.track) }}</span>
+            <span class="block truncate text-[13px] text-(--t1)">{{ bm.note || chapterName(bm) }}</span>
+            <span v-if="bm.note" class="block truncate text-[11px] text-(--t3)">{{ chapterName(bm) }}</span>
           </span>
           <span class="shrink-0 text-[12px] text-(--t3) tabular-nums">{{ formatTime(bm.time) }}</span>
         </button>

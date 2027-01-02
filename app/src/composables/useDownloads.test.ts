@@ -5,6 +5,7 @@ import type { Book, Track } from '../types'
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true, convertFileSrc: (uri: string) => uri },
+  registerPlugin: () => ({}),
 }))
 const api = vi.hoisted(() => ({ getBooks: vi.fn(), getUserBooks: vi.fn() }))
 vi.mock('../api', () => ({

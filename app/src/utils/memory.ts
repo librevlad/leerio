@@ -18,6 +18,8 @@ export interface MemoryEntry {
   author: string
   text: string
   track?: number
+  /** The file of the chapter, where it is known */
+  filename?: string
   seconds?: number
   date?: string
 }
@@ -52,6 +54,7 @@ export function collectMemory(
         ...source(String(key)),
         text: typeof bm.note === 'string' ? bm.note : '',
         track: bm.track,
+        filename: typeof bm.filename === 'string' ? bm.filename : undefined,
         seconds: bm.time,
         date: typeof bm.ts === 'string' ? bm.ts : undefined,
       })
