@@ -784,6 +784,27 @@ describe('the copy of a folder on the server', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it('a book of the same name that was there before is not taken for the copy', async () => {
+    readFile.mockResolvedValue({ data: btoa('sound') })
+    const { w, said } = await openFolder({})
+    api.cloudSyncBook.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await phoneButton(w, 'Загрузить в облако')!.trigger('click')
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(said()).toEqual(CAN_SEND)
+    expect((await openFolder(stored())).said()).toEqual(CAN_SEND)
+  })
+
+  it('the server refused the book: one of the same name that comes later is not its copy', async () => {
+    api.getUserBooks.mockResolvedValue([])
+    readFile.mockResolvedValue({ data: btoa('sound') })
+    const { w } = await openFolder({})
+    api.cloudSyncBook.mockRejectedValueOnce(new ApiError(403, 'premium_required'))
+    await phoneButton(w, 'Загрузить в облако')!.trigger('click')
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    api.getUserBooks.mockResolvedValue([copy])
+    expect((await openFolder(stored())).said()).toEqual(CAN_SEND)
+  })
+
   it('the app was closed before the answer: the copy is known again', async () => {
     api.getUserBooks.mockResolvedValue([])
     readFile.mockResolvedValue({ data: btoa('sound') })

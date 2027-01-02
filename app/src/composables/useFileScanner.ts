@@ -361,10 +361,10 @@ export function useFileScanner() {
     if (book) commit({ ...fsBooks.value, [id]: { ...book, cloudId } })
   }
 
-  /** Before the answer with the id of the new copy, which may never come */
-  function markSent(id: string) {
+  /** Before the answer with the id of the new copy, which may never come; without `namesakes`, the server refused it */
+  function markSent(id: string, namesakes?: string[]) {
     const book = fsBooks.value[id]
-    if (book) commit({ ...fsBooks.value, [id]: { ...book, cloudId: undefined, synced: true } })
+    if (book) commit({ ...fsBooks.value, [id]: { ...book, cloudId: undefined, synced: !!namesakes, namesakes } })
   }
 
   function getFsBook(id: string): FsBookMeta | undefined {

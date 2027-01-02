@@ -61,7 +61,7 @@ const { books: knownBooks, loadSeen, loadCatalog } = useKnownBooks()
 const local = useLocalData()
 const { onReconnect, saidByBar } = useNetwork()
 const { deleteBook, takeOutOfLibrary, removeNarration } = useDeleteBook()
-const { localBooks, linkToCloud, markSent, getLocalBook, getLocalAudio } = useLocalBooks()
+const { localBooks, linkToCloud, getLocalBook, getLocalAudio } = useLocalBooks()
 const downloads = useDownloads()
 const { fsBooks, fetchMissingCovers } = useFileScanner()
 const scannedBooks = computed(() => Object.values(fsBooks.value))
@@ -90,7 +90,7 @@ interface UnifiedItem {
   finished: boolean
 }
 
-const { copies: inCloud, loadCopies } = useCloudCopies()
+const { copies: inCloud, loadCopies, beginSending, wasTaken } = useCloudCopies()
 
 // ── What the listener did with a book ──
 const { version, statusesSynced, getBookRecords } = useRecords()
@@ -339,19 +339,16 @@ async function uploadToCloud(item: UnifiedItem) {
     }
     if (book.coverDataUrl) formData.append('cover', coverFile(book.coverDataUrl))
 
-    markSent(item.id)
+    await beginSending(book)
     // The copy on the device stays: it is what plays offline, with its place and bookmarks
     linkToCloud(item.id, (await api.uploadBook(formData)).id)
 
     toast.success(t('myLibrary.cloudUploadDone'))
     await loadUserBooks()
   } catch (e) {
+    if (await wasTaken(item.id, e)) return
     if (e instanceof ApiError && e.status === 403) showPaywall.value = true
-    else {
-      // The server may have the book all the same
-      if (!(e instanceof ApiError)) await loadCopies()
-      if (!inCloud.value.has(item.id)) toast.error(errorText(e))
-    }
+    else toast.error(errorText(e))
   } finally {
     uploadingToCloud.value = null
   }

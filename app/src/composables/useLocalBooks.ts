@@ -272,9 +272,10 @@ export function useLocalBooks() {
     saveMeta(loadMeta().map((b) => (b.id === id ? { ...b, cloudId } : b)))
   }
 
-  /** Before the answer with the id of the new copy, which may never come */
-  function markSent(id: string) {
-    saveMeta(loadMeta().map((b) => (b.id === id ? { ...b, cloudId: undefined, synced: true } : b)))
+  /** Before the answer with the id of the new copy, which may never come; without `namesakes`, the server refused it */
+  function markSent(id: string, namesakes?: string[]) {
+    const sent = { cloudId: undefined, synced: !!namesakes, namesakes }
+    saveMeta(loadMeta().map((b) => (b.id === id ? { ...b, ...sent } : b)))
   }
 
   async function removeLocalBook(id: string) {
