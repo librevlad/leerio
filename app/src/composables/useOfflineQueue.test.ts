@@ -8,6 +8,7 @@ vi.mock('./useNetwork', () => ({
   onReconnectPermanent: vi.fn(),
 }))
 
+import { api } from '../api'
 import { startSession } from '../utils/sessionAccount'
 import { useOfflineQueue } from './useOfflineQueue'
 
@@ -119,6 +120,19 @@ describe('useOfflineQueue', () => {
     q.forget('/api/user/book-status/7')
     expect(kept()).toEqual(['POST'])
     expect(q.waiting('/api/')).toBe(true)
+  })
+
+  it('an entry of the history that was put back is not deleted by the request that still waits', async () => {
+    const q = useOfflineQueue()
+    q.enqueue('DELETE', '/api/history/42')
+    q.enqueue('DELETE', '/api/history/421')
+    // The server has not heard of the deletion: there is nothing to put back
+    const unheard = new Response('{"detail":"Entry not found"}', { status: 404 })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(unheard)
+    await expect(api.restoreHistoryEntry(42)).resolves.toEqual({ ok: true })
+    expect(q.find(/history/).map(({ url }) => url)).toEqual(['/api/history/421'])
+    vi.mocked(fetch).mockResolvedValue(new Response('{}', { status: 404 }))
+    await expect(api.restoreHistoryEntry(42)).rejects.toMatchObject({ status: 404 })
   })
 
   it('what the server refuses for good does not hold the rest', async () => {
