@@ -270,3 +270,33 @@ it('it comes to another device the moment it is made: that one does not take it 
   await on('phone', FULL, syncRecords)
   expect(kept()).toEqual([[2, '02 Річка.mp3', '']])
 })
+
+it('a device without the file, where the order alone points at another one, writes nothing over it', async () => {
+  const numbered = ['01.mp3', '02.mp3', '03.mp3']
+  await on('phone', FULL, async () => {
+    await records.addBookmark({ ...SPOT, track: 2, filename: '07 Гора.mp3', ts: now() })
+    await syncRecords()
+  })
+  writes()
+  await on('tablet', numbered, async () => {
+    await syncRecords()
+    await local.moveChapters(ID, [0, 2], ['01.mp3', '03.mp3'], numbered)
+    folder(['01.mp3', '03.mp3'])
+    await syncRecords()
+  })
+  expect([writes(), kept()]).toEqual([0, [[2, '07 Гора.mp3', '']]])
+})
+
+it('the files are given other names twice, and only their order tells which is which: the bookmark follows', async () => {
+  const names = [PART, ['101.mp3', '102.mp3', '103.mp3'], ['Дорога.mp3', 'Річка.mp3', 'Дім.mp3']]
+  await on('phone', PART, async () => {
+    await records.addBookmark({ ...SPOT, track: 1, filename: PART[1], ts: now() })
+    await syncRecords()
+    for (const [i, next] of names.slice(1).entries()) {
+      await local.moveChapters(ID, [0, 1, 2], next, names[i])
+      folder(next)
+      await syncRecords()
+      expect(await opened()).toEqual([next[1]])
+    }
+  })
+})
