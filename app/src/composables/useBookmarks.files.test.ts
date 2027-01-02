@@ -193,10 +193,80 @@ it('a copy of an earlier version has only numbers: they are not taken for those 
   })
 })
 
+/** Files come to the folder of the tablet, which knows of the bookmark nothing but its number */
+async function guessOnTablet() {
+  await on('tablet', PART, async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    await syncRecords()
+    clock.mockRestore()
+  })
+  server.settings.names = true
+  await on('tablet', PART, async () => {
+    await local.moveChapters(ID, [-1, 0, 1, 2], FULL, PART)
+    folder(FULL)
+    await syncRecords()
+  })
+  expect(kept()).toEqual([[2, '03 Дім.mp3', '']])
+}
+
+it.each(['an earlier version', 'this version, while the server did not keep names'])(
+  'made in %s: the device that made it knows its chapter better than the one that took it by its number',
+  async (made) => {
+    server.settings.names = false
+    await on('phone', FULL, async () => {
+      if (made === 'an earlier version') await markEarlier(2)
+      else await records.addBookmark({ ...SPOT, track: 2, filename: FULL[2], ts: now() })
+      await syncRecords()
+    })
+    await guessOnTablet()
+    writes()
+    await on('phone', FULL, async () => {
+      await syncRecords()
+      expect(await opened()).toEqual(['02 Річка.mp3'])
+      await syncRecords()
+    })
+    await on('tablet', FULL, async () => {
+      await syncRecords()
+      expect(await opened()).toEqual(['02 Річка.mp3'])
+      await syncRecords()
+    })
+    expect([writes(), kept()]).toEqual([1, [[2, '02 Річка.mp3', '']]])
+  },
+)
+
+it('two devices take it for their own, as after a copy restored in an earlier version: they do not go on for ever', async () => {
+  await on('phone', FULL, async () => {
+    await markEarlier(2)
+    await syncRecords()
+  })
+  const copy = await storages.phone!.use(async () => structuredClone(await local.storedMarks()))
+  await on('tablet', PART, () => local.saveMark({ ...copy[0]!, filename: undefined }))
+  for (let i = 0; i < 3; i++) {
+    writes()
+    await on('phone', FULL, syncRecords)
+    await on('tablet', PART, syncRecords)
+  }
+  expect([writes(), kept().length]).toEqual([0, 1])
+})
+
 it('the memory of books knows the chapter of a bookmark of an earlier version: brought back, it is the same one', async () => {
   await on('phone', FULL, async () => {
     await markEarlier(2)
     const { bookmarks } = await readMemoryData()
     expect(bookmarks).toMatchObject([[ID, [{ track: 2, filename: '02 Річка.mp3' }]]])
   })
+})
+
+it('it comes to another device the moment it is made: that one does not take it for its own', async () => {
+  server.settings.names = false
+  await on('phone', FULL, async () => {
+    await markEarlier(2)
+    await syncRecords()
+  })
+  await on('tablet', PART, syncRecords)
+  server.settings.names = true
+  await on('tablet', PART, syncRecords)
+  expect(kept()).toEqual([[2, null, '']])
+  await on('phone', FULL, syncRecords)
+  expect(kept()).toEqual([[2, '02 Річка.mp3', '']])
 })

@@ -143,7 +143,7 @@ function readCollection(stored: Collection): Collection {
 const readRow = { quotes: readQuote, collections: readCollection } as Record<string, (row: unknown) => ListEntry>
 
 /** How an entry of a list stands with the server of one account means nothing in a file */
-const SERVER_SIDE = new Set(['base', 'seen', 'past', 'sent', 'at'])
+const SERVER_SIDE = new Set(['base', 'seen', 'past', 'sent', 'at', 'told'])
 const unsynced = <T extends SyncedEntry>(entry: T) =>
   Object.fromEntries(Object.entries(entry).filter(([key]) => !SERVER_SIDE.has(key))) as unknown as T
 const LISTS = ['quotes', 'collections']
@@ -714,7 +714,7 @@ function readBookmark(b: StoredBookmark): Bookmark {
 
 const MADE_WITHIN_MS = 1000
 /** From another device a bookmark comes, and gets its number in the list, later than it was made */
-const isMadeHere = ({ id, ts }: Bookmark) => Math.abs(id - Date.parse(ts)) < MADE_WITHIN_MS
+export const isMadeHere = ({ id, ts }: Bookmark) => Math.abs(id - Date.parse(ts)) < MADE_WITHIN_MS
 
 /** The numbers of the chapters are of another device, it may be */
 const fromElsewhere = (marks: Bookmark[]) => marks.map((b) => ({ ...b, filename: b.filename ?? null }))
