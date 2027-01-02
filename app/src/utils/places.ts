@@ -39,6 +39,16 @@ export function isFileHere({ filename }: Spot, tracks: File[]): boolean {
   return !filename || ownNames(tracks).includes(filename) || tracks.some((track) => track.filename === filename)
 }
 
+/** One list of names is asked about for each of its files: a folder of three hundred would hold the screen */
+function perList<T>(count: (names: string[]) => T): (names: string[]) => T {
+  const kept = new WeakMap<string[], { value: T }>()
+  return (names) => {
+    const known = kept.get(names) ?? { value: count(names) }
+    kept.set(names, known)
+    return known.value
+  }
+}
+
 const plainName = (name: string) => stripAudioExtension(name).normalize('NFC').toLowerCase().trim()
 
 /** A name without the number of a copy: "дорога (1)" */
@@ -62,8 +72,11 @@ function numbersIn(name: string): number[] {
 const styleOf = (name: string) =>
   [/^\d/.test(plainName(name)), /\p{L}/u.test(plainName(name)), numbersIn(name).length].join()
 
+const stylesOf = perList((names) => names.map(styleOf))
+const plainNames = perList((names) => names.map(plainName))
+
 /** The numbers in the names without those that all of them begin or end with: of the book or of how many there are */
-function ownNumbers(names: string[]): number[][] {
+const ownNumbers = perList((names): number[][] => {
   const all = names.map(numbersIn)
   const shortest = Math.min(...all.map((numbers) => numbers.length))
   let start = 0
@@ -72,7 +85,7 @@ function ownNumbers(names: string[]): number[][] {
   let end = 0
   while (end < shortest - start && all.every((numbers) => fromEnd(numbers, end) === fromEnd(all[0]!, end))) end++
   return all.map((numbers) => numbers.slice(start, numbers.length - end))
-}
+})
 
 function isAmong(few: number[], many: number[]): boolean {
   const left = [...many]
@@ -80,7 +93,7 @@ function isAmong(few: number[], many: number[]): boolean {
 }
 
 /** The number that tells the files apart: of the chapter in "03 - 12 chairs", "Part 2 Chapter 3"; not in "CD 2 - 03" */
-function chapterNumbers(names: string[]): (number | undefined)[] {
+const chapterNumbers = perList((names): (number | undefined)[] => {
   const own = ownNumbers(names)
   const ends = [own.map((numbers) => numbers[0]), own.map((numbers) => numbers[numbers.length - 1])]
   const unique = ends.map((side) => {
@@ -89,19 +102,21 @@ function chapterNumbers(names: string[]): (number | undefined)[] {
     return side.map((n) => (count.get(n) === 1 ? n : undefined))
   })
   return own.map((_, i) => unique[0]![i] ?? unique[1]![i])
-}
+})
 
 const startsWithNumber = (name: string) => /^\d/.test(plainName(name))
 
 /** Files with the numbers of that name: "05" and "05 - Chapter 5", but not "01 - Prologue" and "02 - Chapter 1" */
 function withNumberOf(filename: string, names: string[]): number[] {
+  const style = styleOf(filename)
+  const styles = stylesOf(names)
   const was = numbersIn(filename)
   if (!was.length) return []
   const numbered = startsWithNumber(filename)
   const chapters = chapterNumbers(names)
   return ownNumbers(names).flatMap((numbers, i) => {
     if (!numbers.length) return []
-    if (numbers.length === was.length && styleOf(names[i]!) === styleOf(filename)) {
+    if (numbers.length === was.length && styles[i] === style) {
       return numbers.join() === was.join() ? [i] : []
     }
     if (chapters[i] === (numbered ? was[0] : was[was.length - 1])) return [i]
@@ -112,7 +127,7 @@ function withNumberOf(filename: string, names: string[]): number[] {
 }
 
 /** None is missing from the first one on, as far as their numbers tell: only then does the order say which is which */
-function isWhole(names: string[]): boolean {
+const isWhole = perList((names): boolean => {
   const chapters = chapterNumbers(names)
   const own = ownNumbers(names)
   const numbered = own.flatMap((numbers, i) => (numbers.length ? [i] : []))
@@ -124,7 +139,7 @@ function isWhole(names: string[]): boolean {
     const isOfDisc = chapters[i] === undefined && numbers.length > 1
     return changed >= 0 && isNext(changed) && (changed > 0 || !isOfDisc || isNext(1))
   })
-}
+})
 
 const wordsIn = (name: string) =>
   plainName(name)
@@ -140,6 +155,8 @@ function titleIn(name: string): string | undefined {
     .trim()
   return /\p{L}/u.test(title) && !isPartName(title) ? title : undefined
 }
+
+const titlesOf = perList((names) => names.map(titleIn))
 
 /** Where a value stands when it is there once */
 function onlyAt<T>(list: T[], value: T): number | undefined {
@@ -177,7 +194,7 @@ function renamedTo(filename: string, names: string[], index: number): number | u
   const isOnlyWith = (text?: string) => names.filter((other) => wordsIn(other) === text).length === 1
   if (!was.length) return hasSameWords && isOnlyWith(words) ? index : undefined
   // The files were given names of another kind: the numbers are left, then the order
-  if (!hasSameWords && names.some((other) => styleOf(other) === styleOf(filename))) return undefined
+  if (!hasSameWords && stylesOf(names).includes(styleOf(filename))) return undefined
   const isOfCopy = hasSameWords && !/\d/.test(bareName(filename))
   if (was.length === 1 && sameNumber.length && !isOfCopy) {
     const isSure = sameNumber.length === 1 && chapterNumbers(names)[sameNumber[0]!] === was[0]
@@ -187,10 +204,10 @@ function renamedTo(filename: string, names: string[], index: number): number | u
 }
 
 /** The same file under a new name that stands elsewhere in the order */
-function isMovedName(filename: string, names: string[], to: number): boolean {
+function isMovedName(filename: string, names: string[], to: number, sameNumber: number[]): boolean {
   const name = names[to]!
   if (isNextOne(filename, name)) return false
-  if (withNumberOf(filename, names).includes(to)) return true
+  if (sameNumber.includes(to)) return true
   const words = wordsIn(filename)
   return !!words && words === wordsIn(name) && !(numbersIn(filename).length && numbersIn(name).length)
 }
@@ -198,38 +215,38 @@ function isMovedName(filename: string, names: string[], to: number): boolean {
 /** Its chapter among the files here, in whatever order. undefined: its file is not here, and no other stands for it */
 export function chapterHere(spot: Spot, tracks: File[]): number | undefined {
   if (!tracks.length) return undefined
-  return sameFile(spot, tracks) ?? sameTitle(spot, tracks) ?? chapterRenamed(spot, tracks)
+  const names = ownNames(tracks)
+  return sameFile(spot, tracks, names) ?? sameTitle(spot, names) ?? chapterRenamed(spot, names)
 }
 
 /** By its name, whatever copying and converting have done to it */
-function sameFile({ filename, track_index }: Spot, tracks: File[]): number | undefined {
+function sameFile({ filename, track_index }: Spot, tracks: File[], ownNames: string[]): number | undefined {
   if (filename) {
-    for (const names of [ownNames(tracks), tracks.map((track) => track.filename)]) {
+    for (const names of [ownNames, tracks.map((track) => track.filename)]) {
       if (names[track_index] === filename) return track_index
       const found = names.indexOf(filename)
       if (found >= 0) return found
     }
-    const names = ownNames(tracks)
-    const same = names.flatMap((name, i) => (plainName(name) === plainName(filename) ? [i] : []))
+    const plain = plainName(filename)
+    const same = plainNames(ownNames).flatMap((name, i) => (name === plain ? [i] : []))
     if (same.includes(track_index)) return track_index
-    const found = same.length ? same : names.flatMap((name, i) => (isCopy(filename, name) ? [i] : []))
+    const found = same.length ? same : ownNames.flatMap((name, i) => (isCopy(filename, name) ? [i] : []))
     if (found.length === 1) return found[0]
   }
   return undefined
 }
 
-function sameTitle({ filename }: Spot, tracks: File[]): number | undefined {
+function sameTitle({ filename }: Spot, names: string[]): number | undefined {
   const title = filename && titleIn(filename)
-  const names = ownNames(tracks)
-  const titles = names.map(titleIn)
+  const titles = titlesOf(names)
   // One title for all is that of the book. Two chapters may have one title: it moved only if its number has gone to another
   const isMoved = title && new Set(titles).size > 1 && withNumberOf(filename, names).length > 0
   return isMoved ? onlyAt(titles, title) : undefined
 }
 
-function chapterRenamed({ filename, track_index }: Spot, tracks: File[]): number | undefined {
-  if (filename) return renamedTo(filename, ownNames(tracks), track_index)
-  return track_index < tracks.length ? track_index : undefined
+function chapterRenamed({ filename, track_index }: Spot, names: string[]): number | undefined {
+  if (filename) return renamedTo(filename, names, track_index)
+  return track_index < names.length ? track_index : undefined
 }
 
 type SizedFile = File & { size?: number }
@@ -273,13 +290,14 @@ export function folderOrder(before: SizedFile[], now: SizedFile[]): number[] {
   })
   link((index) => {
     const spot = { track_index: index, position: 0, filename: names[index] }
-    return sameFile(spot, now) ?? chapterRenamed(spot, now)
+    return sameFile(spot, now, namesNow) ?? chapterRenamed(spot, namesNow)
   })
   // A new name may have another place in the order
   const free = order.flatMap((from, to) => (from === -1 ? [to] : []))
   before.forEach((_, index) => {
     if (order.includes(index)) return
-    const same = free.filter((to) => order[to] === -1 && isMovedName(names[index]!, namesNow, to))
+    const sameNumber = withNumberOf(names[index]!, namesNow)
+    const same = free.filter((to) => order[to] === -1 && isMovedName(names[index]!, namesNow, to, sameNumber))
     if (same.length === 1) order[same[0]!] = index
   })
   // Titles in place of numbers tell nothing: the files stand as they stood
