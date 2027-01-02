@@ -464,7 +464,7 @@ describe('My Library: a book of the device is sent to the server', () => {
     })
     await press()
     server.books = []
-    expect(device.markSent).toHaveBeenCalledWith('lb:1')
+    expect(device.markSent).toHaveBeenCalledWith('lb:1', [])
     expect(device.linkToCloud).toHaveBeenCalledWith('lb:1', 'ub:me:kobzar')
   })
 
@@ -472,6 +472,7 @@ describe('My Library: a book of the device is sent to the server', () => {
     api.uploadBook.mockRejectedValueOnce(new ApiError(403, 'limit_reached'))
     const w = await press()
     expect(w.findComponent({ name: 'PaywallModal' }).props('open')).toBe(true)
+    expect(device.markSent).toHaveBeenLastCalledWith('lb:1')
     expect(toast.error).not.toHaveBeenCalled()
   })
 })
