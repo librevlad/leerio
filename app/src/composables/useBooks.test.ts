@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({ getBooks: vi.fn() }))
 vi.mock('../api', () => ({ apiUrl: (path: string) => path, api }))
 
 import { useBooks } from './useBooks'
+import { useBookStatus } from './useBookStatus'
 import { useLocalData } from './useLocalData'
 
 const make = (id: string, category = '') => ({ id, category, title: `Book ${id}`, author: '' }) as Book
@@ -52,6 +53,20 @@ describe('useBooks', () => {
     const b = useBooks()
     await b.load()
     expect(b.books.value.map((x) => x.book_status)).toEqual([undefined, 'reading'])
+  })
+
+  it('a mark taken off leaves the list at once, without the server as well', async () => {
+    const { saveStatus } = useBookStatus()
+    await saveStatus('1', 'done')
+    api.getBooks.mockResolvedValue([make('1')])
+    const b = useBooks()
+    await b.load()
+    api.getBooks.mockRejectedValue(down)
+    await saveStatus('1', undefined)
+    await b.load()
+    await vi.waitFor(() => expect(b.books.value[0]!.book_status).toBeUndefined())
+    await saveStatus('1', 'reading')
+    await vi.waitFor(() => expect(b.books.value[0]!.book_status).toBe('reading'))
   })
 
   it('two loads at once ask the server once', async () => {

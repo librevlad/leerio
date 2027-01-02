@@ -2037,7 +2037,7 @@ describe('the end of a chapter and of the book', () => {
     await chapterEnds()
     expect(p.currentTrackIndex.value).toBe(1)
     expect(mockAudio.play).toHaveBeenCalledTimes(1)
-    expect(store.statuses).toEqual({})
+    expect(store.statuses).toEqual({ '1': 'reading' })
   })
 
   it('"end of chapter" on the timer: Play starts the next chapter, also after a restart', async () => {
@@ -2145,6 +2145,59 @@ describe('the end of a chapter and of the book', () => {
     p.startOver()
     await vi.advanceTimersByTimeAsync(0)
     expect([p.currentTrackIndex.value, store.statuses['1']]).toEqual([0, 'reading'])
+  })
+
+  it.each([
+    ['in the player', (p: ReturnType<typeof usePlayer>) => p.jumpTo(0)],
+    ['of a closed book', (p: ReturnType<typeof usePlayer>) => (p.closePlayer(), p.loadBook(book('1'), 0))],
+  ])('the first chapter of a finished book chosen %s starts it over', async (_name, choose) => {
+    const p = await playing('1', 2, 80)
+    await chapterEnds()
+    await choose(p)
+    await vi.advanceTimersByTimeAsync(0)
+    expect([store.statuses['1'], store.progress['1']]).toEqual(['reading', 0])
+  })
+
+  it.each([
+    ['a chosen chapter', (p: ReturnType<typeof usePlayer>) => p.jumpTo(1)],
+    ['Play', (p: ReturnType<typeof usePlayer>) => p.togglePlay()],
+  ])('%s: a book put aside is being listened to again', async (_name, begin) => {
+    const p = await playing('1', 0, 10)
+    p.togglePlay()
+    mockAudio._emit('pause')
+    store.statuses['1'] = 'paused'
+    begin(p)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.statuses['1']).toBe('reading')
+  })
+
+  it.each([
+    ['in the player', async () => usePlayer().togglePlay()],
+    ['opened again', async () => (usePlayer().closePlayer(), usePlayer().loadBook(book('fs:a')))],
+  ])('a finished book that got a new chapter goes on and is not finished any more: %s', async (_name, goOn) => {
+    const shelve = (n: number) => {
+      const tracks = chapters([90, 90, 90].slice(0, n)).map((track) => ({ ...track, path: `a/${track.filename}` }))
+      const meta = { id: 'fs:a', title: 'a', author: '', folderPath: 'Audiobooks/a', tracks, sizeBytes: 0, addedAt: '' }
+      useFileScanner().fsBooks.value = { 'fs:a': meta }
+    }
+    shelve(2)
+    const p = await playing('fs:a', 1, 80)
+    await chapterEnds()
+    expect(store.statuses['fs:a']).toBe('done')
+    shelve(3)
+    await goOn()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([p.currentTrackIndex.value > 0, p.bookFinished.value]).toEqual([true, false])
+    expect(store.statuses['fs:a']).toBe('reading')
+  })
+
+  it('a finished book without its mark starts over from nothing as well', async () => {
+    const p = await playing('1', 2, 80)
+    await chapterEnds()
+    delete store.statuses['1']
+    p.togglePlay()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([store.statuses['1'], store.progress['1']]).toEqual(['reading', 0])
   })
 
   it('the speed of a book goes back to the one of all books', async () => {

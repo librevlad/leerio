@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
+import { useBookStatus } from '../composables/useBookStatus'
 import { useBookmarks } from '../composables/useBookmarks'
 import { useFileScanner } from '../composables/useFileScanner'
 import { useUserBooks } from '../composables/useUserBooks'
@@ -46,10 +47,19 @@ const player = vi.hoisted(() => ({
 const readChapters = vi.hoisted(() => vi.fn())
 const current = ref<{ id: string } | null>(null)
 const place = ref<{ trackIndex: number; seekPos: number; finished?: boolean } | null>(null)
+const heard = ref(0)
 const former = vi.hoisted(() => ({ value: null as { trackIndex: number; seekPos: number } | null }))
 const forgetPlaceElsewhere = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('../composables/usePlayer', () => ({
-  usePlayer: () => ({ ...player, currentBook: current, currentTrackIndex: ref(0), isPlaying: ref(false) }),
+  usePlayer: () => ({
+    ...player,
+    currentBook: current,
+    currentTrackIndex: ref(0),
+    isPlaying: ref(false),
+    isLoading: ref(false),
+    lengthKnown: ref(true),
+    overallProgress: heard,
+  }),
   resumePosition: () => place.value,
   takeRemotePosition: async () => {},
   formerPosition: () => former.value,
@@ -313,6 +323,26 @@ describe('a finished book', () => {
     await play.trigger('click')
     expect(player.togglePlay).toHaveBeenCalledTimes(1)
   })
+})
+
+it('started over with its page open, a finished book goes from the start', async () => {
+  api.getBook.mockResolvedValueOnce({ ...meta, id: '7', mp3_count: 3, progress: 100, book_status: 'done' })
+  current.value = { id: '7' }
+  place.value = { trackIndex: 2, seekPos: 90, finished: true }
+  heard.value = 99.4
+  const w = await openPage('7')
+  expect(w.text()).toContain('100%')
+  await useBookStatus().saveStatus('7', 'reading')
+  place.value = { trackIndex: 0, seekPos: 5 }
+  heard.value = 0.1
+  await flushPromises()
+  expect(w.text()).not.toContain('%')
+  heard.value = 12.3
+  await flushPromises()
+  expect(w.text()).toContain('12%')
+  current.value = null
+  await flushPromises()
+  expect(w.text()).toContain('12%')
 })
 
 it('the place that gave way to another one is a tap away', async () => {

@@ -354,6 +354,21 @@ describe('My Library: books of the catalog', () => {
     )
   })
 
+  it('a mark taken off is off here too while the catalog does not come', async () => {
+    env.signedIn = false
+    await useRecords().saveBookRecord('statuses', '1', 'done')
+    await useRecords().saveBookRecord('tags', '1', ['дорога'])
+    api.getBooks.mockResolvedValueOnce([book('1', 'Кобзар')])
+    const w = await open()
+    expect(w.text()).toContain('Прослушано')
+    w.unmount()
+    await useRecords().saveBookRecord('statuses', '1', '')
+    api.getBooks.mockRejectedValue(new TypeError('Failed to fetch'))
+    const again = await open()
+    expect(titles(again)).toEqual(['Кобзар'])
+    expect(again.text()).not.toContain('Прослушано')
+  })
+
   it('is taken out with its status, progress and tags', async () => {
     vi.stubGlobal('confirm', () => true)
     await useRecords().saveBookRecord('tags', '1', ['дорога'])

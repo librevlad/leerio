@@ -643,6 +643,23 @@ it('a book marked as finished stays at 100, whatever the player says', async () 
   expect([await local.getProgress('7'), server.data.progress]).toEqual([100, { '7': 100 }])
 })
 
+it.each(['7', 'fs:Кобзар'])('%s started over without a connection: the other device learns of it', async (book) => {
+  await records.saveBookRecord('statuses', book, 'done')
+  await records.saveBookRecord('progress', book, 100)
+  await syncRecords()
+  const other = anotherDevice()
+  await other.use(async () => {
+    await syncRecords()
+    isOnline.value = false
+    await records.saveBookRecord('statuses', book, 'reading')
+    await local.setProgress(book, 3)
+    isOnline.value = true
+    await syncRecords()
+  })
+  await syncRecords()
+  expect([await records.getBookRecord('statuses', book), await local.getProgress(book)]).toEqual(['reading', 3])
+})
+
 it('with nothing changed, a sync writes nothing', async () => {
   await records.saveBookRecord('notes', '7', 'Думка')
   await records.addQuote(quote('Рядок'))

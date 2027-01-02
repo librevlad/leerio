@@ -1,9 +1,10 @@
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { api } from '../api'
 import type { Book } from '../types'
 import { compareNames } from '../utils/search'
 import { useBookStatus } from './useBookStatus'
 import { useLocalData } from './useLocalData'
+import { useRecords } from './useRecords'
 import { takeCatalog, unlessEnded } from './useServerNumbers'
 
 const books = ref<Book[]>([])
@@ -11,6 +12,14 @@ const loading = ref(false)
 /** Why there is nothing to show; null while there are books or none were asked for */
 const error = ref<unknown>(null)
 let inflight: Promise<void> | null = null
+
+/** A status given or taken off is seen at once: the next catalog may be long in coming, or not come at all */
+watch(useRecords().version, async () => {
+  const shown = books.value
+  const fresh = await useBookStatus().withStatus(shown)
+  const isNews = fresh.some((book, i) => book.book_status !== shown[i]?.book_status)
+  if (isNews && books.value === shown) books.value = fresh
+})
 
 const inOrder = (list: Book[]) => list.sort((a, b) => compareNames(a.title, b.title))
 

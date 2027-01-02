@@ -220,9 +220,11 @@ function sameFile({ filename, track_index }: Spot, tracks: File[]): number | und
 
 function sameTitle({ filename }: Spot, tracks: File[]): number | undefined {
   const title = filename && titleIn(filename)
-  const titles = ownNames(tracks).map(titleIn)
-  // One title for all is that of the book
-  return title && new Set(titles).size > 1 ? onlyAt(titles, title) : undefined
+  const names = ownNames(tracks)
+  const titles = names.map(titleIn)
+  // One title for all is that of the book. Two chapters may have one title: it moved only if its number has gone to another
+  const isMoved = title && new Set(titles).size > 1 && withNumberOf(filename, names).length > 0
+  return isMoved ? onlyAt(titles, title) : undefined
 }
 
 function chapterRenamed({ filename, track_index }: Spot, tracks: File[]): number | undefined {
