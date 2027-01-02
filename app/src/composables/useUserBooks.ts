@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { api } from '@/api'
 import type { BookDetails, Track, UserBook, TTSJob } from '@/types'
+import { ApiError } from '@/utils/apiError'
 import { coverFile } from '@/utils/cover'
 import type { LocalBookChanges } from './useLocalBooks'
 
@@ -62,15 +63,21 @@ export function useUserBooks() {
   }
 
   function pollJob(jobId: string, callback: (job: TTSJob) => void, interval = 3000) {
+    let asking = false
     const timer = setInterval(async () => {
+      if (asking) return
+      asking = true
       try {
         const job = await api.getTTSJob(jobId)
         callback(job)
         if (job.status === 'done' || job.status === 'error') {
           clearInterval(timer)
         }
-      } catch {
-        clearInterval(timer)
+      } catch (e) {
+        // Out of reach is not ended: how it ended is still to be told
+        if (e instanceof ApiError && e.status < 500) clearInterval(timer)
+      } finally {
+        asking = false
       }
     }, interval)
     return () => clearInterval(timer)
