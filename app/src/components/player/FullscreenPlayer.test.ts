@@ -188,6 +188,24 @@ describe('fullscreen player', () => {
     expect(await marks()).toEqual([[1, 30]])
   })
 
+  it('a bookmark of another device opens its own chapter, and a missing one none', async () => {
+    const local = useLocalData()
+    const id = 'fs:Кобзар'
+    for (const mark of await local.storedMarks()) await local.dropMark(mark)
+    await local.addBookmark(id, { track: 1, filename: '01.mp3', time: 7, note: 'тут', ts: '' })
+    await local.addBookmark(id, { track: 1, filename: '03.mp3', time: 9, note: '', ts: '' })
+    player.currentBook.value = { ...book, id }
+    player.currentTrackIndex.value = 1
+    await settled()
+    await w.get('[data-testid="open-bookmarks"]').trigger('click')
+    const rows = w.findAll('[data-testid="bookmark"]')
+    expect(rows.map((row) => row.text())).toEqual(['тутГлава 10:07', '«Глава 3» здесь нет0:09'])
+    await rows[1]!.find('button').trigger('click')
+    expect([player.currentTrackIndex.value, player.currentTime.value]).toEqual([1, 30])
+    await rows[0]!.find('button').trigger('click')
+    expect(player.currentTrackIndex.value).toBe(0)
+  })
+
   it('a deleted bookmark comes back to its book when another one is open by then', async () => {
     const { toasts } = useToast()
     await phone('add-bookmark').trigger('click')

@@ -140,7 +140,7 @@ describe('the chapter is not here, in the car', () => {
     expect(savedPosition(ID)).toMatchObject({ trackIndex: 2, seekPos: 40 })
   })
 
-  it('bookmarks would go with other files: nothing is taken and nothing is asked', async () => {
+  it('files are gone together with the one that came: the bookmark waits for its own, nothing is asked', async () => {
     const ask = vi.fn()
     vi.stubGlobal('confirm', ask)
     const mark = { id: 1, bookId: ID, track: 1, time: 5, note: '', ts: '' }
@@ -148,8 +148,8 @@ describe('the chapter is not here, in the car', () => {
     localStorage.setItem(`leerio_pos_${ID}`, JSON.stringify(place))
     folder(['01.mp3', '03 Дорога.mp3'])
     await player.loadBook(book, undefined, false)
-    expect([player.chapterMissing.value, ask.mock.calls.length]).toEqual(['03 Дорога', 0])
-    expect(await useLocalData().getBookmarks(ID)).toHaveLength(1)
+    expect([player.chapterMissing.value, ask.mock.calls.length]).toEqual(['', 0])
+    expect(await useLocalData().getBookmarks(ID)).toMatchObject([{ filename: '02.mp3' }])
     await useLocalData().dropMark(mark)
   })
 

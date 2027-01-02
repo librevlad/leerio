@@ -10,7 +10,7 @@
  *   const pct = await local.getProgress('book-123')  // 42
  */
 import { STORAGE } from '../constants/storage'
-import { isAbsentBook, maySame, movedBooks, type KnownBook } from '../utils/bookNumbers'
+import { isAbsentBook, isUploadedBook, maySame, movedBooks, type KnownBook } from '../utils/bookNumbers'
 import { deviceBook } from '../utils/deviceBook'
 import { exclusive } from '../utils/exclusive'
 import { assertOwnData, leaveFormerWindows, sessionAccount, tracked } from '../utils/sessionAccount'
@@ -23,9 +23,10 @@ import {
   serverHere,
 } from '../utils/serverNumbers'
 import { mergeList, mergeText } from '../utils/merge'
-import { chapterHere, portablePlace } from '../utils/places'
+import { chapterHere, isSameChapterOf, marksAfter, ownNames, portablePlace } from '../utils/places'
 import { timeOf } from '../utils/serverTime'
 import * as idb from 'idb-keyval'
+import { useFileScanner } from './useFileScanner'
 import { useOfflineCache } from './useOfflineCache'
 import { bookIn, queueOf, renumberedQueue, renumberedRequest, takeQueue, type QueuedRequest } from './useOfflineQueue'
 import type {
@@ -103,10 +104,12 @@ export type BackupData = Record<string, [string, unknown][]>
 export async function readMemoryData() {
   const [notes, bookmarks, saved] = await Promise.all([entries(noteStore), entries(bookmarkStore), entries(quoteStore)])
   const quotes = (saved as [IDBValidKey, Quote][]).filter(([, quote]) => !quote?.deleted)
-  const kept = (bookmarks as [IDBValidKey, StoredBookmark[]][]).map(([id, list]): [IDBValidKey, unknown] => [
-    id,
-    list.map(readBookmark).filter((b) => !b.deleted),
-  ])
+  const kept = await Promise.all(
+    (bookmarks as [IDBValidKey, StoredBookmark[]][]).map(async ([id, list]): Promise<[IDBValidKey, unknown]> => {
+      const marks = list.map(readBookmark).filter((b) => !b.deleted)
+      return [id, await named(String(id), marks)]
+    }),
+  )
   return { notes, bookmarks: kept, quotes }
 }
 
@@ -140,7 +143,7 @@ function readCollection(stored: Collection): Collection {
 const readRow = { quotes: readQuote, collections: readCollection } as Record<string, (row: unknown) => ListEntry>
 
 /** How an entry of a list stands with the server of one account means nothing in a file */
-const SERVER_SIDE = new Set(['base', 'seen', 'past', 'sent', 'at'])
+const SERVER_SIDE = new Set(['base', 'seen', 'past', 'sent', 'at', 'told'])
 const unsynced = <T extends SyncedEntry>(entry: T) =>
   Object.fromEntries(Object.entries(entry).filter(([key]) => !SERVER_SIDE.has(key))) as unknown as T
 const LISTS = ['quotes', 'collections']
@@ -168,6 +171,7 @@ export async function exportLocalData(): Promise<BackupData> {
     const rows = (await entries(store)).filter(([, value]) => !(value as SyncedEntry | undefined)?.deleted)
     data[name] = rows.map(([key, value]) => [String(key), portable(name, value)])
   }
+  for (const row of data.bookmarks!) row[1] = await named(row[0], row[1] as Bookmark[])
   return data
 }
 
@@ -193,6 +197,7 @@ export async function inNumbersOfHere<T extends AccountData>(data: T, books: Kno
 export async function importLocalData(data: BackupData): Promise<void> {
   for (const [name, store] of Object.entries(backupStores)) {
     const rows = (data[name] ?? []).map(([key, value]): [string, unknown] => [key, portable(name, value)])
+    if (name === 'bookmarks') for (const row of rows) row[1] = fromElsewhere(row[1] as Bookmark[])
     if (LISTS.includes(name)) {
       await addToList(store, rows, (here, added) => ({ ...added, ...here }) as ListEntry)
       continue
@@ -265,6 +270,9 @@ export function isCatalogBook(bookId: string): boolean {
 
 /** A folder with sound on the device: its name tells the same book after the app is installed again */
 export const isFolderBook = (bookId: string) => bookId.startsWith('fs:')
+
+/** Their files may be others on another device, or elsewhere in the order */
+export const hasOwnFiles = (bookId: string) => isFolderBook(bookId) || isUploadedBook(bookId)
 
 /** The server keeps what the listener writes about them. A book added from files (lb:) has no name to be found by. */
 export const hasServerRecords = (bookId: string) => isCatalogBook(bookId) || isFolderBook(bookId)
@@ -605,12 +613,14 @@ function joinBookmarks(mine: Bookmark[], saved: Bookmark[]): Bookmark[] {
     const at = list.findIndex(
       (m) =>
         (m.uid && b.uid && nameOf(m.uid) === nameOf(b.uid)) ||
-        (m.track === b.track && m.time === b.time && !(m.seen && b.seen)),
+        (isSameChapterOf(m, b) && m.time === b.time && !(m.seen && b.seen)),
     )
     const twin = list[at]
     if (twin) {
       const note = mergeText({ mine: twin.note, theirs: b.note }) ?? ''
-      list[at] = { ...twin, ...b, id: twin.id, uid: uidOf(twin, b), note, deleted: twin.deleted && b.deleted }
+      const { track, filename } = b.filename && !twin.filename ? b : twin
+      const deleted = twin.deleted && b.deleted
+      list[at] = { ...twin, ...b, id: twin.id, uid: uidOf(twin, b), track, filename, note, deleted }
     } else {
       list.push(list.some((m) => m.id === b.id) ? { ...b, id: Math.max(...list.map((m) => m.id)) + 1 } : b)
     }
@@ -702,6 +712,24 @@ function readBookmark(b: StoredBookmark): Bookmark {
   return readEntry(known ? { ...b, base: b.note } : b, b.ts)
 }
 
+const MADE_WITHIN_MS = 1000
+/** From another device a bookmark comes, and gets its number in the list, later than it was made */
+export const isMadeHere = ({ id, ts }: Bookmark) => Math.abs(id - Date.parse(ts)) < MADE_WITHIN_MS
+
+/** The numbers of the chapters are of another device, it may be */
+const fromElsewhere = (marks: Bookmark[]) => marks.map((b) => ({ ...b, filename: b.filename ?? null }))
+
+/** Bookmarks of earlier versions have only the number of the chapter: which one it is, the device that made them knows */
+async function named(bookId: string, marks: Bookmark[]): Promise<Bookmark[]> {
+  const isNameless = (b: Bookmark) => b.filename === undefined && isMadeHere(b)
+  if (!hasOwnFiles(bookId) || !marks.some(isNameless)) return marks
+  const tracks = isFolderBook(bookId)
+    ? useFileScanner().getFsBook(bookId)?.tracks
+    : await get<Track[]>(bookId, trackMetaStore)
+  const names = ownNames(tracks ?? [])
+  return marks.map((b) => (isNameless(b) && names[b.track] ? { ...b, filename: names[b.track] } : b))
+}
+
 /** A bookmark and its book */
 export interface BookBookmark extends Bookmark {
   bookId: string
@@ -749,7 +777,7 @@ export function useLocalData() {
   // ── Bookmarks ────────────────────────────────────────────────
   /** Everything stored, deletions the server has not confirmed included */
   async function storedBookmarks(bookId: string): Promise<Bookmark[]> {
-    return ((await get<StoredBookmark[]>(bookId, bookmarkStore)) ?? []).map(readBookmark)
+    return named(bookId, ((await get<StoredBookmark[]>(bookId, bookmarkStore)) ?? []).map(readBookmark))
   }
 
   async function getBookmarks(bookId: string): Promise<Bookmark[]> {
@@ -759,7 +787,9 @@ export function useLocalData() {
   /** Of all books, each with its book */
   async function storedMarks(): Promise<BookBookmark[]> {
     const all = (await entries(bookmarkStore)) as [IDBValidKey, StoredBookmark[]][]
-    return all.flatMap(([bookId, list]) => list.map((b) => ({ ...readBookmark(b), bookId: String(bookId) })))
+    const marksOf = async (bookId: string, list: StoredBookmark[]) =>
+      (await named(bookId, list.map(readBookmark))).map((b) => ({ ...b, bookId }))
+    return (await Promise.all(all.map(([key, list]) => marksOf(String(key), list)))).flat()
   }
 
   async function saveMark({ bookId, ...mark }: BookBookmark): Promise<void> {
@@ -789,7 +819,7 @@ export function useLocalData() {
    * The chapters of a book have changed: `order[new] = old`, -1 for an added one. The saved place and the
    * bookmarks stay with their file. A removed chapter takes its bookmarks along, and a place in it moves to
    * the chapter that followed. `files`, in the new order, where places have their names: a place that came from
-   * the server may already be by that order. Returns the way back.
+   * the server may already be by that order. `before`, the names of the former ones. Returns the way back.
    */
   async function moveChapters(
     bookId: string,
@@ -797,13 +827,14 @@ export function useLocalData() {
     files: string[] = [],
     before?: string[],
   ): Promise<() => Promise<void>> {
+    const inFolder = isFolderBook(bookId) ? before : undefined
     const placeOf = new Map(order.map((from, to) => [from, to]))
     function movedPlace(place: PlaybackPosition): PlaybackPosition {
       const { filename, finished, former } = place
-      const was = before
+      const was = inFolder
         ? chapterHere(
             place,
-            before.map((name) => ({ filename: name })),
+            inFolder.map((name) => ({ filename: name })),
           )
         : place.track_index
       // In a chapter this device never had: it still waits for its file
@@ -811,26 +842,30 @@ export function useLocalData() {
       const next = [...placeOf.keys()].filter((index) => index > was!).sort((a, b) => a - b)[0]
       const named = filename && files.includes(filename) ? files.indexOf(filename) : undefined
       // In a folder another file may have the name now
-      const now = before?.includes(filename!) ? placeOf.get(was!) : (named ?? placeOf.get(was!))
+      const now = inFolder?.includes(filename!) ? placeOf.get(was!) : (named ?? placeOf.get(was!))
       const left = former && { former: { ...former, ...movedPlace(former) } }
       // The file may come back to the folder: the place waits for it, unless another one would be taken for it
-      const waiting = { ...place, filename: filename || before?.[was!], ...left }
+      const waiting = { ...place, filename: filename || inFolder?.[was!], ...left }
       const isTaken = () =>
         chapterHere(
           waiting,
           files.map((name) => ({ filename: name })),
         ) !== undefined
-      if (before && now === undefined && !isTaken()) return waiting
+      if (inFolder && now === undefined && !isTaken()) return waiting
       const track_index = now ?? placeOf.get(next ?? -1) ?? 0
       const moved = {
         ...place,
         track_index,
-        ...(before && { filename: files[track_index] }),
+        ...(inFolder && { filename: files[track_index] }),
         ...(now === undefined && { position: 0, filename: files[track_index] }),
         ...left,
       }
       // Chapters added after the end: the book goes on
       return finished && moved.track_index !== order.length - 1 ? { ...moved, finished: false } : moved
+    }
+    function movedByNumber(mark: Bookmark): Bookmark | undefined {
+      const track = placeOf.get(mark.track)
+      return track === mark.track ? mark : track === undefined ? undefined : { ...mark, track }
     }
     const key = `${STORAGE.POSITION_PREFIX}${bookId}`
     const bookmarks = await storedBookmarks(bookId)
@@ -845,20 +880,21 @@ export function useLocalData() {
     try {
       if (bookmarks.length) {
         const newest = Math.max(Date.now(), ...bookmarks.map(({ id }) => id))
+        const moved = before ? marksAfter(order, files, before, !!inFolder) : movedByNumber
         await set(
           bookId,
-          bookmarks.flatMap((b, i) => {
-            const track = placeOf.get(b.track)
+          bookmarks.flatMap((b, i): Bookmark[] => {
+            const next = moved(b)
             const isKnown = b.seen || b.sent
-            if (track === b.track) return b
+            if (next === b) return [b]
             // The server is still to hear that it is gone
-            if (track === undefined || b.deleted) return isKnown ? { ...b, deleted: true } : []
-            // The chapters of a folder have their numbers here alone: for the server it is another bookmark
-            if (!before || !isKnown) return { ...b, track }
-            const { time, note, ts } = b
+            if (!next || b.deleted) return isKnown ? [{ ...b, deleted: true }] : []
+            // Of a bookmark the server has, only the name may be added: another chapter makes it another bookmark
+            if (!isKnown || (!b.filename && next.track === b.track)) return [next]
+            const { track, filename, time, note, ts } = next
             return [
               { ...b, deleted: true },
-              { id: newest + i + 1, track, time, note, ts },
+              { id: newest + i + 1, track, filename, time, note, ts },
             ]
           }),
           bookmarkStore,

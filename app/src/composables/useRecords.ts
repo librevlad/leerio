@@ -30,10 +30,19 @@ import type {
 } from '../types'
 import { exclusive } from '../utils/exclusive'
 import { merge, mergeList, mergeProgress, mergeText, mergeValue, same, type Versions } from '../utils/merge'
+import { isSameChapterOf } from '../utils/places'
 import { timeOf } from '../utils/serverTime'
 import { tracked } from '../utils/sessionAccount'
 import { useAuth } from './useAuth'
-import { hasServerRecords, isCatalogBook, isFolderBook, nameOf, useLocalData, type BookBookmark } from './useLocalData'
+import {
+  hasServerRecords,
+  isCatalogBook,
+  isFolderBook,
+  isMadeHere,
+  nameOf,
+  useLocalData,
+  type BookBookmark,
+} from './useLocalData'
 import { useNetwork } from './useNetwork'
 import { useOfflineQueue } from './useOfflineQueue'
 
@@ -215,6 +224,8 @@ const toBookId = (id: string): BookId => (isCatalogBook(id) ? Number(id) : id)
 interface BookmarkRow {
   book_id: BookId
   track: number
+  /** null: nobody has said it yet; absent: the server is of an earlier version and does not keep it */
+  filename?: string | null
   time: number
   note: string
   ts: string
@@ -227,13 +238,29 @@ const bookmarkApi: ListApi<BookBookmark, BookmarkRow, string> = {
   drop: local.dropMark,
   isForServer: ({ bookId }) => hasServerRecords(bookId),
   isSame: (a, b) => a.id === b.id && a.bookId === b.bookId,
-  isTwin: ({ bookId, track, time }, row) =>
-    bookId === String(row.book_id) && track === row.track && Math.abs(time - row.time) < SAME_SPOT_SECONDS,
+  isTwin: (mark, row) =>
+    mark.bookId === String(row.book_id) &&
+    isSameChapterOf(mark, row) &&
+    Math.abs(mark.time - row.time) < SAME_SPOT_SECONDS,
   contentOf: ({ note }) => note,
   withContent: (mark, note) => ({ ...mark, note }),
-  toRow: ({ bookId, track, time, ts }, note) => ({ book_id: toBookId(bookId), track, time, note, ts }),
+  toRow: ({ bookId, track, filename, time, ts }, note) => ({
+    book_id: toBookId(bookId),
+    track,
+    ...(filename && { filename }),
+    time,
+    note,
+    ts,
+  }),
   contentOfRow: ({ note }) => note,
-  fromRow: ({ book_id, ...mark }) => ({ ...mark, bookId: String(book_id) }),
+  fromRow: ({ book_id, filename = null, ...mark }) => ({ ...mark, filename, bookId: String(book_id) }),
+  // Only a name may be added to a chapter: a bookmark in another one is another bookmark. One that the device which
+  // made it has not told yet is right: another one went by the number. Told once, or two such devices go on for ever
+  tied(mark, { track, filename }) {
+    const isGuess = !!mark.filename && filename !== mark.filename && !mark.told && isMadeHere(mark)
+    return filename && !isGuess ? { ...mark, track, filename, told: true } : mark
+  },
+  isTiedAs: (mark, { filename }) => !mark.filename || filename === undefined || filename === mark.filename,
   both: joinTexts,
 }
 

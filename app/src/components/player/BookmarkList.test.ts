@@ -1,15 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import i18n from '../../i18n'
+import type { Bookmark } from '../../types'
 import BookmarkList from './BookmarkList.vue'
 
 const bookmarks = [
   { id: 1, track: 0, time: 65, note: '', ts: '' },
   { id: 2, track: 1, time: 5, note: 'Цитата', ts: '' },
 ]
-const list = () =>
+const names = ['Глава 1', 'Глава 2']
+const list = (missing = -1) =>
   mount(BookmarkList, {
-    props: { bookmarks, trackName: (i: number) => `Глава ${i + 1}`, formatTime: (s: number) => `${s} с` },
+    props: {
+      bookmarks,
+      chapterOf: ({ track }: Bookmark) => names[track]!,
+      isHere: ({ track }: Bookmark) => track !== missing,
+      formatTime: (s: number) => `${s} с`,
+    },
     global: { plugins: [i18n] },
   })
 
@@ -17,6 +24,15 @@ describe('BookmarkList', () => {
   it('names a mark by its note, or by its chapter when there is none', () => {
     const rows = list().findAll('[data-testid="bookmark"]')
     expect(rows.map((r) => r.text())).toEqual(['Глава 165 с', 'ЦитатаГлава 25 с'])
+  })
+
+  it('the file of the chapter is not here: it is named, and no other one opens in its place', async () => {
+    i18n.global.locale.value = 'ru'
+    const w = list(0)
+    const open = w.find('[data-testid="bookmark"] button')
+    expect(open.text()).toContain('«Глава 1» здесь нет')
+    await open.trigger('click')
+    expect(w.emitted('open')).toBeUndefined()
   })
 
   it('opens the place, saves a changed note, shares and deletes', async () => {

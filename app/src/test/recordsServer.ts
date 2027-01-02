@@ -21,6 +21,8 @@ interface CollectionRow {
 interface BookmarkRow {
   book_id: number | string
   track: number
+  /** Not there at all: of a server that does not know the names */
+  filename?: string | null
   time: number
   note: string
   ts: string
@@ -57,6 +59,8 @@ export function recordsServer(name?: string) {
   const settings = {
     /** Books it does not have: null for any */
     books: null as number[] | null,
+    /** Whether it keeps the names of the chapters of bookmarks */
+    names: false,
   }
 
   const has = (book: number | string) =>
@@ -96,6 +100,12 @@ export function recordsServer(name?: string) {
       kept = { ...rest, books: books.filter(has) }
     }
     const before = state.records[list][key]
+    if (kind === 'bookmarks' && kept) {
+      const { filename, ...mark } = kept as BookmarkRow
+      const was = before?.value as BookmarkRow | undefined
+      const name = filename || (was?.track === mark.track ? was.filename : undefined) || null
+      kept = settings.names ? { ...mark, filename: name } : mark
+    }
     const isSame = expected && JSON.stringify(before?.value) === JSON.stringify(kept)
     const { rev } = isSame ? before! : write(list, key, kept, mark)
     return { rev, value: structuredClone(kept ?? null) }
@@ -113,6 +123,9 @@ export function recordsServer(name?: string) {
   const api = {
     async getRecords(kinds: string[]): Promise<ServerRecords> {
       const records = Object.fromEntries(Object.entries(state.records).filter(([kind]) => kinds.includes(kind)))
+      if (settings.names && records.bookmarks) {
+        for (const { value } of Object.values(records.bookmarks)) if (value) (value as BookmarkRow).filename ??= null
+      }
       return structuredClone({ server: state.name, now: now(), records, places: state.places })
     },
     async writeRecords({ server, writes }: { server: string; writes: RecordWrite[] }) {

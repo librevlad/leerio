@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { clearAll } from '../test/idbMemory'
 import type { Book } from '../types'
+import { marksIn } from '../utils/places'
 
 vi.mock('idb-keyval', () => import('../test/idbMemory'))
 vi.mock('@capacitor/core', () => ({
@@ -123,7 +124,11 @@ async function listen({ player }: App, chapter: number, second: number) {
   await flushPromises()
 }
 const playing = ({ player }: App) => [player.currentTrackIndex.value, player.currentTrack.value?.filename]
-const marks = async ({ local }: App) => (await local.getBookmarks(ID)).map(({ track, note }) => [track, note])
+/** The numbers of the chapters here, and the notes */
+const marks = async ({ local }: App) => {
+  const chapterOf = marksIn((await local.getTrackMeta(ID))!)
+  return (await local.getBookmarks(ID)).map((mark) => [chapterOf(mark), mark.note])
+}
 const mark = ({ local }: App, track: number, note: string) => local.addBookmark(ID, { track, time: 5, note, ts: '' })
 
 beforeEach(() => {
@@ -231,6 +236,27 @@ describe('chapters of a book of the server', () => {
     await flushPromises()
     expect(playing(app)).toEqual([1, '03. c.mp3'])
     expect(disk.get(sound.src)).toContain('file=03.%20c.mp3')
+  })
+
+  it('a bookmark made here knows its file, whatever the chapters are on another phone', async () => {
+    const app = await openApp()
+    await listen(app, 1, 700)
+    const { useBookmarkHere } = await import('./useBookmarkHere')
+    const { createApp } = await import('vue')
+    const { default: i18n } = await import('../i18n')
+    let here!: ReturnType<typeof useBookmarkHere>
+    const screen = createApp({ setup: () => ((here = useBookmarkHere()), () => null) }).use(i18n)
+    screen.mount(document.createElement('div'))
+    await here.addHere()
+    await flushPromises()
+    expect(await app.local.getBookmarks(ID)).toMatchObject([{ track: 1, filename: '02. b.mp3' }])
+    change('03. c.mp3', '02. b.mp3', '01. a.mp3')
+    chosen[1]![1] = 'Дорога.mp3'
+    chosen.push(chosen.shift()!)
+    await app.readChapters(ID)
+    await flushPromises()
+    expect(here.bookmarks.value.map(here.chapterOf.value)).toEqual([0])
+    screen.unmount()
   })
 
   it('a new chapter is downloaded beside the moved ones and replaces none', async () => {
